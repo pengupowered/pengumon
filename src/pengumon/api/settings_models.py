@@ -85,6 +85,7 @@ class SettingSpec(Constraints):
     also_in: List[str]
     choice_labels: Optional[Dict[str, str]] = None  # stored choice -> the words shown for it
     empty: Optional[str] = None  # what an empty value means, in words
+    feature: Optional[str] = None  # shown only while this feature (GET /api/features) is available
     default: Any
 
 
@@ -97,6 +98,18 @@ class ItemFieldSpec(Constraints):
     shown_when: Optional[Dict[str, Any]] = None
 
 
+class DriverPicker(_Model):
+    """What Settings > Add a device says about a kind of device: the status words of docs/devices.md, shortened."""
+    order: int = 99  # in its list (the named kinds, or the generic page)
+    icon: str = "router"
+    models: str = ""
+    gives: str = ""
+    gets: str = ""  # a generic kind: what it gives and does not give
+    tested: str = ""
+    tested_level: Literal["", "good"] = ""  # "good": tried on real hardware
+    generic: bool = False  # a standard many devices follow: offered on the "My router isn't listed" page
+
+
 class DriverSpec(_Model):
     label: str
     offers: List[str] = []  # the capabilities the driver can offer (Display > "Preview without a device" reads it)
@@ -107,6 +120,10 @@ class DriverSpec(_Model):
     needs_sign_in: bool = True
     url_schemes: List[str]
     options: List[ItemFieldSpec]  # mesh_node_labels is type "map" (MAC -> label)
+    # the options that change how the device's password travels (snmp: version, security level, protocols): part of
+    # the place a saved password is bound to (pengumon.secret_binding)
+    place_options: List[str] = []
+    picker: Optional[DriverPicker] = None  # how the "Add a device" picker describes it; null for a driver with no text
 
 
 class ListSchema(_Model):
@@ -154,6 +171,14 @@ class SecretState(_Model):
     set: bool
     source: Optional[SecretSource] = None
     host: Optional[str] = None  # URL slots only
+    # a value from the environment or a secret file that is not sent where the settings point it (a new webhook, URL
+    # or ntfy server): typed the same on the page, it goes there (pengumon.secret_binding)
+    held: bool = False
+    tag: Optional[str] = None  # URL slots: an opaque tag of the address now; a secret typed for it sends it back
+    # a held value from the environment or a secret file: the address (origin) it was last sent to, or None
+    last_used: Optional[str] = None
+    # a header secret: the names of the webhooks it is sent to now (to the editor only, with the header secrets)
+    sent_to: List[str] = Field(default_factory=list)
 
 
 class ConfigYamlState(_Model):
@@ -217,6 +242,12 @@ class ValidateResponse(_Model):
 
 class SettingsValidate(SettingsChange):
     secrets: Dict[str, str] = Field(default_factory=dict)  # slot -> value typed but not saved; "" clears the slot
+    # header secret slot -> the webhook ids whose box it was typed in: a typed header secret goes to those (and to the
+    # webhooks this save adds or changes), not to every webhook that names it (pengumon.secret_binding)
+    secret_targets: Dict[str, List[str]] = Field(default_factory=dict, max_length=200)
+    # URL slot -> its `tag` (GET /api/settings, secrets[slot].tag) as the page showed it, for every webhook or ntfy
+    # address a typed header secret or token goes to: a save whose address changed since is refused with 409
+    secret_shown: Dict[str, str] = Field(default_factory=dict, max_length=200)
 
 
 class SettingsPut(SettingsValidate):
@@ -229,6 +260,8 @@ class PutResponse(_Model):
     applied: List[str]  # keys and list names
     restart_needed: List[str] = Field(default_factory=list)
     live_failed: List[str] = Field(default_factory=list)  # committed, applies at the next start
+    # {URL slot: tag} as this save committed them: the page sends these back with its next Save (review 6, N1)
+    tags: Dict[str, str] = Field(default_factory=dict)
 
 
 # ---- versions, export, import ----
@@ -255,7 +288,7 @@ class ImportDraft(_Model):
     kept: List[str] = Field(default_factory=list)  # settings whose value in the file was refused: keep the current one
 
 
-# ---- the outage-rules preview (api/settings_preview.py; its answer, PreviewJob, is in settings/preview.py) ----
+# ---- the outage-rules preview (api/settings_preview.py; its answer, PreviewJob, is in settings/rules_preview.py) ----
 
 class PreviewRequest(_Model):
     values: Dict[str, Any] = Field(default_factory=dict)  # classifier.*, line.down_mbps / up_mbps, alerts.* only

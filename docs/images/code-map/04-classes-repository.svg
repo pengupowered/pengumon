@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 880" width="1360" height="880" role="img" aria-labelledby="t d">
+<title id="t">The repository layer</title>
+<desc id="d">Class diagram: DatabaseRepository inherits one query mixin per domain and RepositoryCore, which owns the connections.</desc>
+<rect x="0" y="0" width="1360" height="880" fill="#ffffff"/>
+<text x="20" y="28" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="17" text-anchor="start" fill="#1f2328" font-weight="700">Storage: DatabaseRepository and its query mixins</text>
+<text x="20" y="47" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#4b5563">db/repository.py holds no SQL; each mixin owns the queries of one domain (db/*.py)</text>
+<rect x="30" y="90" width="330" height="103.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3" stroke-dasharray="5 3"/>
+<rect x="30" y="90" width="330" height="37" fill="#f0f0f0" stroke="#3d5170" stroke-width="1.3" stroke-dasharray="5 3"/>
+<text x="195" y="107" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«module, the first component»</text>
+<text x="195" y="120" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">db.storage</text>
+<line x1="30" y1="137" x2="360" y2="137" stroke="#3d5170" stroke-width="1.1"/>
+<text x="38" y="153" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">repository_for(config) -&gt; DatabaseRepository</text>
+<text x="38" y="168.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">check_database(db_path)</text>
+<text x="38" y="184" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">register(ctx): repository.initialize()</text>
+<rect x="420" y="90" width="290" height="37" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="420" y="90" width="290" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="565" y="107" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«db/repository.py»</text>
+<text x="565" y="120" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">DatabaseRepository</text>
+<rect x="740" y="90" width="336" height="276.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="740" y="90" width="336" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="908" y="107" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">RepositoryCore</text>
+<text x="748" y="130" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db_path: str</text>
+<text x="748" y="145.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">retention_days, rollup_retention_days, ...</text>
+<text x="748" y="161" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">sample_flush_seconds: float</text>
+<text x="748" y="176.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">probe_interval_seconds: float</text>
+<text x="748" y="192" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">hidden_targets: Set[str]</text>
+<text x="748" y="207.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">_db: Database</text>
+<text x="748" y="223" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">_sample_buffer: List[ProbeSample]</text>
+<text x="748" y="238.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">_incidents_version: int</text>
+<text x="748" y="254" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">_incidents_cache: Dict</text>
+<line x1="740" y1="263.5" x2="1076" y2="263.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="748" y="279.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">initialize()</text>
+<text x="748" y="295" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">close()</text>
+<text x="748" y="310.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">read()</text>
+<text x="748" y="326" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">get_meta(key) / set_meta(key, value)</text>
+<text x="748" y="341.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">cleanup_old_samples(**overrides)</text>
+<text x="748" y="357" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">incidents_version, path_changes</text>
+<rect x="1110" y="90" width="230" height="119" fill="#ffffff" stroke="#3d5170" stroke-width="1.3" stroke-dasharray="5 3"/>
+<rect x="1110" y="90" width="230" height="37" fill="#f0f0f0" stroke="#3d5170" stroke-width="1.3" stroke-dasharray="5 3"/>
+<text x="1225" y="107" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«homeguard, vendored»</text>
+<text x="1225" y="120" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">Database</text>
+<text x="1118" y="143" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">readers: int (READERS = 3)</text>
+<line x1="1110" y1="152.5" x2="1340" y2="152.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="1118" y="168.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">write(): the one writer</text>
+<text x="1118" y="184" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">read(): read-only, pooled</text>
+<text x="1118" y="199.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">open() / close()</text>
+<polyline points="360,131.4 420,131.4" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="409,136.9 420,131.4 409,125.9" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="390" y="125.4" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">creates</text>
+<polyline points="710,108.5 727,108.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="740,108.5 727,115.5 727,101.5" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="1092,172.9 1110,172.9" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="1076,172.9 1084,178.4 1092,172.9 1084,167.4" fill="#374151" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="1097" y="160.9" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">_db</text>
+<rect x="30" y="450" width="204" height="106" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="30" y="450" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="132" y="467" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">ProbeQueries</text>
+<text x="38" y="490" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/probes.py</text>
+<line x1="30" y1="499.5" x2="234" y2="499.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="38" y="515.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">insert_samples()</text>
+<text x="38" y="531" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">flush_samples()</text>
+<text x="38" y="546.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">get_history_answer()</text>
+<text x="38" y="570" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">samples, rollup_10s/1m/15m</text>
+<rect x="248" y="450" width="204" height="106" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="248" y="450" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="350" y="467" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">IncidentQueries</text>
+<text x="256" y="490" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/incidents.py</text>
+<line x1="248" y1="499.5" x2="452" y2="499.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="256" y="515.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">create_incident()</text>
+<text x="256" y="531" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">resolve_incident()</text>
+<text x="256" y="546.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">get_recent_incidents()</text>
+<text x="256" y="570" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">incidents</text>
+<rect x="466" y="450" width="204" height="106" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="466" y="450" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="568" y="467" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">DeviceQueries</text>
+<text x="474" y="490" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/devices.py</text>
+<line x1="466" y1="499.5" x2="670" y2="499.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="474" y="515.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">buffer_device_sample()</text>
+<text x="474" y="531" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">insert_line_sample()</text>
+<text x="474" y="546.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">get_device_samples()</text>
+<text x="474" y="570" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">device_samples, line_samples</text>
+<rect x="684" y="450" width="204" height="106" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="684" y="450" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="786" y="467" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">ClientQueries</text>
+<text x="692" y="490" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/clients.py</text>
+<line x1="684" y1="499.5" x2="888" y2="499.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="692" y="515.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">put_seen_devices()</text>
+<text x="692" y="531" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">set_client_name()</text>
+<text x="692" y="546.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">insert_mesh_counts()</text>
+<text x="692" y="570" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">seen_devices, client_names, mesh_samples</text>
+<rect x="902" y="450" width="204" height="106" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="902" y="450" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1004" y="467" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">SettingsQueries</text>
+<text x="910" y="490" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/settings.py</text>
+<line x1="902" y1="499.5" x2="1106" y2="499.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="910" y="515.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">load_settings()</text>
+<text x="910" y="531" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">save_settings()</text>
+<text x="910" y="546.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">settings_conflicts()</text>
+<text x="910" y="570" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">settings_values/items/versions</text>
+<rect x="1120" y="450" width="204" height="106" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="1120" y="450" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1222" y="467" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">PathQueries</text>
+<text x="1128" y="490" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/path.py</text>
+<line x1="1120" y1="499.5" x2="1324" y2="499.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="1128" y="515.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">load_path()</text>
+<text x="1128" y="531" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">save_path()</text>
+<text x="1128" y="546.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">path_events()</text>
+<text x="1128" y="570" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">path_targets/versions/events</text>
+<rect x="139" y="600" width="204" height="106" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="139" y="600" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="241" y="617" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">TrafficQueries</text>
+<text x="147" y="640" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/traffic.py</text>
+<line x1="139" y1="649.5" x2="343" y2="649.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="147" y="665.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">upsert_traffic_hours()</text>
+<text x="147" y="681" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">insert_device_event()</text>
+<text x="147" y="696.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">get_traffic_hours()</text>
+<text x="147" y="720" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">traffic_hourly, traffic_apps, device_events</text>
+<rect x="357" y="600" width="204" height="106" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="357" y="600" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="459" y="617" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">EvidenceQueries</text>
+<text x="365" y="640" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/evidence.py</text>
+<line x1="357" y1="649.5" x2="561" y2="649.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="365" y="665.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">write_incident_evidence()</text>
+<text x="365" y="681" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">get_incident_evidence()</text>
+<text x="365" y="696.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">prune_incident_evidence()</text>
+<text x="365" y="720" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">incident_evidence*</text>
+<rect x="575" y="600" width="204" height="106" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="575" y="600" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="677" y="617" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">SpeedTestQueries</text>
+<text x="583" y="640" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/speedtests.py</text>
+<line x1="575" y1="649.5" x2="779" y2="649.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="583" y="665.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">insert_speed_test()</text>
+<text x="583" y="681" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">get_speed_tests()</text>
+<text x="583" y="696.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">latest_speed_test()</text>
+<text x="583" y="720" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">speed_tests</text>
+<rect x="793" y="600" width="204" height="90.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="793" y="600" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="895" y="617" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">SpikeQueries</text>
+<text x="801" y="640" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/spikes.py</text>
+<line x1="793" y1="649.5" x2="997" y2="649.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="801" y="665.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">create_latency_spike()</text>
+<text x="801" y="681" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">latency_spikes_between()</text>
+<text x="801" y="704.5" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">latency_spikes</text>
+<rect x="1011" y="600" width="204" height="75" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="1011" y="600" width="204" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1113" y="617" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">TargetQueries</text>
+<text x="1019" y="640" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">db/targets.py</text>
+<line x1="1011" y1="649.5" x2="1215" y2="649.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="1019" y="665.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">list_custom_targets()</text>
+<text x="1019" y="689" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="10" text-anchor="start" fill="#4b5563">custom_targets (legacy)</text>
+<line x1="565" y1="127" x2="565" y2="410" stroke="#374151" stroke-width="1.3"/>
+<line x1="132" y1="410" x2="1222" y2="410" stroke="#374151" stroke-width="1.3"/>
+<polyline points="132,410 132,437" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="132,450 125,437 139,437" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="350,410 350,437" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="350,450 343,437 357,437" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="568,410 568,437" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="568,450 561,437 575,437" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="786,410 786,437" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="786,450 779,437 793,437" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="1004,410 1004,437" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="1004,450 997,437 1011,437" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="1222,410 1222,437" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="1222,450 1215,437 1229,437" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="241,410 241,587" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="241,600 234,587 248,587" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="459,410 459,587" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="459,600 452,587 466,587" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="677,410 677,587" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="677,600 670,587 684,587" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="895,410 895,587" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="895,600 888,587 902,587" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="1113,410 1113,587" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="1113,600 1106,587 1120,587" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="575" y="402" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">inherits 11 mixins and RepositoryCore</text>
+<rect x="30" y="790" width="520" height="88" fill="#ffffff" stroke="#3d5170" stroke-width="1.3" stroke-dasharray="5 3"/>
+<rect x="30" y="790" width="520" height="37" fill="#f0f0f0" stroke="#3d5170" stroke-width="1.3" stroke-dasharray="5 3"/>
+<text x="290" y="807" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«package; run by RepositoryCore.initialize() and storage.check_database()»</text>
+<text x="290" y="820" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">db.migrations</text>
+<line x1="30" y1="837" x2="550" y2="837" stroke="#3d5170" stroke-width="1.1"/>
+<text x="38" y="853" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">migrate(db_path) -&gt; schema version</text>
+<text x="38" y="868.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">v001 ... v026: VERSION + async migrate(db)</text>
+</svg>

@@ -243,8 +243,7 @@ columns for resolved incidents whose raw samples are still kept (`incidents/loss
 Faults on the line to the ISP have the cause code `access_line_drop` (any line technology; the description names
 technology-specific causes, e.g. coax and CMTS for a DOCSIS modem). Loss at the gateway has `gateway_unreachable`
 (older builds raised `double_nat_congestion` for it, which now stands for delay at the gateway only); the stored
-`xfinity_last_mile_coax_drop` incidents were renamed to `access_line_drop`, and the old name is still read as the new
-one. Which schema versions an older build cannot read, and why a backup matters before an upgrade, is in
+`xfinity_last_mile_coax_drop` incidents were renamed to `access_line_drop` (schema v8). Which schema versions an older build cannot read, and why a backup matters before an upgrade, is in
 [storage.md](storage.md#schema-versions).
 
 The per-target status colors on the dashboard (up / degraded / down) come from `prober.hop_status`; the defaults

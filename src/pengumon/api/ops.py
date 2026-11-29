@@ -4,11 +4,11 @@ import asyncio
 import time
 from typing import List
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, Request, Response
 from fastapi.responses import PlainTextResponse
 
 from pengumon import __version__
-from pengumon.api.common import StateDep
+from pengumon.api.common import StateDep, require_classifier
 from pengumon.engine.mtr import MtrEngine, TracerouteHop
 from pengumon.engine.netinfo import get_lan_ips
 from pengumon.observability.prometheus import render_metrics
@@ -53,8 +53,7 @@ async def get_network_info(request: Request, state: StateDep):
 @router.get("/status", response_model=SystemDiagnosis)
 async def get_system_status(state: StateDep):
     """Returns current network health, root-cause diagnosis, and active incident."""
-    if not state.classifier:
-        raise HTTPException(status_code=503, detail="Classifier engine initializing")
+    require_classifier(state)
     return state.classifier.last_diagnosis
 
 

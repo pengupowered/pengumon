@@ -167,7 +167,7 @@ const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 // Every mark in `root` that is shown (not inside a [hidden] element): { values: {key: text}, status: {key: level and
 // whether it has an icon}, actions: [action|arg|arg2|edit], help: [key] }. Keys inside a row are "<row key>/<key>".
-export function collectMarks(root) {
+function collectMarks(root) {
   const shown = (n) => { const h = n.closest('[hidden]'); return !h || !root.contains(h) || h === root; };
   const scope = (n) => {
     const rows = [];

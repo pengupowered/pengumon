@@ -45,7 +45,7 @@ def test_paths_shows_values_and_where_they_came_from(data, capsys):
 
 
 def test_paths_system_looks_where_the_system_service_keeps_its_files(data, monkeypatch, capsys):
-    from pengumon import service
+    from pengumon import system_service as service
     monkeypatch.setattr(service, "system_kind", lambda platform=None: "linux")
     monkeypatch.setattr(service, "existing_settings", lambda *a, **k: {"PENGUMON_HOST": "0.0.0.0"})
     assert cli.main(["paths", "--system"]) == 0
@@ -58,7 +58,7 @@ def test_paths_system_looks_where_the_system_service_keeps_its_files(data, monke
 
 
 def test_a_system_service_without_the_option_points_at_it(tmp_path, monkeypatch, capsys):
-    from pengumon import service
+    from pengumon import system_service as service
     monkeypatch.delenv("PENGUMON_DATA", raising=False)
     monkeypatch.setattr(service, "system_kind", lambda platform=None: "linux")
     monkeypatch.setattr(service, "installed_scopes", lambda kind, **k: ["system"])

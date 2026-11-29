@@ -6,6 +6,7 @@
 // A card that needs the detail (a line's per-unit readings) fetches it itself when the summary's timestamp changes.
 // Device panels subscribe to their device's topic and never care which source it was.
 
+import { request } from './api.js';
 const watched = new Map(); // id -> { device, liveAt }
 let bus = null;
 
@@ -27,9 +28,8 @@ function live(id, snapshot) {
 
 async function fetchOne(id) {
   try {
-    const res = await fetch(`/api/devices/${encodeURIComponent(id)}`);
-    if (!res.ok) return;
-    const snapshot = await res.json();
+    const { ok, data: snapshot } = await request(`/api/devices/${encodeURIComponent(id)}`);
+    if (!ok) return;
     // an answer that was slow must not put an older reading over a newer one a live message brought meanwhile
     const shown = bus.last(`device:${id}`);
     if (shown && typeof shown.timestamp === 'number' && typeof snapshot.timestamp === 'number' && snapshot.timestamp < shown.timestamp) return;

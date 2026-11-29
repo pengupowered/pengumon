@@ -154,3 +154,73 @@ async def test_versioned_module_directory_on_throwaway_app(tmp_path):
     assert "immutable" in ok.headers["cache-control"]
     assert other.status_code == 404
     assert plain.status_code == 200
+
+
+# --- one spelling per file (the gzip cache and the not-served check must not see endless spellings) ----------------------
+
+ODD_SPELLINGS = [
+    "vendor/x1/%2e%2e/chart.umd.min.js",   # x1/../
+    "vendor//chart.umd.min.js",
+    "js/%2e%2e/vendor/chart.umd.min.js",
+    "%2e/vendor/chart.umd.min.js",
+    "vendor/chart.umd.min.js/",
+    "vendor\\chart.umd.min.js",
+    "/vendor/chart.umd.min.js",
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("spelling", ODD_SPELLINGS)
+async def test_an_odd_spelling_of_an_asset_is_a_404_and_leaves_the_gzip_cache_alone(spelling):
+    from pengumon.web import assets
+    async with client() as ac:
+        ok = await ac.get(f"/static/v/{ASSET_VERSION}/vendor/chart.umd.min.js", headers={"Accept-Encoding": "gzip"})
+        before = dict(assets._gzipped)
+        versioned = await ac.get(f"/static/v/{ASSET_VERSION}/{spelling}", headers={"Accept-Encoding": "gzip"})
+    assert ok.status_code == 200
+    assert versioned.status_code == 404
+    assert assets._gzipped == before
+
+
+@pytest.mark.asyncio
+async def test_many_spellings_keep_the_gzip_cache_at_one_entry_per_file():
+    from pengumon.web import assets
+    assets._gzipped.clear()
+    async with client() as ac:
+        for i in range(50):
+            await ac.get(f"/static/v/{ASSET_VERSION}/vendor/x{i}/%2e%2e/chart.umd.min.js", headers={"Accept-Encoding": "gzip"})
+            await ac.get(f"/static/v/{ASSET_VERSION}/vendor{'/' * (i + 2)}chart.umd.min.js", headers={"Accept-Encoding": "gzip"})
+        await ac.get(f"/static/v/{ASSET_VERSION}/vendor/chart.umd.min.js", headers={"Accept-Encoding": "gzip"})
+    assert len(assets._gzipped) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_cache_is_keyed_by_the_resolved_file_even_if_a_spelling_got_past_the_check(monkeypatch):
+    """Second line of defence: with the normal-form check off, endless spellings still share one entry."""
+    from pengumon.web import assets
+    monkeypatch.setattr(assets, "normal_form", lambda path: True)
+    assets._gzipped.clear()
+    async with client() as ac:
+        for i in range(20):
+            res = await ac.get(f"/static/v/{ASSET_VERSION}/vendor{'/' * (i + 1)}chart.umd.min.js", headers={"Accept-Encoding": "gzip"})
+            assert res.status_code == 200
+    assert len(assets._gzipped) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_panel_template_is_not_served_through_a_dot_dot_either():
+    async with client() as ac:
+        direct = await ac.get(f"/static/v/{ASSET_VERSION}/panels/router/panel.html")
+        around = await ac.get(f"/static/v/{ASSET_VERSION}/js/%2e%2e/panels/router/panel.html")
+        plain = await ac.get("/static/js/%2e%2e/panels/router/panel.html")
+    assert direct.status_code == around.status_code == plain.status_code == 404
+    assert (STATIC_DIR / "panels" / "router" / "panel.html").is_file()  # the 404s prove something
+
+
+def test_a_backslash_is_never_the_normal_form():
+    """On Windows StaticFiles reads `\\` as a folder separator, so `vendor\\x.js` would reach vendor/x.js there; on Linux
+    the request above is a 404 either way, so the rule is checked here directly."""
+    from pengumon.web.assets import normal_form
+    assert normal_form("vendor/chart.umd.min.js")
+    assert not normal_form("vendor\\chart.umd.min.js")
+    assert not normal_form("..\\pengumon.db")

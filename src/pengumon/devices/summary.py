@@ -15,13 +15,14 @@ from typing import Any, Dict, Optional
 from pengumon.capabilities import BAND_OTHER, ClientsReading, MeshReading
 from pengumon.devices.registry import DeviceRegistry
 from pengumon.devices.snapshots import RouterMetricsSnapshot
-from pengumon.lines.docsis_model import DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisSignalSnapshot
 
 _LINE_FIELDS = ("downstream_power_avg", "downstream_snr_avg", "upstream_power_avg", "uncorrectables_total",
                 "uncorrectables_recent", "uncorrectables_interval_seconds", "uncorrectables_ratio",
                 "errors_affected_channels", "errors_span_mhz", "errors_note", "errors_probe_loss")
 _ROUTER_FIELDS = ("wan_rx_rate_mbps", "wan_tx_rate_mbps", "wan_rx_load_pct", "wan_tx_load_pct", "cpu_usage_pct", "mem_usage_pct",
-                  "client_count", "model_name", "uptime_s", "cpu_temp_c", "wan_link_mbps")
+                  "client_count", "model_name", "uptime_s", "cpu_temp_c", "wan_link_mbps",
+                  "wan_link_read_at")
 
 
 # A failed poll's message is the driver's own words, which can name the device's host, the login it tried (OpenWrt:
@@ -81,6 +82,8 @@ def summarize_snapshot(snapshot: Any) -> Dict[str, Any]:
         out["error_message"] = snapshot.error_message
         out["error_kind"] = snapshot.error_kind  # what kind of failure (viewer_devices words the message by it)
     out.update({name: getattr(snapshot, name) for name in fields})
+    if kind == "router" and snapshot.gaps:  # (Pengumon's own words: a viewer gets them as they are)
+        out["gaps"] = snapshot.gaps
     if kind == "line":
         out["channel_count"] = len(snapshot.channels)
     return out

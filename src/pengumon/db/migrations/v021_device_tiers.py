@@ -7,7 +7,7 @@ import time
 import aiosqlite
 
 from pengumon.db.migrations.common import ROLLUP_CHUNK_SECONDS, scalar
-from pengumon.db.schema import (
+from pengumon.db.migrations.frozen_ddl import (
     CREATE_DEVICE_ROLLUP_15M_TABLE,
     CREATE_DEVICE_ROLLUP_1M_TABLE,
     CREATE_MESH_ROLLUP_15M_TABLE,

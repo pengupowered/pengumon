@@ -15,7 +15,7 @@ import time
 import aiosqlite
 
 from pengumon.db.migrations.common import ROLLUP_CHUNK_SECONDS, columns, scalar, table_exists
-from pengumon.db.schema import create_samples_table
+from pengumon.db.migrations.frozen_ddl import create_samples_table
 
 logger = logging.getLogger("pengumon.db")
 

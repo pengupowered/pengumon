@@ -2,11 +2,15 @@
 split of incident rows into real and expected ones; and the lock that builds one AI pack at a time."""
 
 import asyncio
+import time
 from collections import defaultdict
+from dataclasses import dataclass
+from datetime import timedelta, timezone, tzinfo
 from typing import Any, Dict, Iterable, List, Optional
 
 from pengumon.incidents.taxonomy import incident_cause, is_service_kind
 from pengumon.reports.settings import ReportsConfig
+from pengumon.timeofday import viewer_zone
 
 _DEFAULTS = ReportsConfig()
 
@@ -15,19 +19,53 @@ _DEFAULTS = ReportsConfig()
 pack_building = asyncio.Lock()
 
 
+@dataclass(frozen=True)
+class ReportWindow:
+    """What a report is asked about, built once where the request is understood and passed down whole: the window
+    [start, end], the clock `now` (an open incident has lasted until then; the window may end earlier), the zone days and
+    hours are counted in (`tz`; `tz_offset_minutes` is the fixed offset it falls back to, kept for the pack's facts),
+    and the hops that ignore ping now. `rolling`: the window is "the last N hours up to now" (the dossier's own), not a
+    window with a start of its own (the AI pack's)."""
+
+    start: float
+    end: float
+    now: float
+    tz: tzinfo = timezone.utc
+    tz_offset_minutes: int = 0
+    ignoring: frozenset = frozenset()
+    rolling: bool = False
+    zone_kind: str = "utc"  # named | offset | utc, and the zone's name: timeofday.viewer_zone's answer, for the pack's header
+    zone_name: str = "UTC"
+
+    @classmethod
+    def of(cls, start: float, end: float, now: Optional[float] = None, *, tz: Optional[tzinfo] = None,
+           tz_offset_minutes: int = 0, ignoring: Iterable[str] = (), rolling: bool = False) -> "ReportWindow":
+        """A window in `tz`, or in the fixed offset `tz_offset_minutes` (east positive) when no zone is given."""
+        return cls(start, end, time.time() if now is None else now,
+                   tz or timezone(timedelta(minutes=tz_offset_minutes)), tz_offset_minutes, frozenset(ignoring), rolling)
+
+    @classmethod
+    def for_viewer(cls, config, start: float, end: float, now: float, *, tz_name: Optional[str] = None,
+                   tz_offset_minutes: int = 0, ignoring: Iterable[str] = (), rolling: bool = False) -> "ReportWindow":
+        """The window in the viewer's zone: the one place the fallbacks of timeofday.viewer_zone are applied (Settings
+        wins, then the browser's zone `tz_name`, then its offset)."""
+        tz, kind, name = viewer_zone(config, tz_name, tz_offset_minutes)
+        return cls(start, end, now, tz, tz_offset_minutes, frozenset(ignoring), rolling, kind, name)
+
+
 def material_loss_points(config) -> float:
     """How many percentage points above the hops before it make a hop lossy, and failing (reports.material_loss_points
     of the live config; its default without one)."""
     return getattr(getattr(config, "reports", None), "material_loss_points", _DEFAULTS.material_loss_points)
 
 
-def _targets(config) -> list:
+def config_targets(config) -> list:
     if not config:
         return []
     return list(config.targets) + list(config.dns_probes)
 
 
-def _canonical_order(cfg_targets: list) -> List[str]:
+def canonical_order(cfg_targets: list) -> List[str]:
     return [t.id for t in cfg_targets]
 
 
@@ -52,13 +90,13 @@ def find_primary_failing_hop(hop_stats: List[Dict[str, Any]], ignoring: Iterable
     return None
 
 
-def _hop_label(target_id: str, names: Dict[str, str], addresses: Dict[str, str]) -> str:
+def hop_label(target_id: str, names: Dict[str, str], addresses: Dict[str, str]) -> str:
     name = names.get(target_id, target_id)
     addr = addresses.get(target_id, "")
     return f"{name} ({addr})" if addr and addr not in name else name
 
 
-def _split_incidents(rows: List[Dict[str, Any]]):
+def split_incidents(rows: List[Dict[str, Any]]):
     """(real network incidents, count of expected ones). App health incidents (service_down) are not about the
     line, so the network report leaves them out entirely."""
     rows = [r for r in rows if not is_service_kind(r.get("kind"))]

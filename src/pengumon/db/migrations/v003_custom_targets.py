@@ -2,7 +2,7 @@
 
 import aiosqlite
 
-from pengumon.db.schema import (
+from pengumon.db.migrations.frozen_ddl import (
     CREATE_CUSTOM_TARGETS_TABLE,
 )
 

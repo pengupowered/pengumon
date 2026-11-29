@@ -1,0 +1,96 @@
+{
+  "causes": {
+    "internal": [
+      "load_induced_latency",
+      "nominal",
+      "service_unavailable",
+      "speed_test"
+    ],
+    "public": [
+      "access_line_drop",
+      "dns_resolver_failure",
+      "double_nat_congestion",
+      "gateway_unreachable",
+      "internet_backbone_transit_loss",
+      "local_switch_cable_fault",
+      "local_wifi_mesh_drop",
+      "target_specific_outage",
+      "unknown_outage"
+    ]
+  },
+  "events": [
+    "device_new",
+    "incident_resolved",
+    "incident_started",
+    "path_changed",
+    "service_down",
+    "service_up",
+    "speed_slow",
+    "test"
+  ],
+  "json": {
+    "cause": {
+      "type": "string"
+    },
+    "devices": {
+      "type": "array"
+    },
+    "drops": {
+      "type": "integer"
+    },
+    "duration_seconds": {
+      "type": "number"
+    },
+    "ended_at": {
+      "type": "string"
+    },
+    "event": {
+      "type": "string"
+    },
+    "incident_id": {
+      "type": "integer"
+    },
+    "link": {
+      "type": "string"
+    },
+    "load_pct": {
+      "type": "number"
+    },
+    "message": {
+      "type": "string"
+    },
+    "outage_id": {
+      "type": "integer"
+    },
+    "service_id": {
+      "type": "string"
+    },
+    "severity": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer"
+    }
+  },
+  "ntfy_headers": [
+    "Authorization",
+    "Click",
+    "Priority",
+    "Tags",
+    "Title"
+  ],
+  "severities": [
+    "critical",
+    "info",
+    "warning"
+  ]
+}

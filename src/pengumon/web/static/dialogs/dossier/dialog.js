@@ -9,20 +9,21 @@ import { keepKeyboard, openModal } from '../../js/modal.js';
 import { slug } from '../../js/format.js';
 import { zoneParams } from '../../js/clock.js';
 import { renderMarkdown } from './markdown.js';
+import { request } from '../../js/api.js';
 
 // The ISP's name from config (line.isp_name); the dossier title and download name follow it.
-export function ispSlug() {
+function ispSlug() {
   return slug(ispName || 'isp') || 'isp';
 }
 
-export function applyDossierTitle() {
+function applyDossierTitle() {
   const title = document.getElementById('dossierTitleText');
   if (title) title.textContent = `${ispName || 'ISP'} Outage & Escalation Dossier`;
 }
 
 let ispName = null; // line.isp_name from /api/info; the title and the download name follow it
 
-const readIspName = () => fetch('/api/info').then((res) => res.json()).then((info) => { ispName = info.isp_name || ''; })
+const readIspName = () => request('/api/info').then((res) => { ispName = res.data.isp_name || ''; })
   .catch(() => { if (ispName === null) ispName = ''; });
 
 export async function openDossierModal() {
@@ -78,7 +79,7 @@ function renderDocument(data) {
 let running = false;
 let wanted = false;
 
-export async function fetchDossier() {
+async function fetchDossier() {
   const select = document.getElementById('dossierWindowSelect');
   if (running) {
     wanted = true;
@@ -110,10 +111,10 @@ async function loadDossier() {
   out.textContent = '';
 
   try {
-    const res = await fetch(`/api/incidents/dossier?hours=${hours}&${zoneParams()}`);
+    const res = await request(`/api/incidents/dossier?hours=${hours}&${zoneParams()}`);
     if (res.status === 429) throw new Error('Another dossier is being built; try again in a few seconds');
     if (!res.ok) throw new Error('Failed to generate dossier');
-    const data = await res.json();
+    const data = res.data;
     if (mine !== seq || wanted) return; // an older answer, or another window was chosen meanwhile: it is asked for next
     loadedHours = hours;
     latestDossierMarkdown = data.formatted_markdown || '';
@@ -129,7 +130,7 @@ async function loadDossier() {
 }
 
 // Document (the report as a page) or Markdown (the exact text copied and downloaded).
-export function setDossierView(view) {
+function setDossierView(view) {
   const md = view === 'md';
   document.getElementById('dossierDoc').hidden = md;
   document.getElementById('dossierOutput').hidden = !md;
@@ -140,7 +141,7 @@ export function setDossierView(view) {
   });
 }
 
-export function copyDossierToClipboard() {
+function copyDossierToClipboard() {
   if (!latestDossierMarkdown) return;
   copyText(latestDossierMarkdown).then((copied) => {
     if (!copied) { prompt('Copy Dossier Markdown:', latestDossierMarkdown); return; }

@@ -6,14 +6,15 @@ starts within one gap of it, since an earlier drop could still belong to it. His
 """
 
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from pengumon.incidents.outages import OutageBuilder, Rules, build_outages, drop_of
+from pengumon.incidents.repository_views import OutageReadRepository
 
 _MIN_STEP = 3600.0
 
 
-async def outages_since(repository, rules: Rules, since: float, now: Optional[float] = None) -> List[OutageBuilder]:
+async def outages_since(repository: "OutageReadRepository", rules: Rules, since: float, now: Optional[float] = None) -> List[OutageBuilder]:
     """Every outage that ends at or after `since` or is still open (oldest first), each with all its members."""
     now = time.time() if now is None else now
     step = max(rules.gap_seconds * 2, _MIN_STEP)
@@ -27,7 +28,7 @@ async def outages_since(repository, rules: Rules, since: float, now: Optional[fl
     return [o for o in outages if o.ongoing or o.latest_end(now) >= since]
 
 
-async def outage_ids_since(repository, rules: Rules, since: float, now: Optional[float] = None) -> Dict[int, int]:
+async def outage_ids_since(repository: "OutageReadRepository", rules: Rules, since: float, now: Optional[float] = None) -> Dict[int, int]:
     """Incident id -> outage id for the incidents of the outages that reach `since` or later."""
     ids: Dict[int, int] = {}
     for o in await outages_since(repository, rules, since, now):
@@ -36,7 +37,7 @@ async def outage_ids_since(repository, rules: Rules, since: float, now: Optional
     return ids
 
 
-async def with_outage_ids(repository, rules: Rules, incidents: List[Any], now: Optional[float] = None) -> List[Any]:
+async def with_outage_ids(repository: "OutageReadRepository", rules: Rules, incidents: List[Any], now: Optional[float] = None) -> List[Any]:
     """`incidents` (Incident models, newest first, as get_recent_incidents returns) as copies that carry their
     outage_id. The cached models are not touched."""
     if not incidents:

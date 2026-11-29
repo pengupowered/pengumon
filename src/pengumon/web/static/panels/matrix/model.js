@@ -105,7 +105,7 @@ export function fixture() {
       recent_latencies: probes(0, (i) => (i === 59 ? null : 20 + (i % 7))) }
   ];
   return present(targets, { fx_router: 'Router', fx_hop: 'ISP hop 2', fx_dns: 'DNS lookup 1' },
-    new Map([['fx_hop', { kind: 'ping', word: 'Ignores ping', why: 'Does not answer ping, but the hops after it do' }]]));
+    new Map([['fx_hop', { kind: 'ping', word: 'No ping answer', why: 'Does not answer ping, but the hops after it do' }]]));
 }
 
 // Cost of the view model and its draw per message (sparklines included), for the messages the card drew (none while it

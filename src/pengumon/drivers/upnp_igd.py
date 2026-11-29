@@ -107,6 +107,16 @@ def _counter(answer: dict, name: str) -> Optional[int]:
 class UpnpIgdDriver:
     name = "upnp_igd"
     label = "UPnP router"  # what the device is, in the dashboard's words (devices.summary.device_label)
+    # How Settings > Add a device describes this kind (docs/devices.md, Supported devices: the status in short words)
+    picker = {
+        "order": 1,
+        "generic": True,
+        "icon": "plug",
+        "models": "Routers that answer UPnP's Internet Gateway profile",
+        "gives": "Works with routers that answer UPnP's Internet Gateway profile. Needs no password.",
+        "gets": "Gives: WAN traffic. No client list. Some routers have UPnP switched off.",
+        "tested": "Read from one real router. Best effort on everything else.",
+    }
     offers = frozenset({Capability.WAN_COUNTERS})
     options_model = UpnpIgdOptions
     needs_sign_in = False  # UPnP has no password: the settings page asks for none

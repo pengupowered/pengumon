@@ -12,6 +12,7 @@ from pengumon.capabilities import BAND_2G, BAND_5G, Capability, ClientsReading, 
 from pengumon.db.samples import DeviceSample, MeshCount
 from pengumon.devices.snapshots import RouterMetricsSnapshot
 from pengumon.lines import docsis
+from pengumon.devices.repository_views import SamplesRepository
 
 
 def client_counts(reading: ClientsReading) -> Dict[str, int]:
@@ -82,7 +83,7 @@ def router_snapshot(sample: DeviceSample) -> RouterMetricsSnapshot:
 class RouterHistory:
     """One device's stored polls as RouterMetricsSnapshot."""
 
-    def __init__(self, repository, device_id: str):
+    def __init__(self, repository: "SamplesRepository", device_id: str):
         self.repository = repository
         self.device_id = device_id
 
@@ -93,7 +94,7 @@ class RouterHistory:
         return [router_snapshot(s) for s in samples]
 
 
-def line_history(devices, repository) -> Optional[docsis.DocsisHistory]:
+def line_history(devices, repository: "SamplesRepository") -> Optional[docsis.DocsisHistory]:
     """The stored readings of the device that reports the access line (DeviceRegistry.primary, so a device
     switched off in config still shows its history), when that line is DOCSIS: the only technology the inspector
     and the dossier read so far. None without such a device (or before the registry or repository exist)."""
@@ -105,7 +106,7 @@ def line_history(devices, repository) -> Optional[docsis.DocsisHistory]:
     return docsis.DocsisHistory(repository, device.id)
 
 
-def router_history(devices, repository) -> Optional[RouterHistory]:
+def router_history(devices, repository: "SamplesRepository") -> Optional[RouterHistory]:
     """The stored polls of the device the inspector and dossier read (the primary one reporting WAN counters)."""
     device = devices.primary(Capability.WAN_COUNTERS) if devices is not None else None
     if device is None or repository is None:
@@ -131,7 +132,7 @@ def bucket_width(span_seconds: float, bucket_seconds: Optional[int] = None, max_
     return math.ceil(width / unit) * unit
 
 
-async def bucketed_router_history(repository, device_id: str, start_time: float, end_time: float, bucket: int) -> list:
+async def bucketed_router_history(repository: "SamplesRepository", device_id: str, start_time: float, end_time: float, bucket: int) -> list:
     """Rows [bucket start, then avg and max of rx Mbps, tx Mbps, CPU %, memory %, clients, CPU temperature °C, then the
     lowest WAN link speed in Mb/s] (BUCKET_FIELDS), oldest first; a figure no poll of the bucket measured is null.
     Rates, CPU and memory are rounded to 2 decimals, the client average and the temperatures to 1."""

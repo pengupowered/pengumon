@@ -28,9 +28,10 @@ from pengumon.models.probes import TargetConfig, probe_words
 from pengumon.reports.ai_findings import collect_pack_facts
 from pengumon.reports.ai_pack import AppFact, HopFact, ModuleInput, render_pack
 from pengumon.reports.ai_pack_view import module_findings, speed_fact, view_of
+from pengumon.reports.common import ReportWindow
 from pengumon.reports.queries import path_trace_names
 from pengumon.reports.redact import LEVELS, Redactor
-from pengumon.timeofday import viewer_zone
+from pengumon.reports.repository_views import ContributionsRepository
 
 if TYPE_CHECKING:
     from pengumon.devices.settings import DeviceConfig
@@ -138,7 +139,7 @@ def _live_device(live, capabilities) -> Optional[Any]:
     return None
 
 
-async def _pack_window(repository, scope: str, hours: int, incident_id: Optional[int],
+async def _pack_window(repository: "ContributionsRepository", scope: str, hours: int, incident_id: Optional[int],
                        now: float) -> Tuple[float, float]:
     """The pack's window: the past `hours`, or an hour either side of the incident (not past now)."""
     if scope == "incident":
@@ -149,16 +150,15 @@ async def _pack_window(repository, scope: str, hours: int, incident_id: Optional
     return now - hours * 3600, now
 
 
-async def _collect_contributions(act, caps_of, repository, config, start: float, end: float, devices, live,
-                                 tz_offset_minutes: int, tz: tzinfo):
+async def _collect_contributions(act, caps_of, repository: "ContributionsRepository", config, window: ReportWindow, devices, live):
     """Each active contribution's data, read once; with the events they emit and the event kinds they and the drivers'
     notes declare."""
     cache: Dict[Any, Any] = {}
     events, kinds, loaded = [], [], []
     for c in act.contributions:
         caps = caps_of.get(type(c), (Capability.ACCESS_LINE,))
-        ctx = ContribContext(repository, config, start, end, tuple(devices), live=_live_device(live, caps),
-                             tz_offset_minutes=tz_offset_minutes, cache=cache, tz=tz)
+        ctx = ContribContext(repository, config, window.start, window.end, tuple(devices), live=_live_device(live, caps),
+                             tz_offset_minutes=window.tz_offset_minutes, cache=cache, tz=window.tz)
         data = await c.collect(ctx)
         events += c.emit(data)
         kinds += list(c.events)
@@ -202,7 +202,7 @@ def _module_inputs(act, loaded, caps_of, facts, config, level: str) -> List[Modu
     return modules
 
 
-async def build_ai_pack(repository, config, *, scope: str, hours: int, incident_id: Optional[int], level: str,
+async def build_ai_pack(repository: "ContributionsRepository", config, *, scope: str, hours: int, incident_id: Optional[int], level: str,
                         detail: str, devices, live, ignoring=frozenset(), tz_offset_minutes: int = 0,
                         prober=None, tz_name: Optional[str] = None) -> Dict[str, Any]:
     """The pack for the API: collects the modules' sections and the core's facts, renders at `level`. `detail`:
@@ -214,15 +214,15 @@ async def build_ai_pack(repository, config, *, scope: str, hours: int, incident_
     render_detail = "detailed" if detail == "detailed" else "compact"
     now = time.time()
     start, end = await _pack_window(repository, scope, hours, incident_id, now)
-    tz, zone_kind, zone_name = viewer_zone(config, tz_name, tz_offset_minutes)
+    window = ReportWindow.for_viewer(config, start, end, now, tz_name=tz_name, tz_offset_minutes=tz_offset_minutes,
+                                     ignoring=ignoring)
+    tz, zone_kind, zone_name = window.tz, window.zone_kind, window.zone_name
 
     act = activate(config)
     caps_of = {cls: caps for caps, cls in capability_contributions()}
-    events, kinds, loaded = await _collect_contributions(act, caps_of, repository, config, start, end, devices, live,
-                                                         tz_offset_minutes, tz)
-    facts = await collect_pack_facts(repository, config, start=start, end=end, events=events, event_kinds=kinds,
-                                     ignoring=ignoring, detail=render_detail, scope=scope, incident_id=incident_id,
-                                     tz_offset_minutes=tz_offset_minutes, now=now, tz=tz)
+    events, kinds, loaded = await _collect_contributions(act, caps_of, repository, config, window, devices, live)
+    facts = await collect_pack_facts(repository, config, window, events=events, event_kinds=kinds,
+                                     detail=render_detail, scope=scope, incident_id=incident_id)
 
     modules = _module_inputs(act, loaded, caps_of, facts, config, level)
 
@@ -310,7 +310,7 @@ def _address(target) -> str:
     return getattr(target, "address", None) or getattr(target, "nameserver", None) or getattr(target, "domain", "") or ""
 
 
-async def hop_redactor(repository, config, level: str) -> Redactor:
+async def hop_redactor(repository: "ContributionsRepository", config, level: str) -> Redactor:
     """A redactor that knows only the path's hops (configured, switched off, removed, earlier versions), for free text
     outside the pack: the MCP tools pass the classifier's titles and descriptions through it at Vague, so a home hop's
     name, id, address and reverse name become its role word ("Router", "Gateway") and the scan's patterns remove any
@@ -325,7 +325,7 @@ async def hop_redactor(repository, config, level: str) -> Redactor:
     return Redactor(level, hops=hops, provider=provider, known_hops=known)
 
 
-async def _known_hops(repository, config) -> Tuple[HopFact, ...]:
+async def _known_hops(repository: "ContributionsRepository", config) -> Tuple[HopFact, ...]:
     """Every hop the pack may meet in an old title without showing it: the configured targets (switched off ones
     too), the removed ones and those of the kept path versions (a hop's earlier name)."""
     found = [(t.id, getattr(t, "category", "dns"), t.name, _address(t)) for t in list(config.targets) + list(config.dns_probes)]

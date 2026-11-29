@@ -21,6 +21,8 @@ from pengumon.notify.webhook import DISCORD_LIMIT, Alert, WebhookSender
 
 HOOK_URL = "https://hooks.example.com/api/webhook/abc123?token=SEKRET-QUERY"
 LINK = "http://pengu.example.com:8000"
+# what /api/notifications says of the new-device alerts when no configured device lists its clients (docs/api.md)
+NO_ROUTER = {"available": False, "enabled": True, "follow_quiet_hours": True, "details": "masked"}
 
 
 def _alert(**kw):
@@ -86,7 +88,7 @@ def test_json_payload_is_stable():
         "version": 1, "source": "pengumon", "event": "incident_started", "severity": "critical",
         "title": "Pengumon: ISP Outage", "message": "Cause: x\nHub unreachable", "incident_id": 7, "outage_id": None, "drops": None, "cause": "x",
         "service_id": None, "started_at": "2023-11-14T22:13:20Z", "ended_at": None, "duration_seconds": None,
-        "load_pct": 72.0, "link": LINK,
+        "load_pct": 72.0, "devices": None, "link": LINK,
     }
     assert _sender("json", public_url=None).payload(_alert())["link"] is None
 
@@ -429,7 +431,7 @@ def _api():
 
 async def test_endpoints_without_a_channel(api_state):
     async with _api() as ac:
-        assert (await ac.get("/api/notifications")).json() == {"channels": []}
+        assert (await ac.get("/api/notifications")).json() == {"channels": [], "new_devices": NO_ROUTER}
         assert (await ac.post("/api/notifications/test")).status_code == 409
 
 
@@ -438,7 +440,8 @@ async def test_endpoints_list_channels_and_send_a_test(api_state):
     api_state.notifier = _notifier(seen, [_sender()], ntfy=None)
     async with _api() as ac:
         listed = (await ac.get("/api/notifications")).json()
-        assert listed == {"channels": [{"name": "hook", "kind": "webhook", "format": "json", "host": "hooks.example.com"}]}
+        assert listed == {"channels": [{"name": "hook", "kind": "webhook", "format": "json", "host": "hooks.example.com"}],
+                          "new_devices": NO_ROUTER}
         assert "abc123" not in json.dumps(listed)
         tested = await ac.post("/api/notifications/test")
     assert tested.json() == {"channels": [{"name": "hook", "ok": True, "detail": None}]}
@@ -457,7 +460,9 @@ async def test_a_viewer_or_the_read_token_gets_the_channels_without_their_hosts(
         viewer = (await ac.get("/api/notifications")).json()
         reader = (await ac.get("/api/notifications", headers={"Authorization": "Bearer pgr_made-up-for-channels"})).json()
         owner = (await ac.get("/api/notifications", headers={"Authorization": "Bearer example-token"})).json()
-    assert viewer == reader == {"channels": [{"name": "hook", "kind": "webhook", "format": "json", "host": None}]}
+    # (a password is set here, so the alerts would carry full details, whoever asks: the answer holds no secret)
+    assert viewer == reader == {"channels": [{"name": "hook", "kind": "webhook", "format": "json", "host": None}],
+                                "new_devices": {**NO_ROUTER, "details": "full"}}
     assert owner["channels"][0]["host"] == "hooks.example.com"
 
 

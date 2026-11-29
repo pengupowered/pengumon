@@ -11,7 +11,7 @@ from pengumon.devices.levels import RouterLevelsConfig
 from pengumon.devices.monitors import router_ranges
 from pengumon.grades import CRITICAL, GOOD, WARN, Range, known_grades, worst
 from pengumon.lines import docsis
-from pengumon.lines.docsis_model import DocsisChannel
+from pengumon.capabilities.docsis import DocsisChannel
 from pengumon.lines.docsis import channel_finding
 
 from device_helpers import build_modem, build_router

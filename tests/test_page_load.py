@@ -1,6 +1,7 @@
 """The cold page load: the module graph listed for modulepreload, the panels' styles as one sheet, and versioned text
 assets compressed once (pengumon.web.preload, pengumon.web.assets)."""
 
+import os
 import re
 import zlib
 from pathlib import Path
@@ -134,8 +135,9 @@ async def test_a_text_asset_is_served_gzip_from_kept_bytes_and_compressed_once(m
     assert first.headers["content-encoding"] == "gzip" and second.headers["content-encoding"] == "gzip"
     assert first.headers["vary"] == "Accept-Encoding"
     assert first.content == plain == second.content  # decoded once by the client: not compressed twice
-    assert int(first.headers["content-length"]) == len(assets._gzipped["js/modal.js"]) < len(plain)
-    assert zlib.decompress(assets._gzipped["js/modal.js"], 31) == plain
+    kept = assets._gzipped[os.path.realpath(STATIC_DIR / "js" / "modal.js")]  # keyed by the resolved file
+    assert int(first.headers["content-length"]) == len(kept) < len(plain)
+    assert zlib.decompress(kept, 31) == plain
     assert first.headers["cache-control"] == "public, max-age=31536000, immutable"
 
 

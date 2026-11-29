@@ -19,7 +19,7 @@ from pengumon.engine.prober import NetworkProber
 from pengumon.lines.docsis import DocsisHistory, line_sample
 from pengumon.main import app
 from pengumon.incidents.model import Incident
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.models.probes import ProbeSample, TargetConfig, TargetStats
 from pengumon.notify.notifier import Notifier
 from pengumon.notify.webhook import Alert

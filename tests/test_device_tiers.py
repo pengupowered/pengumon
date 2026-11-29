@@ -6,6 +6,7 @@ Time is fixed (NOW, patched into the two query modules) so a boundary never move
 both answers: the "raw" answer is read with retention_days=7 (raw covers everything seeded), the "tiered" one with
 retention_days=1, which makes everything older than a day come from the tiers: the two must agree."""
 
+import asyncio
 import sqlite3
 from types import SimpleNamespace
 
@@ -48,17 +49,40 @@ def _sample(k: int) -> DeviceSample:
         cpu_temp_c=None if k % 5 else 50.5 + k % 6, wan_link_mbps=None if k % 17 else 1000 + 1500 * (k % 2), **counts)
 
 
-@pytest.fixture
-async def seeded(tmp_path):
-    repo = DatabaseRepository(db_path=str(tmp_path / "tiers.db"))
+async def _seed(path: str) -> None:
+    repo = DatabaseRepository(db_path=path)
     await repo.initialize()
-    mesh = []
     for k in range(SAMPLES):
         await repo.insert_device_sample(_sample(k))
         if k % 9 == 0:
             await repo.insert_mesh_counts([MeshCount("r1", BASE + k * STEP, n, (k // 9) % 5 + i) for i, n in
                                            enumerate(("n1", "n2"))])
     await repo.insert_device_sample(DeviceSample("other", BASE + 100, "healthy", wan_rx_mbps=99.0))
+    await repo.close()
+
+
+@pytest.fixture(scope="module")
+def seeded_file(tmp_path_factory):
+    """The seeded database, written once per module through the app's own writes (12,940 polls, one transaction
+    each: about 7 s) with the clock fixed as in the tests; each test gets its own copy."""
+    path = str(tmp_path_factory.mktemp("tiers") / "tiers.db")
+    clock = SimpleNamespace(time=lambda: NOW)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(devices_module, "time", clock)
+        patch.setattr(clients_module, "time", clock)
+        asyncio.run(_seed(path))
+    return path
+
+
+@pytest.fixture
+async def seeded(seeded_file, tmp_path):
+    copy = str(tmp_path / "tiers.db")
+    src, dst = sqlite3.connect(seeded_file), sqlite3.connect(copy)
+    src.backup(dst)
+    src.close()
+    dst.close()
+    repo = DatabaseRepository(db_path=copy)
+    await repo.initialize()
     yield repo
     await repo.close()
 

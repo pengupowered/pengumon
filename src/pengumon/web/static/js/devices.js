@@ -3,11 +3,12 @@
 // panel.
 
 import { state } from './state.js';
+import { request } from './api.js';
 
 async function fetchJson(url) {
   try {
-    const res = await fetch(url);
-    return res.ok ? await res.json() : null;
+    const res = await request(url);
+    return res.ok ? res.data : null;
   } catch (e) {
     console.warn(`Failed to load ${url}:`, e);
     return null;

@@ -9,7 +9,7 @@ from typing import Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict
 
-from pengumon.api.common import StateDep
+from pengumon.api.common import StateDep, require_discovery
 from pengumon.engine.discovery.engine import DiscoveryOptions
 from pengumon.security import rate_limit
 
@@ -30,8 +30,7 @@ async def start_discovery(state: StateDep, req: Optional[DiscoveryRequest] = Bod
     """Starts discovering the path (or returns the run in progress): `{"id": "..."}`. With `first_run` (the
     dashboard's own run, asked only while no path is applied) at most one run starts per server process; later calls
     return that run's id, or `{"id": null}` once it is gone."""
-    if state.discovery is None:
-        raise HTTPException(status_code=503, detail="Discovery not initialized")
+    require_discovery(state)
     req = req or DiscoveryRequest()
     options = DiscoveryOptions(asn_lookup=req.asn_lookup, device_checks=req.device_checks, snmp=req.snmp)
     if req.first_run:
@@ -43,8 +42,7 @@ async def start_discovery(state: StateDep, req: Optional[DiscoveryRequest] = Bod
 async def get_discovery(state: StateDep, job_id: str = Path(..., max_length=64)):
     """A run's state (`running`, `done`, `failed`), its progress in words, its draft (`{"hops": [...]}`, empty until
     done) and notes. 404 for an unknown id, or one finished more than ten minutes ago."""
-    if state.discovery is None:
-        raise HTTPException(status_code=503, detail="Discovery not initialized")
+    require_discovery(state)
     job = state.discovery.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Unknown discovery")

@@ -4,6 +4,7 @@
 // choices: anyone on the home network (preselected: one click) or only people with a password (Pengumon proposes one;
 // "others may look" is optional). A password signs this browser in at once (the answer sets its cookie) and is shown
 // here once, with Copy. There is no close button and Escape does nothing: the question is answered, not skipped.
+// After the answer comes a second step, "Check your network path" (path-step.js), while no path was ever applied.
 
 import { registerActions } from '../../js/dispatch.js';
 import { fetchNetworkInfo, toast } from '../../js/chrome.js';
@@ -12,6 +13,8 @@ import { state } from '../../js/state.js';
 import { closeModal, keepKeyboard, openModal } from '../../js/modal.js';
 import { copyText } from '../../js/clipboard.js';
 import { suggestPassword } from '../../js/password.js';
+import { request } from '../../js/api.js';
+import { beginPathStep, isPathStep, leavePathStep } from './path-step.js';
 
 const MODAL = 'accessSetupModal';
 const $ = (id) => document.getElementById(id);
@@ -29,12 +32,17 @@ function showChoice() {
 }
 
 function open() {
-  keepKeyboard($(MODAL), '#accessChoiceOpen', { onEscape: () => {} });
+  keepKeyboard($(MODAL), '#accessChoiceOpen', { onEscape: () => { if (isPathStep()) leavePathStep(); } }); // the question is not skipped; the path step can be left (Decide later)
   openModal(MODAL);
 }
 
+// The question is answered: the path step follows, or the dialog closes when there is no path to review.
+async function next() {
+  if (!(await beginPathStep())) closeModal(MODAL);
+}
+
 function finishOpen() {
-  closeModal(MODAL);
+  next();
   toast('Anyone on your home network can open the dashboard. Settings > Sign-in changes it.');
 }
 
@@ -54,7 +62,7 @@ async function submit(ev) {
   if (done) { // the generated password does not stay in the closed dialog
     $('accessSetupShown').textContent = '';
     $('accessSetupPw').value = '';
-    closeModal(MODAL);
+    next();
     return;
   }
   if (busy) return;
@@ -67,8 +75,8 @@ async function submit(ev) {
   busy = true;
   $('btnAccessSetup').disabled = true;
   try {
-    const res = await holdSignIn(() => fetch('/api/access/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
-    const data = await res.json().catch(() => ({}));
+    const res = await holdSignIn(() => request('/api/access/setup', { json: body, lenient: true }));
+    const data = res.data;
     if (res.status === 409) showError('Someone else answered this a moment ago. Reload the page to see what they chose.');
     else if (!res.ok) showError(typeof data.detail === 'string' && data.detail ? data.detail : `The server answered ${res.status}. Try again.`);
     else if (data.mode === 'open') finishOpen();

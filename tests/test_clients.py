@@ -91,6 +91,25 @@ def test_the_non_json_combined_answer_gives_the_client_list():
     assert _parse_client_list("<html>") is None and _parse_client_list(json.dumps({"netdev": {}})) is None
 
 
+async def test_a_big_client_list_is_parsed_in_a_thread_and_a_small_one_on_the_loop(monkeypatch):
+    """F7: 48 ms of event loop at the 2,000 client cap. The answer is the same either way."""
+    import threading
+    from pengumon.drivers import asuswrt
+    seen = []
+    real = asuswrt._parse_client_list
+    monkeypatch.setattr(asuswrt, "_parse_client_list", lambda text: (seen.append(threading.get_ident()), real(text))[1])
+    small = combined_body()
+    assert len(small) < asuswrt.CLIENT_PARSE_THREAD_BYTES
+    big_entries = {MAC % i: entry(name=f"host-{i}", ip=f"192.0.2.{i}", mac=MAC % i) for i in range(1, 200)}
+    big = combined_body({**big_entries, **{f"BB:BB:BB:BB:{i // 256:02X}:{i % 256:02X}": entry(name="x" * 80, mac=f"BB:BB:BB:BB:{i // 256:02X}:{i % 256:02X}") for i in range(600)}})
+    assert len(big) > asuswrt.CLIENT_PARSE_THREAD_BYTES
+    here = threading.get_ident()
+    assert len((await asuswrt._parse_clients_off_loop(small)).clients) == 7
+    assert seen == [here]
+    got = await asuswrt._parse_clients_off_loop(big)
+    assert len(got.clients) == len(real(big).clients) == 799 and len(seen) == 2 and seen[1] != here
+
+
 def test_wired_and_wifi_clients_and_their_bands():
     c = by_mac(_parse_client_list(combined_body()))
     assert (c[MAC % 1].connection, c[MAC % 1].band) == ("wired", None)
@@ -721,3 +740,16 @@ async def test_a_client_keeps_its_key_across_restarts(repo, monkeypatch):
     await repo.set_meta(clients_api.KEY_SALT_META, "not hex")
     await clients_api.load_key_salt(repo)
     assert len(bytes.fromhex(await repo.get_meta(clients_api.KEY_SALT_META))) == 16
+
+
+def test_the_password_check_has_one_home():
+    """Whether a password is set is answered by clients/privacy.py for the routes, the settings and the alerts."""
+    from types import SimpleNamespace
+
+    from pengumon.clients.privacy import app_token_set, token_set
+
+    assert token_set(None) is False
+    assert token_set(SimpleNamespace(token_set=False)) is False and token_set(SimpleNamespace(token_set=True)) is True
+    assert token_set(SimpleNamespace()) is False
+    assert app_token_set(SimpleNamespace(state=SimpleNamespace())) is False
+    assert app_token_set(SimpleNamespace(state=SimpleNamespace(security_config=SimpleNamespace(token_set=True)))) is True

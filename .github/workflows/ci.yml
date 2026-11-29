@@ -1,6 +1,6 @@
-# Unit tests and the browser (UI) tests, run the same way as locally: scripts/test.sh and scripts/test-ui.sh, which use
-# Podman (preinstalled on GitHub's ubuntu runners). Then the package: the wheel and sdist are built once ("package"),
-# and that same wheel is what the container image (amd64 and arm64) and the native installs (Linux arm64, macOS,
+# Unit tests, the browser (UI) tests and the device lab, run the same way as locally: scripts/test.sh, scripts/test-ui.sh
+# and scripts/device-lab.sh, which use Podman (preinstalled on GitHub's ubuntu runners). Then the package: the wheel and
+# sdist are built once ("package"), and that same wheel is what the container image (amd64 and arm64) and the native installs (Linux arm64, macOS,
 # Windows) are tested with. Linux x64 has no native leg: the unit job and the image job already cover it. It runs on a ci/<name> branch (the release candidate is pushed there first) and on pull
 # requests, not on main: the release commit is fast-forwarded onto main afterwards and is not tested again. release.yml
 # finds this run (scripts/find-tested-run.sh) and publishes its artifacts "dist" and "release-assets", so they are kept
@@ -46,6 +46,39 @@ jobs:
         if: always()
         run: |
           python3 scripts/junit-annotations.py --last --title-prefix "unit: " "$RUNNER_TEMP/junit/unit.xml"
+
+  # The other Python versions the package supports (pyproject.toml: >=3.11; the unit job above runs 3.12 in the test
+  # container). A container for each would need another base image, and the digest-pinned FROM line of Dockerfile.test
+  # is the one the depguard base-image gate checks, so these run on the runner with the same hash-locked requirements
+  # as Dockerfile.test installs. Without the container's sandbox: the suite does not need it, but note that it runs
+  # with the runner's network.
+  unit-python:
+    name: Unit tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            requirements-build.txt
+      - name: Allow unprivileged ICMP (the probe tests open real ping sockets)
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+      - name: Install the locked test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps --only-binary :all: -r requirements-dev.txt
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps --only-binary :all: -r requirements-build.txt
+      - name: Run the unit tests
+        run: python -m pytest -q -p no:cacheprovider -p no:warnings -n 4
 
   # The browser runner image (Chromium, Firefox, Node, puppeteer-core, ESLint), built once per change of its own files and kept
   # in the Actions cache under the hash of those files (hashFiles works only inside steps, so each step names the key).
@@ -102,6 +135,20 @@ jobs:
         if: always()
         run: |
           python3 scripts/junit-annotations.py --last --title-prefix "ui: " "$RUNNER_TEMP/junit/ui.xml"
+
+  # The device lab (docs/testing.md): real OpenWrt and net-snmp in containers, read by this commit's Pengumon through its
+  # drivers and API, so a change to a driver, the device registry, credentials or docs/devices.md's read-only login is
+  # checked against the real thing. LAB_UPNP=0: the UPnP part needs a real router on a LAN, which a runner has not.
+  device-lab:
+    name: Device lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Pengumon against the lab devices
+        run: LAB_UPNP=0 scripts/device-lab.sh check
 
   # The wheel and the sdist, built once, in the Dockerfile's build stage: the hash-locked build backend, no build
   # isolation, no download. The same command as a local `podman build`; everything below installs this wheel.
@@ -177,6 +224,34 @@ jobs:
         run: podman load -i "$RUNNER_TEMP/ui-test-runner.tar"
       - name: Build the image from the wheel and test it
         run: scripts/test-container.sh --prebuilt ${{ matrix.e2e && ' ' || '--no-e2e' }}
+
+  # The upgrade of the container image as a user does it (compose.release.yaml): a published older image runs on a data
+  # volume and stores data, then this build's image (built from the wheel) starts on the same volume; it must be
+  # healthy, at the newest schema, with the old data and no error in its log. From the previous release and from the
+  # oldest supported one (scripts/oldest-supported-release). scripts/test-upgrade.sh.
+  upgrade:
+    name: Image upgrade (from ${{ matrix.from }})
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [previous, oldest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Allow unprivileged ICMP
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+      - name: Upgrade from the ${{ matrix.from }} release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/test-upgrade.sh --prebuilt --from ${{ matrix.from }}
 
   # The wheel on each OS without a container, as a user installs it: the unit suite natively (the OS's own ICMP
   # backend for real: PENGUMON_REQUIRE_ICMP turns "ICMP unavailable" from a skip into a failure; one process, unlike
@@ -304,7 +379,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The install scripts as a user runs them. First the previous published release, with its own install script from
+  # The install scripts as a user runs them. First an older published release (the previous one, and in a second leg the
+  # oldest supported one, scripts/oldest-supported-release), with its own install script from
   # GitHub (the newest release that is not this version), and it runs; then this build's script from the release files
   # (--from / -From: no download of pengumon, but the real uv and Python downloads) upgrades it, as a user who runs the
   # install line again does: backup, migration of the old release's database to this build's schema, its settings kept;
@@ -312,7 +388,7 @@ jobs:
   # answers on 127.0.0.1; run the installer once more (a reinstall of the same version), then uninstall.
   # scripts/ci-install-check.sh has the checks; a failure becomes one error annotation with the service state and its log.
   install:
-    name: Install (${{ matrix.os }})
+    name: Install (${{ matrix.os }}, from ${{ matrix.from }})
     needs: release-assets
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -320,6 +396,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
+        from: [previous, oldest]
     defaults:
       run:
         shell: bash
@@ -331,7 +408,7 @@ jobs:
         with:
           name: release-assets
           path: release-assets
-      # The newest published release other than this version (empty in a repository with none: then the steps up to the
+      # The release to start from: the newest published release other than this version, or the oldest supported one (empty in a repository with none: then the steps up to the
       # check of the previous release are skipped and the first install below is a fresh one).
       - name: The previous release
         id: previous
@@ -340,10 +417,21 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           this="$(basename release-assets/pengumon-*-py3-none-any.whl | sed -n 's/^pengumon-\([0-9][^-]*\)-.*/\1/p')"
-          prev="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 20 --json tagName --jq '.[].tagName' \
-            | sed 's/^v//' | grep -vxF "$this" | head -n 1)"
-          echo "this build is $this; the previous release is ${prev:-none}"
+          if [ "${{ matrix.from }}" = oldest ]; then
+            prev="$(tr -d '[:space:]' < scripts/oldest-supported-release)"
+            [ "$prev" != "$this" ] || prev=""
+          else
+            prev="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 20 --json tagName --jq '.[].tagName' \
+              | sed 's/^v//' | grep -vxF "$this" | head -n 1)"
+          fi
+          echo "this build is $this; the ${{ matrix.from }} release is ${prev:-none}"
           echo "version=$prev" >> "$GITHUB_OUTPUT"
+      - name: Drop the runner's default ACL on /opt (Linux)
+        # The hosted runner's /opt has a default ACL that makes every new folder in it writable by everyone. A release
+        # before 0.27 made /opt/pengumon with a plain mkdir, so it would inherit that, and this build's installer then
+        # rightly refuses to trust the folder. An ordinary system has no such ACL on /opt.
+        if: runner.os == 'Linux' && steps.previous.outputs.version != ''
+        run: sudo setfacl -k /opt
       - name: Install the previous release (Linux, macOS)
         if: runner.os != 'Windows' && steps.previous.outputs.version != ''
         env:

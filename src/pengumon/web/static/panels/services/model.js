@@ -12,6 +12,7 @@ import { localFormat } from '../../js/clock.js';
 import { STATUS } from '../../js/dom.js';
 import standard from './view.js';
 import { everyWhileVisible } from '../../js/timers.js';
+import { request } from '../../js/api.js';
 
 const POLL_MS = 30000;
 const REDRAW_MS = 5000; // keeps "checked Ns ago" honest between polls
@@ -131,9 +132,8 @@ function render() {
 
 async function refresh() {
   try {
-    const res = await fetch('/api/services');
-    if (!res.ok) return;
-    const data = await res.json();
+    const { ok, data } = await request('/api/services');
+    if (!ok) return;
     services = Array.isArray(data) ? data : [];
     render();
   } catch (e) {

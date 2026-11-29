@@ -18,7 +18,8 @@ except ImportError:
     HAS_DNSPYTHON = False
 
 from pengumon.models.probes import TargetConfig, ProbeSample, TargetStats, probe_identity, probe_label
-from pengumon.engine.prober_settings import DEFAULT_WINDOW_PROBES, HISTORY_PROBES, DnsProbeConfig, HopStatusConfig
+from pengumon.engine.prober_settings import (DEFAULT_WINDOW_PROBES, HISTORY_PROBES, STAGGER_SECONDS, DnsProbeConfig,
+                                             HopStatusConfig, round_stagger)
 from pengumon.engine.icmp_base import IcmpBackend, IcmpUnavailable
 from pengumon.engine.icmp_packet import ip_literal
 from pengumon.engine.icmp_select import resolve_address, shared_backend
@@ -61,7 +62,7 @@ class NetworkProber:
         self,
         ping_timeout: float = 1.0,
         history_window: int = HISTORY_PROBES,
-        stagger_seconds: float = 0.025,
+        stagger_seconds: float = STAGGER_SECONDS,
         status_thresholds: Optional[HopStatusConfig] = None,
         backend: Optional[IcmpBackend] = None,
         ipv6: Optional[Ipv6Availability] = None,
@@ -438,26 +439,30 @@ class NetworkProber:
     async def execute_probe_round(
         self,
         targets: List[TargetConfig],
-        dns_probes: List[DnsProbeConfig]
+        dns_probes: List[DnsProbeConfig],
+        interval: Optional[float] = None,
     ) -> List[ProbeSample]:
         """Executes all ICMP and DNS probes concurrently, started a few ms apart.
 
         Firing every probe at once queues them behind each other in the container's network
         proxy (some VM-based runtimes), which inflated sub-millisecond LAN readings by ~0.2 ms.
+        With the round's `interval`, the gap shrinks for a long path so the last probe starts by
+        half way into the round (prober_settings.round_stagger).
         """
         async def after(delay: float, probe):
             if delay:
                 await asyncio.sleep(delay)
             return await probe
 
+        stagger = round_stagger(len(targets) + len(dns_probes), interval, self.stagger_seconds)
         tasks = []
         for i, t in enumerate(targets):
             self.register_target(t)
-            tasks.append(after(i * self.stagger_seconds, self.probe_target(t)))
+            tasks.append(after(i * stagger, self.probe_target(t)))
 
         for j, d in enumerate(dns_probes, start=len(targets)):
             self.register_dns_target(d)
-            tasks.append(after(j * self.stagger_seconds, self.probe_dns(d)))
+            tasks.append(after(j * stagger, self.probe_dns(d)))
 
         samples: List[ProbeSample] = [
             s for s in await asyncio.gather(*tasks, return_exceptions=False) if s is not None

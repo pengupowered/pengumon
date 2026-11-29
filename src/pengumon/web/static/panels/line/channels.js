@@ -13,6 +13,7 @@ import { DEFAULT_TITLE, errorsText, gaugeMarkup, goodText, spreadOf } from './do
 import { barChartMarkup } from './channel-charts.js';
 import { initChannelHistory, setChannelDevice, showChannelsTab } from './channel-history.js';
 import { has } from '../../js/values.js';
+import { getJson } from '../../js/api.js';
 
 const REFRESH_MS = 30000;
 let device = null;
@@ -101,9 +102,7 @@ function render(snap) {
 async function load() {
   const mine = ++seq;
   try {
-    const res = await fetch(`/api/devices/${encodeURIComponent(device.id)}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const snap = await res.json();
+    const snap = await getJson(`/api/devices/${encodeURIComponent(device.id)}`);
     if (mine === seq) render(snap);
   } catch (e) {
     if (mine === seq) document.getElementById('channelsTableBody').innerHTML = `<tr><td colspan="7" class="muted">Could not read the channels: ${escapeHtml(e.message)}</td></tr>`;

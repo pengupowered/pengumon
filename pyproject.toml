@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pengumon"
 dynamic = ["version"]
-description = "Containerized network diagnostics, hop-by-hop latency tracker, and outage root-cause classifier"
+description = "Self-hosted home network monitor: probes every hop to the internet, explains each outage and keeps the evidence."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -60,7 +60,7 @@ pengumon = ["web/static/**/*", "web/templates/**/*"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
 # A test still running after this many seconds is stuck: pytest prints every thread's stack and ends the run, instead of
-# letting it loop (and grow) until someone notices. The slowest test takes about 9 s; scripts/test-ui.sh allows 300.
+# letting it loop (and grow) until someone notices. The slowest test takes about 9 s; scripts/test-ui.sh allows 480.
 faulthandler_timeout = 60
 faulthandler_exit_on_timeout = true
 # A passed test's tmp_path is removed when it ends: the unit tests run in a container whose /tmp is a tmpfs counted in

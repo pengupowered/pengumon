@@ -5,7 +5,7 @@ import { exportToggle, reveal } from '../../js/export-view.js';
 import { renderAll } from './render.js';
 import { addNote, setNotes } from './validation.js';
 import { replaceDraft } from './confirm.js';
-import { detailText } from './problems.js';
+import { detailText, request } from '../../js/api.js';
 import { S, applyDocument, changeCount } from './store.js';
 import { fetchVersion, fetchVersions, versionsHtml } from './versions.js';
 import { $, U } from './ui.js';
@@ -48,9 +48,9 @@ export async function loadVersion(n) {
 
 async function importText(name, text) {
   try {
-    const res = await fetch('/api/settings/import', { method: 'POST', headers: { 'Content-Type': 'application/yaml' }, body: text });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(detailText(data.detail, `The server answered ${res.status}.`));
+    const res = await request('/api/settings/import', { body: text, contentType: 'application/yaml', lenient: true });
+    if (!res.ok) throw new Error(detailText(res.detail, `The server answered ${res.status}.`));
+    const data = res.data;
     applyDocument(data);
     U.draftSource = 'yaml_import';
     setNotes([{ level: 'unknown', html: `<b>Read ${escapeHtml(name)}.</b> It is a draft: review it, then Save.` }, ...(data.notes || []).map((t) => ({ level: 'warn', html: escapeHtml(t) }))]);

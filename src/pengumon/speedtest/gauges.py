@@ -1,11 +1,10 @@
 """The speed test's gauges, appended to GAUGES by observability/gauges.py: the speeds and the loaded latency of the last
 test that worked (status ok). Read from the runner's `last_ok` in memory, synchronously, as the export-thread rule in
-gauges.py requires (import `pengumon.observability.gauges` first, never this module on its own: it needs `Gauge`
-from there); no sample until a test has worked (a series is absent, not zero). Labels are fixed enums only."""
+gauges.py requires; no sample until a test has worked (a series is absent, not zero). Labels are fixed enums only."""
 
 from typing import Any, List, Optional
 
-from pengumon.observability.gauges import Gauge, Sample
+from pengumon.observability.gauge_type import Gauge, Sample
 from pengumon.speedtest.quality import headline
 
 PHASES = (("idle", "idle_ms"), ("download", "loaded_down_ms"), ("upload", "loaded_up_ms"))

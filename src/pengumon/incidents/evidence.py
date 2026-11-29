@@ -9,11 +9,12 @@ import asyncio
 import time
 from typing import Optional
 
-from pengumon.analysis.incident import SNAPSHOT_REACH_SECONDS
+from pengumon.incidents.window import SNAPSHOT_REACH_SECONDS
 from pengumon.capabilities import Capability
 from pengumon.components import Component, Context
 from pengumon.db.evidence import settle_seconds
 from pengumon.observability import get_logger
+from pengumon.incidents.repository_views import EvidenceRepository
 
 __all__ = ["OPTIONAL", "register", "write_pending"]
 
@@ -29,7 +30,7 @@ def _reach(state) -> float:
     return float(line.interval_seconds) if line is not None and line.interval_seconds else SNAPSHOT_REACH_SECONDS
 
 
-async def write_pending(repository, reach: float = SNAPSHOT_REACH_SECONDS, limit: int = PER_PASS,
+async def write_pending(repository: "EvidenceRepository", reach: float = SNAPSHOT_REACH_SECONDS, limit: int = PER_PASS,
                         now: Optional[float] = None) -> int:
     """One pass: the evidence of up to `limit` settled incidents without any. Returns how many were written."""
     settled_before = (time.time() if now is None else now) - settle_seconds(reach)

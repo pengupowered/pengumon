@@ -33,6 +33,7 @@ def test_the_runner_list_is_those_modules_in_order_and_latest_is_the_highest():
 
 
 def test_no_stray_module_escapes_the_naming_rule():
-    """A file like migration_12.py would be silently ignored by the discovery: only common.py may be unnumbered."""
+    """A file like migration_12.py would be silently ignored by the discovery: only the shared helpers (common.py) and the
+    frozen copies the migrations use (frozen_*.py) may be unnumbered."""
     others = [i.name for i in pkgutil.iter_modules(migrations.__path__) if not MODULE.match(i.name)]
-    assert others == ["common"]
+    assert others == ["common", "frozen_ddl", "frozen_docsis", "frozen_samples", "frozen_settings"]

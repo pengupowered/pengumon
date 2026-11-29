@@ -5,7 +5,7 @@
 import { registerActions } from '../../js/dispatch.js';
 import { localFormat } from '../../js/clock.js';
 import { accessKnown, canEdit } from '../../js/view-only.js';
-import { dismissDrift, fetchDrift, startDiscovery, waitDiscovery } from '../../js/path-api.js';
+import { dismissDrift, fetchDrift, startFirstRunDiscovery, waitDiscovery } from '../../js/path-api.js';
 
 let push = () => {};
 export function bindNotices(pushPart) { push = pushPart; }
@@ -27,7 +27,7 @@ export async function firstRunBanner() {
   const finding = (text) => push({ banner: { level: 'unknown', icon: 'route', title: 'Finding your network path…', text, progress: true, actions: [] } });
   finding('Tracing the hops to the internet.');
   try {
-    const id = await startDiscovery({ asnLookup: false, snmp: false, firstRun: true });
+    const id = await startFirstRunDiscovery();
     const run = id ? await waitDiscovery(id, finding) : null;
     if (run && run.state === 'done') {
       const homeFound = ((run.draft && run.draft.hops) || []).some((h) => h.category === 'local' || h.category === 'gateway');

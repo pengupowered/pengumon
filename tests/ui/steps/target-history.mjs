@@ -215,6 +215,8 @@ export const steps = [
       await click("#hopMatrixBody tr:first-child");
       await until(() => document.getElementById("targetHistModal")?.classList.contains("active"));
       eq(`${days}: the retention is a year`, (await rangeState("#targetHistRanges")).words.at(-1), "All · 1 y");
+      // (the open already asked for the remembered range, All: let it be answered, or the choice below supersedes it and both are counted)
+      await settled();
       forgetRequests();
       await chooseRange("#targetHistRanges", "all");
       await settled();

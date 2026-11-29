@@ -9,7 +9,8 @@ import pytest
 
 from ai_pack_helpers import canary_facts, ts
 from pengumon.reports import ai_pack
-from pengumon.reports.ai_pack import render_pack, speed_fact
+from pengumon.reports.ai_pack import render_pack
+from pengumon.reports.ai_pack_view import speed_fact
 
 HOST = "canary-librespeed.lan"
 

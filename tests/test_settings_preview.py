@@ -1,4 +1,4 @@
-"""The outage-rules preview jobs (settings/preview.py) and their API (api/settings_preview.py).
+"""The outage-rules preview jobs (settings/rules_preview.py) and their API (api/settings_preview.py).
 
 The replay itself is tested in tests/test_replay.py; here the process is a tiny stand-in script, so the limits (one job at
 a time, the 60 s cap, a stale poll, cancel, the cache, the expiry) run in fractions of a second against real processes.
@@ -16,7 +16,7 @@ from httpx import ASGITransport, AsyncClient
 
 from pengumon.config import AppConfig
 from pengumon.main import app, security_config
-from pengumon.settings.preview import PreviewBusy, PreviewInvalid, PreviewJob, PreviewJobs, build_spec, draft_rules
+from pengumon.settings.rules_preview import PreviewBusy, PreviewInvalid, PreviewJob, PreviewJobs, build_spec, draft_rules
 
 COUNTS = {"incidents": 2, "critical": 1, "warning": 1, "busy_hidden": 0, "total_seconds": 30.0, "alerts": None}
 RESULT = {"window": {"start": 1.0, "end": 2.0, "rounds": 3, "gaps": []}, "current": COUNTS,
@@ -111,7 +111,7 @@ async def test_the_time_cap_kills_the_process_and_says_why():
 async def test_a_reader_that_breaks_ends_the_job_and_kills_the_process(monkeypatch):
     """A stdout line over the read limit made the reader raise; the loop ended, the pipes were no longer drained
     and `proc.wait()` (no cap) left the job running for ever, so every later preview got a 429."""
-    from pengumon.settings import preview
+    from pengumon.settings import rules_preview as preview
     monkeypatch.setattr(preview, "READ_LIMIT", 1000)
     store = jobs("import sys,time; sys.stdin.read(); print('x' * 5000, flush=True); time.sleep(120)", cap_seconds=30)
     job = store.start("k", SPEC)

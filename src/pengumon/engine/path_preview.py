@@ -15,11 +15,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from pengumon.engine.prober_settings import STAGGER_SECONDS, round_stagger  # as the prober staggers its probes
+
 PREVIEW_SECONDS = 30
 INTERVAL_SECONDS = 1.0
 MAX_PREVIEWS = 2
 KEEP_SECONDS = 120.0
-STAGGER_SECONDS = 0.025  # between the hops of one round, as the prober staggers its probes
 
 # One probe of a hop's spec (what the API hands the store: the draft hop): spec -> {"kind": reply|timeout|refused|
 # unreachable|ttl_exceeded|ipv6_unavailable|tls|http_error|bad_answer|not_allowed|error, "rtt_ms": float or None, ...}
@@ -148,13 +149,14 @@ class PreviewStore:
                 answer = {"kind": "error", "rtt_ms": None}
             preview.tallies[hop_id].add(answer)
 
+        stagger = round_stagger(len(preview.hops), self.interval, self.stagger)
         try:
             for n in range(self.seconds):
                 due = preview.started + n * self.interval
                 wait = due - self._clock()
                 if wait > 0:
                     await asyncio.sleep(wait)
-                await asyncio.gather(*(one(k * self.stagger, hop_id, spec)
+                await asyncio.gather(*(one(k * stagger, hop_id, spec)
                                        for k, (hop_id, spec) in enumerate(preview.hops.items())))
         finally:
             self._finish(preview)

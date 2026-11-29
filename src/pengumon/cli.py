@@ -7,6 +7,10 @@
     pengumon backup [--to DIR] [--system]
                                    a consistent copy of the database (VACUUM INTO, safe while the app runs) plus
                                    secrets.json and sessions.json, in a timestamped folder (default: <data>/backups)
+    pengumon restore FOLDER [--system]
+                                   puts a backup folder back in place of the current database, secrets and sessions
+                                   (the replaced files are moved to <data>/backups/<stamp>-before-restore, never
+                                   deleted); refuses while Pengumon runs on the data (pengumon.backup)
     pengumon service install|uninstall|status
                                    start Pengumon automatically (systemd, launchd or a logon task; pengumon.service)
     pengumon settings check-import --config C --db D [--secrets S] [--live]
@@ -22,19 +26,17 @@ Standard library only apart from the app's own config models; the server is impo
 """
 
 import argparse
-import errno
 import os
 import shlex
 import shutil
 import sqlite3
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from pengumon import __version__, paths, service
+from pengumon import __version__, backup, paths
+from pengumon import system_service as service
 from pengumon.config import DatabaseConfig, ServerConfig, read_config_file
-from pengumon.db.snapshot import snapshot_database
 
 
 def _file_settings():
@@ -164,22 +166,6 @@ def cmd_run(args) -> int:
     return 0
 
 
-def _copy_private_file(source: Path, target: Path) -> None:
-    """Copies a regular file without following a symbolic link (a link in the data directory could point at any file
-    this account can read). The source is opened with O_NOFOLLOW where the OS has it; a link is refused everywhere."""
-    if source.is_symlink():
-        raise OSError(f"{source} is a symbolic link; refusing to back up what it points to")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    try:
-        fd = os.open(source, flags)
-    except OSError as exc:
-        if getattr(exc, "errno", None) == getattr(errno, "ELOOP", None):
-            raise OSError(f"{source} is a symbolic link; refusing to back up what it points to") from exc
-        raise
-    with os.fdopen(fd, "rb") as src, open(target, "xb") as dst:
-        shutil.copyfileobj(src, dst)
-
-
 def _backup(to: Optional[str], system: bool = False) -> Path:
     if system and not to:
         raise SystemExit("pengumon backup --system: say where the copy goes, e.g. "
@@ -191,23 +177,12 @@ def _backup(to: Optional[str], system: bool = False) -> Path:
     if not db.is_file():
         raise SystemExit(f"pengumon backup: no database at {db} (nothing to back up)")
     parent = Path(to).expanduser() if to else paths.backups_dir()
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    folder = parent / stamp
-    if folder.exists():
-        raise SystemExit(f"pengumon backup: {folder} already exists; try again in a second")
-    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    folder.mkdir(mode=0o700)
     try:
-        snapshot_database(db, folder / "pengumon.db")  # a consistent copy even while the app writes (db/snapshot.py)
-        for source in (paths.secrets_path(), paths.sessions_path()):
-            if source.is_symlink() or source.is_file():
-                target = folder / source.name
-                _copy_private_file(source, target)
-                os.chmod(target, 0o600)
+        return backup.make_backup(db, parent)  # a consistent copy even while the app writes (db/snapshot.py)
+    except FileExistsError as exc:
+        raise SystemExit(f"pengumon backup: {exc}") from exc
     except (sqlite3.Error, OSError) as exc:
-        shutil.rmtree(folder, ignore_errors=True)
         raise SystemExit(f"pengumon backup failed: {exc}") from exc
-    return folder
 
 
 def cmd_backup(args) -> int:
@@ -223,6 +198,31 @@ def cmd_backup(args) -> int:
         if note and isinstance(exc.code, str) and "no database" in exc.code:
             raise SystemExit(f"{exc.code}\n{note}") from None
         raise
+    return 0
+
+
+def cmd_restore(args) -> int:
+    system = _use_system_service(args)
+    if system and hasattr(os, "geteuid") and os.geteuid() != 0:
+        raise _needs_sudo(f"restore --system {shlex.quote(args.folder)}")
+    from pengumon.db.migrations import LATEST_VERSION
+
+    try:
+        _server, database, _ = _file_settings()
+        db = Path(paths.db_path(database.db_path))
+        aside, version, restored = backup.restore(Path(args.folder).expanduser(), db, LATEST_VERSION)
+    except backup.RestoreError as exc:
+        raise SystemExit(f"pengumon restore: {exc}") from exc
+    except PermissionError:
+        if not system:
+            raise
+        raise _needs_sudo(f"restore --system {shlex.quote(args.folder)}") from None
+    print(f"Restored {', '.join(restored)} from {args.folder} (database schema v{version}).")
+    print(f"The data it replaced was kept, not deleted, in {aside}.")
+    if version < LATEST_VERSION:
+        print(f"The restored database is older (this version is v{LATEST_VERSION}): the next start upgrades it, "
+              "after an automatic backup of it.")
+    print("Start Pengumon again.")
     return 0
 
 
@@ -340,7 +340,7 @@ def cmd_settings(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pengumon", description="Home network monitor. No command: run the server.")
-    sub = parser.add_subparsers(dest="command", metavar="{run,version,paths,backup,doctor,settings,service}")
+    sub = parser.add_subparsers(dest="command", metavar="{run,version,paths,backup,restore,doctor,settings,service}")
     run = sub.add_parser("run", help="start the server (the default)")
     run.add_argument("--host", help="listen address (same as PENGUMON_HOST)")
     run.add_argument("--port", type=int, help="listen port (same as PENGUMON_PORT)")
@@ -354,6 +354,10 @@ def build_parser() -> argparse.ArgumentParser:
     backup.add_argument("--system", action="store_true",
                         help="back up the system service's data (run with sudo; needs --to)")
     backup.set_defaults(func=cmd_backup)
+    restore = sub.add_parser("restore", help="put a backup folder back in place of the current data (Pengumon stopped)")
+    restore.add_argument("folder", metavar="FOLDER", help="a folder made by `pengumon backup` or by the automatic backup")
+    restore.add_argument("--system", action="store_true", help="restore the system service's data (run with sudo)")
+    restore.set_defaults(func=cmd_restore)
     sub.add_parser("doctor", help="check that this host can probe (ICMP backend, loopback, first router) and how to fix it"
                    ).set_defaults(func=cmd_doctor)
     settings = sub.add_parser("settings", help="the settings store: check-import (a dry run of the one-time import)")

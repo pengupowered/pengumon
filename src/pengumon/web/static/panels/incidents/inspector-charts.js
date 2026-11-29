@@ -7,6 +7,7 @@ import { localFormat } from '../../js/clock.js';
 import { getTargetInfo, sortTargetsByCanonical, targetList } from '../../js/targets.js';
 import { shortLabels } from '../../js/path.js';
 import { series, token } from '../../js/chart-theme.js';
+import { makeChart } from '../../js/chart.js';
 
 const AXIS = 56; // the gutter, left and right, so the tracks line up whatever they plot
 const charts = { lat: null, loss: null, line: null, router: null };
@@ -110,9 +111,6 @@ const syncPlugin = {
 
 function baseOptions({ right = false } = {}) {
   return {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: false,
     interaction: { mode: 'index', intersect: false },
     layout: { padding: { right: right ? 0 : AXIS } },
     scales: {
@@ -175,14 +173,14 @@ export function renderTracks(data) {
   const lat = baseOptions();
   lat.scales.y = yAxis({ beginAtZero: true, title: { display: true, text: 'RTT (ms)', font: { size: 10 } }, ticks: { font: { size: 10 }, callback: (v) => `${v} ms` } });
   lat.plugins.tooltip = { callbacks: { label: (c) => `${c.dataset.label}: ${readingText(c.dataset.readings[c.dataIndex])}` } };
-  charts.lat = new Chart(canvasLat.getContext('2d'), { type: 'line', data: { labels, datasets: latSets }, options: lat, plugins });
+  charts.lat = makeChart(canvasLat.getContext('2d'), { type: 'line', data: { labels, datasets: latSets }, options: lat, plugins });
 
   const loss = baseOptions();
   loss.scales.x.stacked = true;
   loss.scales.y = yAxis({ min: 0, max: 100, ticks: { stepSize: 25, callback: (v) => `${v}%`, font: { size: 10 } }, title: { display: true, text: 'Loss', font: { size: 10 } } });
   // only the targets that lost probes in that round: the others have no bar to describe
   loss.plugins.tooltip = { filter: (item) => item.raw !== null, callbacks: { label: (c) => `${c.dataset.label} lost ${pctText(c.parsed.y)}` } };
-  charts.loss = new Chart(canvasLoss.getContext('2d'), { type: 'bar', data: { labels, datasets: lossSets }, options: loss, plugins });
+  charts.loss = makeChart(canvasLoss.getContext('2d'), { type: 'bar', data: { labels, datasets: lossSets }, options: loss, plugins });
 
   lineTrack(data, times, labels, plugins);
   routerTrack(data, times, labels, plugins);
@@ -215,7 +213,7 @@ function lineTrack(data, times, labels, plugins) {
   o.scales.y = yAxis({ position: 'left', title: { display: true, text: 'SNR (dB)', font: { size: 10 } }, ticks: { font: { size: 10 }, callback: (v) => `${v} dB` } });
   o.scales.yErrors = yAxis({ position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: 'new errors', font: { size: 10 } } });
   o.plugins.tooltip = { callbacks: { label: (c) => (c.dataset.yAxisID === 'yErrors' ? `New uncorrectable errors: ${c.parsed.y ?? 0}` : `SNR: ${c.parsed.y === null ? '-' : `${c.parsed.y} dB`}`) } };
-  charts.line = new Chart(canvas.getContext('2d'), {
+  charts.line = makeChart(canvas.getContext('2d'), {
     type: 'bar',
     data: { labels, datasets: [
       { type: 'bar', label: 'New errors', data: fec, backgroundColor: token('--crit'), borderColor: token('--crit'), borderWidth: 1, barPercentage: 1, categoryPercentage: 1, minBarLength: 3, yAxisID: 'yErrors', order: 2 },
@@ -247,7 +245,7 @@ function routerTrack(data, times, labels, plugins) {
   o.scales.yCpu = yAxis({ position: 'right', beginAtZero: true, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: 'CPU', font: { size: 10 } }, ticks: { font: { size: 10 }, callback: (v) => `${v}%` } });
   o.plugins.tooltip = { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y === null ? '-' : c.dataset.yAxisID === 'yCpu' ? `${c.parsed.y.toFixed(0)}%` : `${c.parsed.y.toFixed(1)} Mbps`}` } };
   const line = (label, data, color, axis, extra = {}) => ({ label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, spanGaps: true, tension: 0.1, yAxisID: axis, ...extra });
-  charts.router = new Chart(canvas.getContext('2d'), {
+  charts.router = makeChart(canvas.getContext('2d'), {
     type: 'line',
     data: { labels, datasets: [line('WAN down', rx, series(0), 'yMbps'), line('WAN up', tx, series(1), 'yMbps'), line('Router CPU', cpu, series(3), 'yCpu', { borderDash: [3, 3], borderWidth: 1.5 })] },
     options: o, plugins

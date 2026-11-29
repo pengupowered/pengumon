@@ -6,6 +6,8 @@ manifests next to their assets; those are never served as files.
 """
 
 import hashlib
+import os
+import posixpath
 import zlib
 from functools import lru_cache
 from pathlib import Path
@@ -30,9 +32,19 @@ def not_served(asset_path: str) -> bool:
     return asset_path.startswith(("panels/", "dialogs/")) and asset_path.endswith(NOT_SERVED)
 
 
+def normal_form(asset_path: str) -> bool:
+    """Whether a URL path under /static is spelled in its one normal form: no `//`, `./`, `../` or trailing slash.
+    StaticFiles resolves those, so endless spellings reach one file; answering 404 for every other spelling keeps the
+    not_served check honest and gives a cache nothing to grow on. A backslash is never in it: StaticFiles reads one as
+    a folder separator on Windows."""
+    return asset_path != "" and "\\" not in asset_path and posixpath.normpath(asset_path) == asset_path and not asset_path.startswith("/")
+
+
 class VersionedStaticFiles(StaticFiles):
     """Static files for old URLs: cached for a day only when requested with a ?v= (the pre-/static/v/ template
-    put one on every asset); an unversioned request keeps the browser revalidating."""
+    put one on every asset); an unversioned request keeps the browser revalidating. Starlette hands this mount a path
+    it has already normalized (`x/../`, `//` and `./` resolved), so not_served sees the real path here and nothing is
+    kept per spelling; the versioned route below gets the raw spelling and checks it (normal_form)."""
 
     async def get_response(self, path, scope):
         if not_served(path):
@@ -71,7 +83,7 @@ def panel_stylesheet() -> str:
 
 # Versioned answers never change, so a text asset is compressed once, the first time a client asks for it that accepts gzip,
 # and the bytes are kept: the tree is a few hundred files, so the memory is bounded by its size (about 400 KB compressed).
-# Level 9: it is paid once per file and per start. Keyed by the asset's path (or a generated sheet's name); one hash is
+# Level 9: it is paid once per file and per start. Keyed by the resolved file (or a generated sheet's name), so the number of keys is bounded by the number of files; one hash is
 # served per process, so a key never holds two versions.
 GZIP_SUFFIXES = (".js", ".css", ".svg", ".webmanifest")
 GZIP_MIN_SIZE = 1024  # as GZipMiddleware (pengumon.main): below it the answer is plain for everyone
@@ -118,7 +130,7 @@ def add_versioned_static(target: FastAPI, directory: Path, version: str) -> None
 
     @target.api_route("/static/v/{asset_version}/{asset_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     async def versioned_static(asset_version: str, asset_path: str, request: Request):
-        if asset_version != version or not_served(asset_path):
+        if asset_version != version or not normal_form(asset_path) or not_served(asset_path):
             raise HTTPException(status_code=404)
         response = await files.get_response(asset_path, request.scope)
         if not asset_path.endswith(GZIP_SUFFIXES):
@@ -132,7 +144,7 @@ def add_versioned_static(target: FastAPI, directory: Path, version: str) -> None
         headers = {name: response.headers[name] for name in ("content-type", "last-modified") if name in response.headers}
         if "etag" in response.headers:
             headers["etag"] = "W/" + response.headers["etag"]
-        return gzip_response(request, asset_path, lambda: Path(response.path).read_bytes(), headers)
+        return gzip_response(request, os.path.realpath(response.path), lambda: Path(response.path).read_bytes(), headers)
 
 
 def generated_css(request: Request, key: str, css: str) -> Response:

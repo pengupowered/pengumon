@@ -15,6 +15,7 @@
 import { series, token } from '../../js/chart-theme.js';
 import { formatBytes } from '../../js/format.js';
 import { axisLabel, monthTicks, monthsPast } from '../../js/ranges.js';
+import { CHART_BASE, makeChart } from '../../js/chart.js';
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
 // The two kinds of gap: its words and the token its hatching is drawn in. The newest hour not being published yet is the
@@ -127,7 +128,7 @@ export function hoursChart(canvas, { pickable = false } = {}) {
 
   function options() {
     return {
-      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      ...CHART_BASE, parsing: false,
       interaction: { mode: 'nearest', axis: 'x', intersect: false },
       layout: { padding: { right: 8, top: 8, bottom: 2 } },
       onHover: pickable ? (e, els) => { e.native.target.style.cursor = els.length ? 'pointer' : 'default'; } : undefined,
@@ -174,7 +175,7 @@ export function hoursChart(canvas, { pickable = false } = {}) {
       cur = c;
       const sets = datasets(c, canvas);
       if (!chart) {
-        chart = new Chart(canvas, { type: 'line', data: { datasets: sets }, options: options(), plugins: [marks] });
+        chart = makeChart(canvas, { type: 'line', data: { datasets: sets }, options: options(), plugins: [marks] });
         return;
       }
       chart.data.datasets = sets;

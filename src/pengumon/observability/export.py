@@ -34,8 +34,9 @@ from opentelemetry._logs import LogRecord, SeverityNumber
 from opentelemetry.metrics import CallbackOptions, Observation
 
 from pengumon import __version__
-from pengumon.observability.gauges import GAUGES, Gauge
-from pengumon.observability.logs import CONTEXT_ATTR, SecretHeaderFilter
+from pengumon.observability.gauge_type import Gauge
+from pengumon.observability.gauges import GAUGES
+from pengumon.observability.logs import CONTEXT_ATTR, DbValuesFilter, SecretHeaderFilter
 from pengumon.observability.telemetry import meter
 
 log = logging.getLogger("pengumon.telemetry")
@@ -87,6 +88,7 @@ class OtelLogHandler(logging.Handler):
     def __init__(self, provider: Any, level: int = logging.NOTSET):
         super().__init__(level)
         self.addFilter(SecretHeaderFilter())  # a record from a child logger of uvicorn.error reaches this handler unfiltered
+        self.addFilter(DbValuesFilter())  # the database's values, likewise
         self._logger = provider.get_logger("pengumon", __version__)
 
     def filter(self, record: logging.LogRecord) -> bool:

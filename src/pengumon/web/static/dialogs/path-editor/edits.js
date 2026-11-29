@@ -10,6 +10,7 @@ import { icon } from '../../js/dom.js';
 import { $, autoLink, freshId, hopById, isName, note, pe } from './draft.js';
 import { editProbe, isProbeField, PROBES, probeKey, probeOf } from './probe.js';
 import { paintLive, render, renderClean } from './render.js';
+import { request } from '../../js/api.js';
 
 // ---------- edits ----------
 export function edit(el) {
@@ -194,9 +195,9 @@ export async function test(el) {
   const method = probeOf(h);
   let html;
   try {
-    const res = await fetch('/api/path/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(testBody(h)) });
-    if (!res.ok) throw new Error(await errorText(res));
-    const r = await res.json();
+    const res = await request('/api/path/test', { json: testBody(h) });
+    if (!res.ok) throw new Error(errorText(res));
+    const r = res.data;
     const by = escapeHtml(r.responder || 'a router');
     const again = `<button type="button" class="btn sm" data-action="testPathHop" data-needs-edit data-arg="${escapeHtml(h.id)}">Test again</button>`;
     html = (method !== 'icmp' ? socketResult(r, h)

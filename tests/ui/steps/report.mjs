@@ -11,7 +11,7 @@ export const steps = [
     // the seed's network incidents that are drops of the line: the night event (3 drops, down 6 min, 13 min from the first to the last), the
     // gateway drop and the line loss (one drop each); the label is on the night event, and on the line loss too when this runs at night
     const outages = (await text("#reportOutput [data-v=outages]")).trim();
-    ok(`the outages next to the incidents (${outages})`, /^3 outages, down 6 min in all, longest 13 min, [12] likely maintenance$/.test(outages));
+    ok(`the outages next to the incidents (${outages})`, /^3 outages, longest 13 min, fully down 6 min in all, [12] likely maintenance$/.test(outages));
     const hops = await page.$$eval("#reportOutput .rep-hops tbody td.lead .primary", (els) => els.slice(0, 3).map((e) => `${e.textContent}|${e.title}`).join(","));
     eq("hops as the rest of the page names them, the configured name on hover", hops,
       "Router|Hop 1: Local Router (LAN),Gateway|Hop 2: ISP Modem / Gateway,Internet|Public: Cloudflare Anycast (1.1.1.1)");
@@ -34,12 +34,12 @@ export const steps = [
         if (t.target_id === "local_router") Object.assign(t, { status: "down", last_ms: null, recent_latencies: Array(30).fill(null), loss_pct: 100, loss_recent_pct: 100, ignores_ping: true });
       });
     });
-    await until(() => [...document.querySelectorAll("#reportOutput .rep-hops tbody tr")].some((r) => /Ignores ping/.test(r.textContent)));
+    await until(() => [...document.querySelectorAll("#reportOutput .rep-hops tbody tr")].some((r) => /No ping answer/.test(r.textContent)));
     eq("the open table stays open when its rows change", await page.$eval("#reportOutput .rep-hops-box", (d) => d.open), true);
     const rows = await page.$$eval("#reportOutput .rep-hops tbody tr", (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim()).join("|")));
-    eq("the router's row", rows.filter((r) => /Ignores ping/.test(r)).join(), "Router|Ignores ping|–");
+    eq("the router's row", rows.filter((r) => /No ping answer/.test(r)).join(), "Router|No ping answer|–");
     await page.evaluate(() => { window.__smokeMutate = null; });
-    await until(() => ![...document.querySelectorAll("#reportOutput .rep-hops tbody tr")].some((r) => /Ignores ping/.test(r.textContent)));
+    await until(() => ![...document.querySelectorAll("#reportOutput .rep-hops tbody tr")].some((r) => /No ping answer/.test(r.textContent)));
   }],
 
   ["every range draws the report (a bar per day to 30 days, a bar per week past it, bars wide enough to see), on a desktop, a phone and in every theme", async ({ atEveryRange, chooseRange, eq, everyLook, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard }) => {
@@ -144,4 +144,47 @@ export const steps = [
       for (const id of ["30d", "all"]) { await chooseRange("#reportRangeButtons", id); await settled(); await check("phone")(id); }
     });
   }, { variants: ["longhistory"] }],
+
+  ["the worst day is named with the weekday of its date, whatever zone this browser is in (PENGUMON_TEST_TZ)", async ({ eq, moduleUrl, page, until }) => {
+    await until(() => /^Last \d+ days:/.test(document.getElementById("reportOutput").dataset.summary ?? ""));
+    const got = await page.evaluate(async (url) => {
+      const { present } = await import(url);
+      const report = await (await fetch("/api/report?days=7")).json();
+      // fourteen dates over a month end, every weekday twice (the seeded database holds only today's)
+      const days = Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 10, 27 + i)).toISOString().slice(0, 10));
+      Object.assign(report, { days: 14 });
+      Object.assign(report.availability, { days, partial: null, hours: null, latency_spikes: null });
+      const ctx = { targets: report.availability.hops.map((h) => ({ id: h.target_id, category: "public" })), labels: {}, quiet: new Set() };
+      const expected = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { weekday: "short", timeZone: "UTC" });
+      return days.map((d, i) => {
+        const copy = structuredClone(report);
+        copy.availability.hops.forEach((h) => { h.per_day = days.map((_, j) => (j === i ? 90 : 100)); });
+        const note = present(copy, ctx).lost.note;
+        return { d, note, want: `Worst day: ${expected(d)} ${d}, ` };
+      });
+    }, await moduleUrl("../panels/report/model.js"));
+    eq("fourteen days", got.length, 14);
+    eq("every day's name in the note is its own weekday", JSON.stringify(got.filter((g) => !g.note.startsWith(g.want)).map((g) => `${g.d}: ${g.note}`)), "[]");
+  }],
+  ["the outage line: \"longest\" next to \"fully down\", and an outage under half a minute is \"under 1 min\", never \"0 min\"", async ({ eq, moduleUrl, page, until }) => {
+    await until(() => /^Last \d+ days:/.test(document.getElementById("reportOutput").dataset.summary ?? ""));
+    const got = await page.evaluate(async (url) => {
+      const { present } = await import(url);
+      const report = await (await fetch("/api/report?days=7")).json();
+      const ctx = { targets: report.availability.hops.map((h) => ({ id: h.target_id, category: "public" })), labels: {}, quiet: new Set() };
+      const line = (o) => present({ ...report, incidents: { ...report.incidents, outages: o } }, ctx).incidents.sub;
+      return [
+        line({ count: 1, down_minutes: 0, longest_minutes: 0.3, maintenance: 1 }),
+        line({ count: 2, down_minutes: 0.2, longest_minutes: 0.7, maintenance: 0 }),
+        line({ count: 8, down_minutes: 6, longest_minutes: 180, maintenance: 0 }),
+        line({ count: 0, down_minutes: 0, longest_minutes: 0, maintenance: 0 })
+      ];
+    }, await moduleUrl("../panels/report/model.js"));
+    eq("short, sub-minute, long and none", JSON.stringify(got), JSON.stringify([
+      "1 outage, longest under 1 min, never fully down, 1 likely maintenance",
+      "2 outages, longest 1 min, fully down under 1 min in all",
+      "8 outages, longest 3h 00m, fully down 6 min in all",
+      "No outages"
+    ]));
+  }],
 ];

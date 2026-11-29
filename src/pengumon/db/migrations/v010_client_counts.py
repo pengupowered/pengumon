@@ -2,7 +2,7 @@
 
 import aiosqlite
 
-from pengumon.db.schema import (
+from pengumon.db.migrations.frozen_ddl import (
     DEVICE_SAMPLES_V10_COLUMNS,
     CREATE_MESH_SAMPLES_TABLE,
 )

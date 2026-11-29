@@ -220,7 +220,7 @@ export const steps = [
       });
     });
     await showCard("diagnosis"); // Path health is not drawn while it is off screen
-    await until(() => document.querySelector("#pathChain .node[data-node^='Router'] .node-st")?.title === "Ignores ping");
+    await until(() => document.querySelector("#pathChain .node[data-node^='Router'] .node-st")?.title === "No ping answer");
     await until(() => document.querySelectorAll("#stripsBody .strip-quiet").length === 1);
     const row = await page.evaluate(() => {
       const quiet = document.querySelector("#stripsBody .strip-quiet");
@@ -229,13 +229,13 @@ export const steps = [
         cells: quiet.querySelectorAll("button, .cell").length, others: document.querySelectorAll("#stripsBody .strip").length };
     });
     eq("the router's row", row.name, "Router");
-    ok(`the same words as the path (${row.text})`, /^Ignores ping/.test(row.text) && /not counted as an outage/.test(row.label));
+    ok(`the same words as the path (${row.text})`, /^Doesn't answer ping — normal for some routers, not counted as an outage/.test(row.text) && /not counted as an outage/.test(row.label));
     eq("no availability figure", row.pct, "–");
     eq("no blocks to open incidents with", row.cells, 0);
     ok("the other rows keep their blocks", row.others >= 2);
     await click("#stripsBody .s-name[data-arg=local_router]");
     await until(() => document.getElementById("targetHistModal")?.classList.contains("active"));
-    await until(() => document.querySelector("#targetHistStrip .strip-quiet") && /Ignores ping/.test(document.querySelector("#targetHistStats .val").textContent));
+    await until(() => document.querySelector("#targetHistStrip .strip-quiet") && /No ping answer/.test(document.querySelector("#targetHistStats .val").textContent));
     eq("its history counts no availability or loss", await page.$$eval("#targetHistStats .val", (v) => `${v[3].textContent}|${v[4].textContent}`), "–|–");
     await click("[data-action=closeModal][data-arg=targetHistModal]");
     await page.evaluate(() => { window.__smokeMutate = null; });

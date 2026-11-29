@@ -145,7 +145,7 @@ export function openTargetHistory(id, groupSpec = null, from = {}) {
 }
 
 // The switcher of a group: All, or one member as a target of its own.
-export function setTargetHistoryView(arg) {
+function setTargetHistoryView(arg) {
   if (!T.group || !(arg === 'all' || T.group.members.some((m) => m.id === arg))) return;
   T.view = arg;
   paintView();
@@ -155,7 +155,7 @@ export function setTargetHistoryView(arg) {
   paintNow();
 }
 
-export function setTargetHistoryRange(seconds) {
+function setTargetHistoryRange(seconds) {
   if (!rangeList().some((r) => r[0] === seconds) || !(T.targetId || T.group)) return;
   T.rangeSeconds = seconds;
   markRange();

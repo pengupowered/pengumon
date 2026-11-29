@@ -26,7 +26,7 @@ from pengumon.capabilities import BAND_2G, BAND_5G, Client, ClientsReading, Mesh
 from pengumon.drivers.xfinity_xb import XfinityXbDriver
 from pengumon.lines.docsis import grade_snapshot, judge_errors
 from pengumon.devices.snapshots import RouterMetricsSnapshot
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.models.probes import ProbeSample
 
 
@@ -50,16 +50,21 @@ def docsis_snapshot() -> DocsisSignalSnapshot:
 
 
 def router_snapshot(device_id: str = "router") -> RouterMetricsSnapshot:
-    if device_id == "router2":  # a second router: quiet, nothing to warn about
+    if device_id == "router2":  # a second router: quiet, nothing to warn about; it refuses its CPU figures to the login
         return RouterMetricsSnapshot(
             timestamp=time.time(), wan_rx_rate_mbps=5.2, wan_tx_rate_mbps=0.8, wan_rx_load_pct=1.0, wan_tx_load_pct=2.0,
-            cpu_usage_pct=61.0, mem_usage_pct=40.0, client_count=1, status="healthy",
-            grades={"cpu": "good", "mem": "good", "wan_rx": "good", "wan_tx": "good"})
+            cpu_usage_pct=None, mem_usage_pct=40.0, client_count=1, status="healthy",
+            grades={"mem": "good", "wan_rx": "good", "wan_tx": "good"},
+            gaps={"cpu": {"kind": "refused", "why": "The router lets root sign in, but root's permissions leave out "
+                                                    "/proc/stat, where the CPU load is read from.",
+                          "fix": "Give Pengumon the read-only login in docs/devices.md (OpenWrt).",
+                          "since": time.time() - 3600, "since_start": True}})
     # memory above the server's 85 % warning line (pengumon.devices.monitors), so the meter shows the warn grade
     return RouterMetricsSnapshot(
         timestamp=time.time(), wan_rx_rate_mbps=123.4, wan_tx_rate_mbps=12.3, wan_rx_load_pct=24.7, wan_tx_load_pct=30.8,
         cpu_usage_pct=23.0, mem_usage_pct=91.0, client_count=17, status="healthy", uptime_s=7_234, cpu_temp_c=64.1,
-        wan_link_mbps=2500, grades={"cpu": "good", "mem": "warn", "wan_rx": "good", "wan_tx": "good"})
+        wan_link_mbps=2500, wan_link_read_at=time.time() - 420,  # (the link speed is read every 15 minutes)
+        grades={"cpu": "good", "mem": "warn", "wan_rx": "good", "wan_tx": "good"})
 
 
 def clients_reading() -> ClientsReading:
@@ -135,22 +140,23 @@ def fake_router_poll(device) -> None:
     device.monitor.latest_snapshot = router_snapshot(device.id)
 
 
-def fake_clients_poll(device) -> None:
-    """The `clients` and `mesh` capabilities: what a poll that read the client list leaves in the monitor."""
+async def fake_clients_poll(device) -> None:
+    """The `clients` and `mesh` capabilities: what a poll that read the client list leaves in the monitor, and the tracker
+    of new devices (clients/seen.py) is told, as RouterMonitor.on_result would (this stand-in bypasses it)."""
     if device.id == "router":
         clients, mesh = clients_reading(), mesh_reading()
     elif device.id == "router2":  # one wired client, no mesh
         clients, mesh = ClientsReading((Client(key="9", label_parts=("Printer",), ip="192.0.2.30", connection="wired"),)), MeshReading(())
     else:
         return
-    device.monitor.latest_clients, device.monitor.latest_mesh, device.monitor.clients_at = clients, mesh, time.time()
+    await device.monitor.take_clients(time.time(), clients, mesh)
     if device.id == "router":  # the traffic test_ui_smoke.py seeds was read 5 minutes ago
         device.monitor.traffic_read_at = time.time() - 300
 
 
 async def device_poll(self, force=False, **_):
     (fake_line_poll if self.id == "modem" else fake_router_poll)(self)
-    fake_clients_poll(self)
+    await fake_clients_poll(self)
     return self.monitor.latest_snapshot
 
 
@@ -239,8 +245,23 @@ async def no_restore(self):
 
 Device._restore = no_restore
 
+# The report's rate limit (60 fresh answers a minute per client, api/reports.py) is tested in the unit suite; the Settings
+# steps save and reload faster than a person does, and each save makes the report a fresh answer, so with quick page loads
+# a run sometimes passed 60 in a minute and the page logged an HTTP 429 (2026-11-22, full-2of4). The browser runs allow 600.
+import pengumon.api.reports as _reports  # noqa: E402
+from pengumon.security import rate_limit as _rate_limit  # noqa: E402
+
+_reports.REPORTS_RATE = _rate_limit("reports", 600, 60)
+
 
 if __name__ == "__main__":
-    from pengumon.main import app
+    import threading
 
+    from pengumon import paths
+    from pengumon.config import load_config
+    from pengumon.main import app
+    from router_publish import keep_publishing  # (tests/ui is the script's directory, so it is on sys.path)
+
+    database = paths.db_path(load_config(os.environ.get("PENGUMON_CONFIG"), lenient_rest=True).database.db_path)
+    threading.Thread(target=keep_publishing, args=(database,), daemon=True, name="router-publishes").start()
     uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")

@@ -88,13 +88,3 @@ export function problemSummary(list) {
   const more = list.length > 3 ? `; and ${list.length - 3} more` : '';
   return `${list.length === 1 ? '1 problem' : `${list.length} problems`}: ${shown.join('; ')}${more}.`;
 }
-
-// A FastAPI `detail` as one sentence: a string as it is, a 422 list as its messages, else the fallback.
-export function detailText(detail, fallback) {
-  if (typeof detail === 'string' && detail) return detail;
-  if (Array.isArray(detail)) {
-    const text = detail.map((d) => String((d && d.msg) || '').replace(/^Value error, /, '')).filter(Boolean).join(' · ');
-    if (text) return text;
-  }
-  return fallback;
-}

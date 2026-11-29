@@ -19,8 +19,9 @@ from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tu
 
 from pengumon.db.samples import LineSample
 from pengumon.grades import CRITICAL, GOOD, WARN, Range, known_grades
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.lines.levels import LineSignalConfig
+from pengumon.lines.repository_views import DocsisRepository
 
 logger = logging.getLogger("pengumon.lines")
 
@@ -398,7 +399,7 @@ class DocsisHistory:
     """One device's stored DOCSIS readings as DocsisSignalSnapshot (the inspector and the dossier read these). Rows of
     another technology are skipped: they are not DOCSIS readings."""
 
-    def __init__(self, repository, device_id: str):
+    def __init__(self, repository: "DocsisRepository", device_id: str):
         self.repository = repository
         self.device_id = device_id
 

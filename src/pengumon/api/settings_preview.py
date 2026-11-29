@@ -1,5 +1,5 @@
 """The outage-rules preview API (design.md section 5): start a replay of the stored samples with draft rules, poll it,
-cancel it. The work is done by settings/preview.py (the job store and its limits) and engine/replay.py (the process).
+cancel it. The work is done by settings/rules_preview.py (the job store and its limits) and engine/replay.py (the process).
 
 POST   /api/settings/preview       {values, days}  ->  {"id": ...}   422 for a key the preview can't replay or a value
                                                                       out of range, 429 (Retry-After 30) while another
@@ -14,11 +14,11 @@ from typing import Dict
 from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi.responses import JSONResponse
 
-from pengumon.api.common import StateDep
+from pengumon.api.common import StateDep, require_preview_jobs
 from pengumon.api.settings_models import PreviewRequest
 from pengumon.security import rate_limit
 from pengumon.settings.finite import MESSAGE, non_finite
-from pengumon.settings.preview import PreviewBusy, PreviewInvalid, PreviewJob, build_spec
+from pengumon.settings.rules_preview import PreviewBusy, PreviewInvalid, PreviewJob, build_spec
 
 router = APIRouter(prefix="/api")
 
@@ -26,9 +26,7 @@ _ID = Path(..., max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 def _jobs(state):
-    if state.config is None or state.repository is None or state.preview is None:
-        raise HTTPException(status_code=503, detail="Settings not initialized")
-    return state.preview
+    return require_preview_jobs(state)
 
 
 @router.post("/settings/preview", dependencies=[Depends(rate_limit("settings_preview", 6, 60))])

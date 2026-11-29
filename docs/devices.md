@@ -1,9 +1,16 @@
 # Devices (`devices`): modem, gateway, router
 
-Add devices on the **Settings** page (Devices and services): a new device, its driver, address and options, then
-**Set up** for its password. A save applies live ([below](#changing-devices-without-a-restart)). The YAML on this page
+Add devices on the **Settings** page (Devices and services). **Add a device** asks what kind of device it is first: a card
+for each driver Pengumon names in the [table below](#supported-devices), with what it reads and how it was tested (the
+same words as the Status column), and **My router isn't listed**, a short page about the two generic kinds, UPnP and SNMP,
+and what each gives and does not give. Pick one, then give the address and options, then **Set up** for its password. Nothing is pre-selected
+and nothing shows an error until you have typed something; a card you have not typed into is not saved. A save applies live ([below](#changing-devices-without-a-restart)). The YAML on this page
 is the syntax that **Settings > Export** writes and **Import** reads; a `config.yaml` with a `devices:` list is read
 only once, on the first start (see [configuration.md](configuration.md)).
+
+![Settings on Devices and services with the Add a device picker: a card for each kind and how well it was tested](images/add-device.png)
+
+![The My router isn't listed page: UPnP and SNMP, what each gives and does not give](images/add-device-unlisted.png)
 
 Pengumon reads the devices in the `devices` list. Each entry names a **driver**, which decides what the device can
 report (its *capabilities*: `access_line` for the line to the ISP such as DOCSIS levels and errors, `wan_counters`
@@ -33,24 +40,35 @@ devices:
       #   "02:00:00:00:11:22": "Hall"
       # traffic_usage: true            # asuswrt: read the Traffic Analyzer (bytes per client, hour and app)
       # traffic_interval_seconds: 3600 # asuswrt: at most this often (at least 60), see below
+      # wan_link_interval_seconds: 900 # asuswrt: the WAN port's link speed this often (at least 300; 0: never), see below
 ```
 
 ## Supported devices
 
 | Driver | Devices | Status | What it reads |
 |---|---|---|---|
-| `xfinity_xb` | Xfinity / Comcast XB6, XB7, XB8 gateways | Tested by the maintainer | The cable line (`access_line`): DOCSIS downstream and upstream levels, SNR, codeword errors |
-| `asuswrt` | AsusWRT routers (RT-AX and others), with AiMesh | Tested by the maintainer | WAN traffic, CPU, memory, connected clients by band, mesh nodes; uptime, WAN link speed, CPU temperature; traffic per client, hour and app (its Traffic Analyzer) |
-| `openwrt` | OpenWrt routers (LuCI, or rpcd and uhttpd-mod-ubus) | Tested by the maintainer on OpenWrt 24.10 (x86-64 image; the device lab runs 24.10.4); other releases untested | WAN traffic, CPU, memory, model, clients (DHCP leases, Wi-Fi stations by band) |
-| `snmp` | Anything with an SNMPv2c or SNMPv3 agent: routers, switches, NAS boxes | Generic: a standard protocol, tested against net-snmp 5.9 (the device lab, v2c and v3 authPriv) | WAN (or uplink) traffic, CPU, memory, model; no client list |
-| `upnp_igd` | Routers and gateways that answer UPnP's Internet Gateway Device profile | Generic: a standard profile, new in 0.24; tested against an ASUS router's MiniUPnPd 2.2 (the device lab); some routers have UPnP switched off | WAN traffic (32-bit counters, wraps handled); no client list |
+| `xfinity_xb` | Xfinity / Comcast XB6, XB7, XB8 gateways | Real hardware: one XB7 (CommScope/ARRIS TG4482A), the maintainer's own, on Comcast's firmware TG4482PC2_6.3p30s2_PROD_sey (Comcast updates it remotely, so it may change without notice). Not tried on XB6 or XB8 | The cable line (`access_line`): DOCSIS downstream and upstream levels, SNR, codeword errors |
+| `asuswrt` | AsusWRT routers (RT-AX and others), with AiMesh | Real hardware: an ASUS ZenWiFi XT8 (three-node AiMesh) on stock firmware 3.0.0.4.388_24854, the maintainer's own. Other models are untested | WAN traffic, CPU, memory, connected clients by band, mesh nodes; uptime, CPU temperature, WAN link speed (every 15 minutes); traffic per client, hour and app (its Traffic Analyzer) |
+| `openwrt` | OpenWrt routers (LuCI, or rpcd and uhttpd-mod-ubus) | Lab emulation: the official OpenWrt 24.10.4 x86-64 container image (`openwrt/rootfs`) in the device lab, run on every change. Never on a real OpenWrt router; other releases untested | WAN traffic, CPU, memory, model, clients (DHCP leases, Wi-Fi stations by band) |
+| `snmp` | Anything with an SNMPv2c or SNMPv3 agent: routers, switches, NAS boxes | Lab emulation: net-snmp 5.9.4 in the device lab (v2c and v3 authPriv). Best effort on real devices: none has been tried, and the maintainer's ASUS router and Xfinity gateway have no SNMP | WAN (or uplink) traffic, CPU, memory, model; no client list |
+| `upnp_igd` | Routers and gateways that answer UPnP's Internet Gateway Device profile | Real hardware, one device: the maintainer's ASUS ZenWiFi XT8 (MiniUPnPd 2.2), read by hand with the device lab's check (the lab leaves this out in CI, where no such router exists). Best effort on everything else; some routers have UPnP switched off | WAN traffic (32-bit counters, wraps handled); no client list |
 
 The `xfinity_xb` driver follows redirects (a gateway may send it from http to https), but only on the configured host: a redirect to another host, or from https down to plain http, fails the poll instead of sending the login there.
 
-The status says who has seen the driver work. **Tested by the maintainer**: on the maintainer's own hardware.
-**Tested by a contributor**: on a contributor's hardware (none listed yet). **Generic**: written from a standard, so it
-should work with any device that follows it, but a particular device may differ; if you try one, tell us the model and
-firmware in an [issue](https://github.com/pengupowered/pengumon/issues/new/choose) and it can be listed here.
+The status says how each driver has been tested, and nothing more than that:
+
+- **Real hardware**: a device the maintainer owns, named in the row. The driver has read it for real, but only that
+  model on that firmware.
+- **Lab emulation**: real device software run in a container by the [device lab](testing.md#the-device-lab-scriptsdevice-labsh)
+  (`scripts/device-lab.sh`), not a real device. It catches protocol and parsing mistakes; it cannot show how a vendor's
+  own firmware behaves.
+- **Best effort**: written from a standard (SNMP, UPnP IGD) so that it should work with any device that follows it,
+  but nobody has tried it on a device of that kind, and a particular device may differ.
+
+The Settings page's "Add a device" picker shows these status words, shortened, on each driver's card (the driver's `picker`
+attribute, sent in `GET /api/settings/schema`; the dashboard itself names no vendor): keep the two in step when a status
+changes. If you try a driver on a device, tell us the model and firmware in an
+[issue](https://github.com/pengupowered/pengumon/issues/new/choose) and it can be listed here.
 
 Have a device that is not here? [Adding a device](adding-a-device.md) shows how to teach Pengumon to read it, and the
 "Support for a new device" issue form is the place to start.
@@ -101,8 +119,8 @@ switched off (`enabled: false`), the first one still shows its stored history an
 from it. The live line load needs an enabled device.
 
 Without a `devices:` list there are no devices (the probes, incidents and reports work without them). The ids are
-the keys of each device's stored history and credentials: the example `config.example.yaml` has `modem` and `router`
-(commented out), the ids its history was stored under, so renaming a device starts its history afresh (the old rows are kept until
+the keys of each device's stored history and credentials: `config.example.yaml` has commented-out examples (`modem`, `router`, an OpenWrt router and an SNMP
+switch), the ids its history was stored under, so renaming a device starts its history afresh (the old rows are kept until
 retention, and a startup warning names stored ids that are no longer configured).
 
 **Credentials** never go in the settings or in `config.yaml`. For each device, the first of these that has a value wins (username and
@@ -122,6 +140,22 @@ A save that a higher-ranked source (the environment or a `/run/secrets` file) wi
 used until then; the answer names that source in `overridden_by` and the log warns. `docker-compose.yml` passes
 `PENGUMON_DEVICE_MODEM_*` and `PENGUMON_DEVICE_ROUTER_*` from `.env` (empty when unset); for another device id, or a
 `/run/secrets` file, add an `environment:` entry or a `secrets:` entry named `pengumon_<id>_password` there.
+
+**A password is only sent where it was entered.** A password saved in the dashboard goes only to the device's address
+(scheme, host and port), with the kind of device, the certificate check (`tls.verify`, `tls.ca_file`) and, for `snmp`,
+the `version`, `security_level`, `auth_protocol` and `priv_protocol` it had when the password was saved. Saving a new
+one of those, or removing the device, removes the saved password and keeps the user name: the device says **Needs the
+password again** (its card, Settings, and `password_hold: "enter_again"` in `GET /api/devices`) until it is entered
+again with Set up; Settings says so before you save. A password from the environment or a `/run/secrets` file goes
+only to the place on record for it: where its device was at the first start of this version, or the last place you
+typed the same password for in Set up. A restart moves nothing, and neither does a new value of the variable. At a new
+place the device says **Confirm the password** (`password_hold: "confirm_in_setup"`; for an editor
+`password_last_used` gives the address it was last sent to, which Set up shows), and typing the same password in Set
+up sends it there instead (it is not stored again). Another password typed there is refused and counted (5 wrong ones
+within an hour lock it for an hour). With a password set for the dashboard, such a Save (and adding back a removed
+device that has a password) also needs the current password.
+Upgrading keeps every password: the first start binds each one to the device as it is then. Why:
+[security.md](security.md#stored-secrets-go-only-where-they-were-entered).
 
 **During a speed test** the router whose WAN counters the line load reads (the first enabled device that reports
 them) is also read about once a second for the WAN counters alone, while each direction of the test runs (about 8 s
@@ -146,11 +180,23 @@ client list is most of it, a few hundred bytes to about 2 KB per client), `updat
 its size.
 
 - **With the client list** (every `clientlist_interval_seconds`, 60 s by default): the `uptime()` hook joins the poll's
-  one `appGet.cgi` request, and `ajax_ethernet_ports.asp` (the WAN port's link speed: X down, M 100 Mb/s, G 1 Gb/s,
-  Q 2.5 Gb/s, F 5 Gb/s, T 10 Gb/s) and `ajax_coretmp.asp` (`curr_cpuTemp`, °C) are read. They are the router card's
-  uptime, WAN link and CPU temperature, stored with that poll (`device_samples`, schema v19) and in the history.
-  A page the router does not have (404) is a quiet "not offered": no reading, one info line, asked again a day later.
-  Radio temperatures are not read (unset on the routers checked).
+  one `appGet.cgi` request, and `ajax_coretmp.asp` (`curr_cpuTemp`, °C) is read. Every `wan_link_interval_seconds`
+  (900, so 15 minutes, by default; at least 300; 0 never), with the client list due then, `ajax_ethernet_ports.asp`
+  (the WAN port's link speed: X down, M 100 Mb/s, G 1 Gb/s, Q 2.5 Gb/s, F 5 Gb/s, T 10 Gb/s) is read too. They are
+  the router card's uptime, CPU temperature and WAN link, stored with the poll that read them (`device_samples`,
+  schema v19) and in the history. A page the router does not have (404) is a quiet "not offered": no reading, one
+  info line, asked again a day later. Radio temperatures are not read (unset on the routers checked).
+- **Why the link speed is read only every 15 minutes.** On the maintainer's router (ZenWiFi XT8, AiMesh, firmware
+  388_24854) `ajax_ethernet_ports.asp` now and then never answered, and the router's web server then answered nothing
+  at all for about 7 minutes (its own pages included), one to four times a day. Pengumon 0.27 to 0.30 read that page
+  every minute, and every one of those hangs began with it; every 15 minutes asks for it 15 times less often. So the
+  link speed is not live: a change (the link going down, coming back, or changing speed) shows on the router card and
+  as a `wan_link` event up to 15 minutes after it happened, and a drop shorter than that may not be seen at all. The
+  card says when the speed was read ("read 7m ago") and marks it *Not current* when that is over an hour ago. If your
+  router copes, a shorter interval (down to 300) notices changes sooner; if it hangs, 0 turns the reads off.
+- **A page that does not answer in time** (2 s) is not asked for again for a day (one warning in the log), and that
+  poll sends the router nothing more: a web server stuck on one page answers nothing else, and every further request
+  would only wait in line behind it.
 - **The Traffic Analyzer** (`traffic_usage`, on by default; the router's "Traffic Analyzer > Statistic" must be on):
   bytes per client and clock hour, and per app over 24-hour windows, as the router counted them. The router publishes
   an hour a minute or so after it ends and never the hour in progress, so reading more often finds nothing new sooner.
@@ -170,7 +216,7 @@ its size.
 
   Rounds start `traffic_interval_seconds` apart (default 3600, at least 60); with an hour or more, at 5 minutes past
   the hour. The first round after a start reads the last 24 hours. A round makes at most 3 requests per 10 s poll
-  (shared with the two status pages: no new one once 0.6 s went on them, and a page that takes over 2 s is given up),
+  (shared with the status pages: no new one once 0.6 s went on them, and a page that takes over 2 s is given up),
   and none while a speed test runs. A transport error or a refused session stops the round (the next poll logs in
   again as usual) and the round is redone in full 5 minutes later. A router without the Traffic Analyzer pages (404), or with it switched off (no data), says
   so once in the device's log and in `GET /api/devices/{id}/traffic` (`available: false`, `reason`); the pages are
@@ -188,9 +234,13 @@ its size.
 | | `appGet.cgi` | status pages | Traffic Analyzer | in all |
 |---|---|---|---|---|
 | Before 0.27 | 360 | 0 | 0 | 360 |
-| Default (3600 s), no client's total changed | 360 | 120 | 3 | 483 |
-| Default (3600 s), every client's total changed | 360 | 120 | 17 (3 + 2 per client) | 497 |
-| `traffic_interval_seconds: 60`, every client changed | 360 | 120 | 78 (one a minute, plus the round when the hour turns) | 558 |
+| Default (3600 s), no client's total changed | 360 | 64 | 3 | 427 |
+| Default (3600 s), every client's total changed | 360 | 64 | 17 (3 + 2 per client) | 441 |
+| `traffic_interval_seconds: 60`, every client changed | 360 | 64 | 78 (one a minute, plus the round when the hour turns) | 502 |
+| `wan_link_interval_seconds: 0`, no client's total changed | 360 | 60 | 3 | 423 |
+| 0.27 to 0.30 (the ports page with every client list), no client changed | 360 | 120 | 3 | 483 |
+
+The status pages are the temperature with every client list (60 an hour) and the link speed every 15 minutes (4).
 
 The first round after a start adds 3 + 2 per client with traffic once (17 here). Each page costs the router 41-74 ms
 and under 3 KB; no CPU change was visible on the router measured. `traffic_usage: false` turns the Traffic Analyzer
@@ -198,7 +248,9 @@ reads off (the capability is then not offered).
 
 **Device events.** From the uptime and the WAN link speed, Pengumon records `restarted` (the router's boot time moved
 on: it started again; found also when it happened while Pengumon was not running) and `wan_link` (the link speed
-changed, went down or came back). They are not incidents (a restart already shows as an outage); they appear in
+changed, went down or came back). A `wan_link` event carries the time of the reading that found the change, up to
+`wan_link_interval_seconds` (15 minutes) after it happened, so it can fall outside the incident inspector's 5 minutes
+around an incident. They are not incidents (a restart already shows as an outage); they appear in
 `GET /api/devices/{id}/events`, the incident inspector (within 5 minutes of the incident), the dossier and the AI pack.
 The `snmp` driver gives the uptime too (`sysUpTime`), so its restarts are recorded the same way; `sysUpTime` counts
 hundredths of a second in 32 bits and goes back to 0 about every 497 days, and a drop of exactly that much is taken as
@@ -238,9 +290,10 @@ the client list is due (every `clientlist_interval_seconds`, default 60). It onl
 - `iwinfo assoclist`: each Wi-Fi station's signal, link rates and connected time. In LuCI's ACLs for root: yes
 - `file read /proc/self/net/arp`: whether a client with a lease and no Wi-Fi link is online. In LuCI's ACLs for root: no
 
-A call the ACL refuses only leaves out what needs it (one warning in the log names it): without `/proc/stat` there is
-no CPU %, and without the ARP table every client with a DHCP lease that is on no radio counts as wired and online
-(OpenWrt cannot otherwise tell a wired client from a Wi-Fi one that left before its lease ran out). A session the
+A call the ACL refuses only leaves out what needs it (one warning in the log names it, and the Router card says it on the
+reading: "Not read", or "≈ About" on the wired count): without `/proc/stat` there is no CPU %, and without the ARP table
+every client with a DHCP lease that is on no radio counts as wired and online (OpenWrt cannot otherwise tell a wired
+client from a Wi-Fi one that left before its lease ran out). A session the
 router forgets (rpcd restarted, or it expired) is replaced by one new login.
 
 **The user name is `root`** unless you made another login: it is the account LuCI signs in with, also where the
@@ -327,6 +380,7 @@ supported.
 - WAN byte counters: IF-MIB `ifHCInOctets` / `ifHCOutOctets` (64-bit), else `ifInOctets` / `ifOutOctets` (32-bit, wraps handled) (capability `wan_counters`)
 - CPU %: HOST-RESOURCES-MIB `hrProcessorLoad` (each processor's one-minute average), else net-snmp's UCD-SNMP-MIB tick counters (capability `router_system`)
 - memory in use: HOST-RESOURCES-MIB `hrStorage`: the RAM row (net-snmp's "Available memory", buffers and cache rows are used as `free` does) (capability `router_system`)
+- an agent without these tables: the Router card shows "Not given" on CPU or memory (the tables are looked for again every hour)
 - model: the first line of `sysDescr`
 - restarts: `sysUpTime` going back: the interfaces are looked up again and the counters start a new baseline
 
@@ -413,3 +467,14 @@ Your device is not listed above? A driver is one Python module, and nothing else
 [adding-a-device.md](adding-a-device.md) is the full guide: how Pengumon talks to devices, choosing capabilities, writing
 the driver, recording and redacting your device's answers into tests, the Ask AI pack and the pull request checklist.
 Start by opening the "Support for a new device" issue.
+
+## When a device stops answering
+
+A poll that times out or cannot connect (a router whose web server hangs, a host that is down) is not repeated at the normal
+pace. After the second such failure in a row the wait doubles each time: with the usual 10 s interval 10, 20, 40, 80 and then
+120 s (a longer interval stays as it is). The first poll that works goes back to the interval. This applies to every driver
+(ASUS, OpenWrt, Xfinity gateway, UPnP, SNMP), and only to timeouts and failed connections: a refused login or an answer that
+cannot be read is retried at the interval. The log and the device card say it is failing and since when, as before (one
+failed poll is stored for each attempt, so there are fewer during a hang); the line load treats the router's rates as unknown
+after 60 s without a reading. `pengumon_device_backoff_seconds` shows the extra wait. A device with a minimum interval (the
+cable modem) keeps its own, longer back-off.

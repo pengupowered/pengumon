@@ -64,9 +64,9 @@ def test_the_interval_is_the_targets_own_probe_spacing():
 
 
 def test_the_probe_window_is_the_inspectors_episode():
-    from pengumon.analysis import incident as analysis
+    from pengumon.incidents import window
     lo, hi = probe_window(1000.0, 1012.0)
-    assert (lo, hi) == (1000.0 - analysis.CALC_LEAD_SECONDS, 1012.0 + analysis.CALC_TAIL_SECONDS)
+    assert (lo, hi) == (1000.0 - window.CALC_LEAD_SECONDS, 1012.0 + window.CALC_TAIL_SECONDS)
 
 
 # ---- stored with the incident ----

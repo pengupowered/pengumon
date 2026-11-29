@@ -72,7 +72,7 @@ export const steps = [
   ["line card without a model: a generic title and the host shown once", async ({ LINE, eq, ok, text }) => {
     eq("title", await text(`${LINE} [data-f=title]`), "Cable modem");
     const meta = (await text(`${LINE} [data-f=meta]`)).trim();
-    ok(`technology then host once: ${meta}`, /^DOCSIS · [\d.]+$/.test(meta));
+    ok(`technology, host once, then the device it reads: ${meta}`, /^DOCSIS · [\d.]+ · Xfinity gateway$/.test(meta));
   }],
 
   ["channels dialog: per-channel power and SNR charts with the server's good zone and grades, list, dark and light", async ({ LINE, click, count, dialogShot, eq, modalOpen, ok, page, setTheme, shown, tabStaysIn, text, waitCount }) => {
@@ -141,7 +141,7 @@ export const steps = [
 
   ["unknown line technology: generic title, host once", async ({ LINE, eq, ok, text }) => {
     eq("title", await text(`${LINE} [data-f=title]`), "Line");
-    ok("meta", /^Fiber · [\d.]+$/.test((await text(`${LINE} [data-f=meta]`)).trim()));
+    ok("meta", /^Fiber · [\d.]+ · Xfinity gateway$/.test((await text(`${LINE} [data-f=meta]`)).trim()));
   }, { variants: ["unknownline"] }],
 
   ["every range draws the channel history (a heatmap of every channel and the detail chart of one), on a desktop and a phone, in every theme", async ({ LINE, atEveryRange, axisOk, chartAxis, chooseRange, click, eq, everyLook, noSideScroll, ok, page, phone, rangeState, settled, until }) => {
@@ -197,6 +197,8 @@ export const steps = [
       });
       await until(() => !!Chart.getChart(document.getElementById("chHistDetailChart")));
       eq(`${days}: the retention is a year`, (await rangeState("#chHistRanges")).words.at(-1), "All · 1 y");
+      // (the open already asked for the remembered range, All: let it be answered, or the choice below supersedes it and both are counted)
+      await settled();
       forgetRequests();
       await chooseRange("#chHistRanges", "all");
       await settled();

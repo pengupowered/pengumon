@@ -5,8 +5,8 @@
 # every ordinary run and then fails in CI. docs/testing.md ("Tests at other clock times").
 #   scripts/test-clock.sh                    every instant below, one after another
 #   scripts/test-clock.sh quarter midnight   only the instants whose name contains one of these words
-#   scripts/test-clock.sh --ui [words]       the browser suite (scripts/test-ui.sh) instead: three variants, one at a time, at the instants marked UI_INSTANTS
-#                                            below (or the named ones); about 8 minutes each; pytest arguments after -- (-k full)
+#   scripts/test-clock.sh --ui [words]       the browser suite (scripts/test-ui.sh) instead: all of it, as scripts/test-ui.sh runs it, at the instants
+#                                            marked UI_INSTANTS below (or the named ones); about 8 minutes each; pytest arguments after -- (-k full)
 #   scripts/test-clock.sh --list             print the instants and exit
 #   scripts/test-clock.sh -- -k uptime       what follows -- goes to pytest (scripts/test.sh)
 # PENGUMON_CLOCK_LOGS=<dir>  where the full log of each instant goes (default: a new directory under ${TMPDIR:-/tmp}).
@@ -50,13 +50,9 @@ words=()
 while [ $# -gt 0 ] && [ "$1" != "--" ]; do words+=("$1"); shift; done
 [ "${1:-}" = "--" ] && shift
 # a worker killed for memory (exit 137, "worker crashed") showed up twice in a dozen runs at the default 2g; the clock is not the cause
-# The browser suite: one run at a time and three variants unless pytest arguments say otherwise. All 23 variants with 4 at once
-# lost their page loads (30 s navigation timeouts) on a machine under load, where the same suite without the clock passed:
-# libfaketime makes Chromium slower.
-if [ $ui = 1 ]; then
-    export PENGUMON_UI_WORKERS="${PENGUMON_UI_WORKERS:-1}"
-    [ $# -gt 0 ] || set -- -k "bare or full-1of4 or longhistory-1of3"
-fi
+# The browser suite runs whole, as scripts/test-ui.sh runs it (4 at a time). Until 2026-11-22 it ran three variants one at
+# a time: with Chromium preloaded with libfaketime too, all of them at once lost page loads (30 s navigation timeouts). Now
+# only the Python processes are, and Node and the page shift Date in JavaScript (tests/ui/clock.mjs).
 [ $ui = 1 ] || export PENGUMON_TEST_MEMORY="${PENGUMON_TEST_MEMORY:-3g}"
 logs="${PENGUMON_CLOCK_LOGS:-$(mktemp -d "${TMPDIR:-/tmp}/pengumon-clock.XXXXXX")}"
 mkdir -p "$logs"

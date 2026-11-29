@@ -7,8 +7,9 @@ import time
 import aiosqlite
 
 from pengumon.db.migrations.common import ROLLUP_CHUNK_SECONDS, scalar, table_exists
-from pengumon.db.legacy_samples import UPSERT_ROLLUP_10S_FROM_SAMPLES
-from pengumon.db.schema import CREATE_ROLLUP_10S_TABLE, CREATE_ROLLUP_15M_TABLE, UPSERT_ROLLUP_15M_FROM_1M
+from pengumon.db.migrations.frozen_settings import SETTINGS_REVISION_KEY, document, put_meta, revision, store_version
+from pengumon.db.migrations.frozen_samples import UPSERT_ROLLUP_10S_FROM_SAMPLES
+from pengumon.db.migrations.frozen_ddl import CREATE_ROLLUP_10S_TABLE, CREATE_ROLLUP_15M_TABLE, UPSERT_ROLLUP_15M_FROM_1M
 
 logger = logging.getLogger("pengumon.db")
 
@@ -51,8 +52,6 @@ async def migrate(db: aiosqlite.Connection):
 
 
 async def _retention_to_new_default(db: aiosqlite.Connection) -> None:
-    from pengumon.db.settings import SETTINGS_REVISION_KEY, _document, _put_meta, _revision, _store_version
-
     if not await table_exists(db, "settings_values"):
         return
     raw = await scalar(db, "SELECT value FROM settings_values WHERE key = ?", (RETENTION_KEY,))
@@ -63,11 +62,11 @@ async def _retention_to_new_default(db: aiosqlite.Connection) -> None:
     if stored != OLD_DEFAULT_DAYS:
         return
     await db.execute("DELETE FROM settings_values WHERE key = ?", (RETENTION_KEY,))
-    revision = await _revision(db) + 1
+    new_revision = await revision(db) + 1
     now = time.time()
-    await _put_meta(db, SETTINGS_REVISION_KEY, str(revision))
-    await _store_version(db, revision, "upgrade",
+    await put_meta(db, SETTINGS_REVISION_KEY, str(new_revision))
+    await store_version(db, new_revision, "upgrade",
                          f"Keep per-minute history for: {OLD_DEFAULT_DAYS} days, the old default, to the new default "
-                         "(90 days); older ranges use quarter-hour detail", await _document(db), now)
+                         "(90 days); older ranges use quarter-hour detail", await document(db), now)
     logger.info(f"Schema v18: the per-minute history setting was the old default ({OLD_DEFAULT_DAYS} days); it is now "
                 "the new default, 90 days (quarter-hour history is kept 400 days)")

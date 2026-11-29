@@ -61,6 +61,19 @@ async def test_schema_serves_the_registry_with_ranges_and_an_etag(app_state, tmp
         "security_level", "auth_protocol", "priv_protocol", "context_name"}
     assert snmp["auth_protocol"].choices == ["SHA", "SHA-224", "SHA-256", "SHA-384", "SHA-512"]
     assert snmp["priv_protocol"].choices == ["AES"]
+    # the "Add a device" picker (lists/devices.js): every driver says what it gives and how it was tested; the named ones
+    # are cards, the two standards are on the page of the unlisted
+    from pengumon.drivers import DRIVERS
+    pickers = {name: d.picker for name, d in body.lists["devices"].drivers.items()}
+    assert set(pickers) == set(DRIVERS) and all(p and p.gives and p.tested and p.icon for p in pickers.values())
+    assert {name for name, p in pickers.items() if p.generic} == {"snmp", "upnp_igd"}
+    assert sorted((p.order, name) for name, p in pickers.items() if not p.generic) == [(1, "xfinity_xb"), (2, "asuswrt"), (3, "openwrt")]
+    assert all(p.gets for name, p in pickers.items() if p.generic)
+    # the page shows a setting with a feature only while that feature is available (sections.js groupsOf)
+    from pengumon.capabilities.features import FEATURES
+    gated = {spec.key: spec.feature for spec in body.settings if spec.feature}
+    assert gated == {"alerts.new_devices.enabled": "clients", "alerts.new_devices.follow_quiet_hours": "clients"}
+    assert set(gated.values()) <= set(FEATURES)
 
 
 async def test_state_reports_stored_values_sources_lists_and_secrets_without_values(app_state, tmp_path):
@@ -79,10 +92,13 @@ async def test_state_reports_stored_values_sources_lists_and_secrets_without_val
     assert (state.values["classifier.down_loss_pct"].source, state.values["classifier.down_loss_pct"].stored) == (
         "default", None)
     assert (state.values["server.log_level"].value, state.values["server.log_level"].source) == ("debug", "env")
-    assert state.secrets["ntfy.url"].model_dump() == {"set": True, "source": "env", "host": "ntfy.example.com"}
+    assert state.secrets["ntfy.url"].model_dump() == {"set": True, "source": "env", "host": "ntfy.example.com",
+                                                      "held": False, "sent_to": [], "tag": state.secrets["ntfy.url"].tag,
+                                                      "last_used": None}
     assert state.secrets["ntfy.token"].set is False
     assert state.secrets["webhook.Home.url"].model_dump() == {"set": True, "source": "secrets_file",
-                                                              "host": "hooks.example.com"}
+                                                              "host": "hooks.example.com", "held": False, "sent_to": [],
+                                                              "tag": state.secrets["webhook.Home.url"].tag, "last_used": None}
     assert state.secrets["webhook_header.ha_token"].set is True
     hook = state.lists["webhooks"].items[0]
     assert hook["headers"] == {"X-Plain": "secret:Home_X-Plain", "X-Ref": "secret:ha_token"} and "url" not in hook
@@ -191,7 +207,9 @@ async def test_the_store_its_versions_export_and_api_never_hold_a_secret(app_sta
                         "ntfy.token": planted["ntfy token"],
                         "webhook.Home.url": f"https://hooks.example.com/{planted['webhook url']}",
                         "webhook.Second.url": f"https://hooks.example.com/{planted['webhook url']}-2",
-                        "webhook_header.second_auth": planted["header secret"]}})
+                        "webhook_header.second_auth": planted["header secret"],
+                        # a new URL for Home: its header secrets are typed again (they go only to the URL they were typed for)
+                        "webhook_header.ha_token": "unused", "webhook_header.Home_X-Plain": planted["imported inline"]}})
         assert saved.status_code == 200, saved.text
         texts = [(await ac.get("/api/settings")).text, (await ac.get("/api/settings/export")).text,
                  (await ac.get("/api/settings/versions")).text, (await ac.get("/api/settings/values")).text]
@@ -273,6 +291,23 @@ async def test_a_viewer_gets_the_lists_without_what_only_the_owner_needs(app_sta
     assert viewer["values"] == editor["values"]  # the read-only page and the help texts still get every value
     editor_shown = json.dumps(editor)
     assert "Attic" in editor_shown and "example-key-123" in editor_shown and "hooks.example.com" in editor_shown
+
+
+async def test_a_viewer_gets_no_device_build_errors(app_state, tmp_path, monkeypatch):
+    """Why a device could not be built can name a file on the host (a CA file's path), which the viewer's lists
+    hide elsewhere: only an editor gets `lists.devices.errors`."""
+    from types import SimpleNamespace
+    await _install(app_state, tmp_path)
+    why = "CA file /srv/example/ca.pem: not found"
+    app_state.devices = SimpleNamespace(errors={"router": why})
+    monkeypatch.setattr(security_config, "access_token", TOKEN)
+    monkeypatch.setattr(security_config, "view_without_token", True)
+    async with _client() as ac:
+        viewer = (await ac.get("/api/settings")).json()
+        editor = (await ac.get("/api/settings", headers=BEARER)).json()
+    assert viewer["can_edit"] is False and viewer["lists"]["devices"]["errors"] == {}
+    assert "ca.pem" not in json.dumps(viewer)
+    assert editor["lists"]["devices"]["errors"] == {"router": why}
 
 
 async def test_a_viewer_cannot_read_a_kept_version(app_state, tmp_path, monkeypatch):
@@ -374,3 +409,12 @@ async def test_the_version_an_upgrade_stored_is_listed(app_state, tmp_path):
         listed = await ac.get("/api/settings/versions")
     assert listed.status_code == 200, listed.text
     assert listed.json()[0]["source"] == "upgrade"
+
+
+async def test_the_import_route_reads_the_export_marker_and_refuses_a_newer_format(app_state, tmp_path):
+    await _install(app_state, tmp_path)
+    async with _client() as ac:
+        ok = await ac.post("/api/settings/import", content=b"pengumon_export: 1\nline:\n  down_mbps: 100\n")
+        newer = await ac.post("/api/settings/import", content=b"pengumon_export: 2\n")
+    assert ok.status_code == 200 and ok.json()["values"]["line.down_mbps"] == 100 and ok.json()["notes"] == []
+    assert newer.status_code == 422 and "newer than this Pengumon reads" in newer.json()["detail"]

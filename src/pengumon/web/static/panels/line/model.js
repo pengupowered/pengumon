@@ -16,6 +16,7 @@ import { errorOf } from '../../js/device-status.js';
 import { paintCommon, partPusher, placeCard } from '../../js/device-panel.js';
 import docsis from './docsis.js';
 import standard from './view.js';
+import { request } from '../../js/api.js';
 
 const ADAPTERS = { docsis };
 const TECH_NAMES = { docsis: 'DOCSIS', fiber: 'Fiber', dsl: 'DSL' };
@@ -43,7 +44,8 @@ export function mountLine(section, ctx, device) {
   // the configured model, else a generic name from the technology's adapter ("Line" without one): never the host twice
   setText(refs.title, device.model ? String(device.model).replace(/_/g, ' ') : ((adapter && adapter.defaultTitle) || 'Line'));
   const tech = device.line_technology ? (TECH_NAMES[device.line_technology] || device.line_technology) : 'line';
-  setText(refs.meta, [tech, device.host].filter(Boolean).join(' · '));
+  // what is read, where, and which device reads it: "DOCSIS · <its address> · Example gateway" (the title is the technology's)
+  setText(refs.meta, [tech, device.host, device.kind].filter(Boolean).join(' · '));
   if (adapter) {
     const a = adapter.detailAction;
     refs.actions.innerHTML = `<button type="button" class="btn sm outline" data-action="${a.action}" data-arg="${escapeHtml(device.id)}"><svg class="i" aria-hidden="true"><use href="#i-${a.icon}"/></svg>${a.label}</button>`;
@@ -82,7 +84,7 @@ export function mountLine(section, ctx, device) {
       if (drawnAt !== null && s.timestamp < drawnAt) return; // a slow answer for a reading already replaced by a newer one
       if (full) { detail = full; draw(full); } else draw(s);
     };
-    fetch(`/api/devices/${encodeURIComponent(device.id)}`).then((r) => (r.ok ? r.json() : null))
+    request(`/api/devices/${encodeURIComponent(device.id)}`).then((r) => (r.ok ? r.data : null))
       .then((full) => done(full && full.timestamp === s.timestamp ? full : null)).catch(() => done(null));
   });
 }

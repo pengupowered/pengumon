@@ -28,7 +28,7 @@ async def test_db_repository(tmp_path):
     # Test Incident lifecycle
     inc = Incident(
         start_time=now,
-        cause_code="xfinity_last_mile_coax_drop",
+        cause_code="access_line_drop",
         title="Test ISP Outage",
         description="Testing incident storage",
         severity="critical",
@@ -50,7 +50,7 @@ async def test_db_repository(tmp_path):
 
     # Test DOCSIS error snapshot persistence (closing outage blind spot)
     from pengumon.lines.docsis import DocsisHistory, line_sample
-    from pengumon.lines.docsis_model import DocsisSignalSnapshot
+    from pengumon.capabilities.docsis import DocsisSignalSnapshot
     err_snap = DocsisSignalSnapshot(
         timestamp=now + 50.0,
         status="error",

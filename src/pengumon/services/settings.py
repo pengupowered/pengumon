@@ -33,7 +33,7 @@ class ServiceCheckConfig(BaseModel):
     @field_validator("url")
     @classmethod
     def _url(cls, value: str) -> str:
-        value = http_url(value, "url", allow_query=True)
+        value = http_url(value, "url", allow_query=True, local_link=False)
         _check_port(value, "url")
         return value
 

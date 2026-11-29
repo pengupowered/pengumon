@@ -108,16 +108,6 @@ def daily_storage_bytes(interval: float, hops: int, dns_lookups: int, dns_interv
     return rows_per_second * SECONDS_A_DAY * SAMPLE_ROW_BYTES
 
 
-def unseen_seconds(interval: float) -> float:
-    """Drops shorter than about this may fall between two probes."""
-    return float(_positive(interval))
-
-
-def effect_seconds(interval: float, probes: int) -> float:
-    """The time `probes` rounds take at `interval` (the rules count probes; this is what they mean in time)."""
-    return probes * float(_positive(interval))
-
-
 def _is_past_gateway(target) -> bool:
     """Whether probing the hop sends traffic out to the internet: the ISP's and the public hops, and a custom one that
     is not a private or loopback address (a host name is taken to be outside)."""

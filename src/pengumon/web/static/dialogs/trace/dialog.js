@@ -8,6 +8,7 @@ import { icon } from '../../js/dom.js';
 import { initTargets } from '../../js/targets.js';
 import { keepKeyboard } from '../../js/modal.js';
 import { ROLE_SHORT } from '../../js/roles.js';
+import { request } from '../../js/api.js';
 
 const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|127\.|f[cd]|fe80)/i;
 let hops = [];
@@ -65,12 +66,12 @@ function render() {
 
 async function loadMonitored() {
   try {
-    const res = await fetch('/api/targets');
-    if (res.ok) monitored = new Set((await res.json()).map((t) => t.address).filter(Boolean));
+    const res = await request('/api/targets');
+    if (res.ok) monitored = new Set(res.data.map((t) => t.address).filter(Boolean));
   } catch (_) { /* the Monitor buttons then simply show for every hop */ }
 }
 
-export async function runTracerouteModal(ev) {
+async function runTracerouteModal(ev) {
   if (ev) ev.preventDefault();
   const host = ($('traceTargetInput').value || '1.1.1.1').trim();
   traced = host;
@@ -82,17 +83,14 @@ export async function runTracerouteModal(ev) {
   resultsDiv.innerHTML = `<div class="skel-stack" aria-busy="true"><div class="skel line" style="width:92%"></div><div class="skel line" style="width:76%"></div><div class="skel line" style="width:84%"></div></div><p class="fine">Tracing the hops to ${escapeHtml(host)}: usually 5 to 15 s, up to about 45 s when hops do not answer.</p>`;
 
   try {
-    const [res] = await Promise.all([fetch('/api/mtr/trace', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target_host: host, family: Number(($('traceFamily') || {}).value || 4) })
+    const [res] = await Promise.all([request('/api/mtr/trace', {
+      json: { target_host: host, family: Number(($('traceFamily') || {}).value || 4) }
     }), loadMonitored()]);
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      const detail = Array.isArray(err.detail) ? err.detail.map((d) => String(d.msg || '').replace(/^Value error, /, '')).join(' ') : err.detail;
+      const detail = Array.isArray(res.detail) ? res.detail.map((d) => String(d.msg || '').replace(/^Value error, /, '')).join(' ') : res.detail;
       throw new Error(detail || (res.status === 429 ? 'Too many traces in a minute. Wait a little and try again.' : 'Traceroute request failed'));
     }
-    hops = await res.json();
+    hops = res.data;
     render();
   } catch (err) {
     resultsDiv.innerHTML = `<div class="empty st st-crit">${icon('warn')}<div><b>The trace failed</b>${escapeHtml(err.message)}</div></div>`;
@@ -114,10 +112,9 @@ async function monitorHop(button) {
     name, address: h.ip, category: ($(`traceStage${h.hop_number}`) || {}).value || suggestedStage(h), type: 'icmp', enabled: true
   };
   try {
-    const res = await fetch('/api/targets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await request('/api/targets', { json: body, parse: false });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      const detail = Array.isArray(err.detail) ? err.detail.map((d) => d.msg).join(' ') : err.detail;
+      const detail = Array.isArray(res.detail) ? res.detail.map((d) => d.msg).join(' ') : res.detail;
       throw new Error(/already exists/i.test(detail || '') ? 'That hop is a target already.' : (detail || `HTTP ${res.status}`));
     }
     monitored.add(h.ip);

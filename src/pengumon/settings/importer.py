@@ -28,6 +28,30 @@ from pengumon.settings import lenient, registry
 from pengumon.settings.dotted import pop_dotted, present
 from pengumon.settings.document import SettingsDocument
 
+# The marker an export starts with (settings/transfer.py): `pengumon_export` is the format of the file, a whole number
+# that rises only if the file's rules ever change in a way an older reader cannot follow; `pengumon_version` is the
+# Pengumon that wrote it, for people. A file without the marker (an export from before it, or a config.yaml) reads as
+# format 1. Not settings: they are left out of what is read, with no note.
+EXPORT_KEY = "pengumon_export"
+EXPORT_VERSION_KEY = "pengumon_version"
+EXPORT_FORMAT = 1  # the newest format this build reads
+
+
+def export_format_problem(raw: Any) -> Optional[str]:
+    """Why the file's `pengumon_export` marker cannot be read (a plain sentence), or None: it has none, or a format this
+    build reads."""
+    if not isinstance(raw, dict) or EXPORT_KEY not in raw:
+        return None
+    found = raw[EXPORT_KEY]
+    if isinstance(found, bool) or not isinstance(found, int) or found < 1:
+        return f"The {EXPORT_KEY} line of this file must be a whole number from 1 (the file's format), not {found!r}"
+    if found > EXPORT_FORMAT:
+        who = f" (Pengumon {raw[EXPORT_VERSION_KEY]})" if isinstance(raw.get(EXPORT_VERSION_KEY), str) else ""
+        return (f"This file is an export of format {found}{who}, newer than this Pengumon reads (format "
+                f"{EXPORT_FORMAT}). Update Pengumon, or export again from this install")
+    return None
+
+
 DROPPED_KEYS = {"prober.ping_count_per_probe": "does nothing; dropped"}
 LIST_WORDS = {"devices": "devices", "services": "services", "webhooks": "webhooks", "dns_probes": "DNS lookups",
               "themes": "custom themes"}
@@ -185,7 +209,13 @@ def read_settings(raw: Any, *, hop_ids: Iterable[str] = (), move_secrets: bool =
     if not isinstance(raw, dict):
         result.report.append({"key": "(file)", "reason": "must be a YAML mapping"})
         return result
+    problem = export_format_problem(raw)
+    if problem:
+        result.report.append({"key": "(file)", "reason": problem})
+        return result
     data = copy.deepcopy(raw)
+    data.pop(EXPORT_KEY, None)
+    data.pop(EXPORT_VERSION_KEY, None)
     data.pop("targets", None)
     _replaced_keys(data, result)
     raw_hooks = pop_dotted(data, "notifications.webhooks")

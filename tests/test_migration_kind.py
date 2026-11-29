@@ -5,7 +5,7 @@ import sqlite3
 import pytest
 
 from pengumon.db import migrations
-from pengumon.incidents.taxonomy import ISP_LINE_KINDS, KINDS, LOAD_EXPLAINABLE_KINDS, current_cause
+from pengumon.incidents.taxonomy import ISP_LINE_KINDS, KINDS, LOAD_EXPLAINABLE_KINDS
 from pengumon.db.repository import DatabaseRepository
 from pengumon.incidents.model import Incident
 
@@ -93,7 +93,8 @@ async def test_backfill_maps_every_known_title_shape(tmp_path, monkeypatch):
     # schema v8 renames the ISP cause code and v16 spells the two British titles the US way; kinds are untouched
     us = {"ISP Hop Deprioritises Ping": "ISP Hop Deprioritizes Ping",
           "Line Busy: ISP Hops Deprioritise Ping": "Line Busy: ISP Hops Deprioritize Ping"}
-    assert [(t, c, k) for t, c, k in stored] == [(us.get(t, t), current_cause(c), k) for t, c, k in rows]
+    v8 = {"xfinity_last_mile_coax_drop": "access_line_drop"}
+    assert [(t, c, k) for t, c, k in stored] == [(us.get(t, t), v8.get(c, c), k) for t, c, k in rows]
 
 
 @pytest.mark.asyncio
@@ -146,7 +147,7 @@ async def test_kind_round_trips_through_the_repository_and_the_api(tmp_path, app
     repo = DatabaseRepository(db_path=str(tmp_path / "rt.db"))
     await repo.initialize()
     new_id = await repo.create_incident(Incident(
-        start_time=1000.0, cause_code=ISP, title="ISP Line / Hub Packet Loss", description="d",
+        start_time=1000.0, cause_code="access_line_drop", title="ISP Line / Hub Packet Loss", description="d",
         severity="warning", kind="isp_loss"))
     (incident,) = await repo.get_recent_incidents()
     assert incident.id == new_id and incident.kind == "isp_loss"
@@ -171,36 +172,6 @@ async def test_an_unknown_kind_does_not_break_reading(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_start_backfills_incidents_an_older_build_wrote_without_a_kind(tmp_path):
-    path = str(tmp_path / "old-build.db")
-    repo = DatabaseRepository(db_path=path)
-    await repo.initialize()
-    await repo.close()
-    # an older build, still pointed at the migrated database, inserts without the kind column
-    con = sqlite3.connect(path)
-    con.execute("INSERT INTO incidents (start_time, cause_code, title, description, severity, affected_targets, resolved) "
-                "VALUES (1.0, ?, ?, 'd', 'warning', '[]', 1)", (ISP, "ISP Line / Hop 3: Hub Packet Loss"))
-    con.execute("INSERT INTO incidents (start_time, cause_code, title, description, severity, affected_targets, resolved, kind) "
-                "VALUES (2.0, ?, 'Slow DNS Queries', 'd', 'warning', '[]', 1, 'isp_outage')", ("dns_resolver_failure",))
-    con.commit()
-    con.close()
-    assert _rows(path, "SELECT kind FROM incidents ORDER BY id") == [(None,), ("isp_outage",)]
-
-    repo = DatabaseRepository(db_path=path)
-    version = repo.incidents_version
-    await repo.initialize()
-    assert [k for (k,) in _rows(path, "SELECT kind FROM incidents ORDER BY id")] == ["isp_loss", "isp_outage"]  # kept
-    assert repo.incidents_version > version
-    await repo.close()
-
-    repo = DatabaseRepository(db_path=path)  # nothing left to do: idempotent, cache version untouched
-    version = repo.incidents_version
-    await repo.initialize()
-    assert repo.incidents_version == version
-    await repo.close()
-
-
-@pytest.mark.asyncio
 async def test_update_incident_classification_is_stored_and_refreshes_the_cache(tmp_path):
     repo = DatabaseRepository(db_path=str(tmp_path / "classify.db"))
     await repo.initialize()
@@ -214,13 +185,3 @@ async def test_update_incident_classification_is_stored_and_refreshes_the_cache(
         "local_down", LOCAL, "Router Disconnect", "gone", "critical")
     assert (await repo.get_recent_incidents())[0].kind == "local_down"  # the cache was invalidated
     await repo.close()
-
-
-def test_the_legacy_isp_cause_code_is_read_as_access_line_drop():
-    """Schema v8 renames stored rows; a row an older build writes afterwards still reads as the new code."""
-    from pengumon.incidents.model import Incident, SystemDiagnosis
-    incident = Incident(start_time=1.0, cause_code="xfinity_last_mile_coax_drop", title="t", description="d",
-                        severity="warning")
-    assert incident.cause_code == "access_line_drop"
-    assert SystemDiagnosis(cause_code="xfinity_last_mile_coax_drop").cause_code == "access_line_drop"
-    assert current_cause("dns_resolver_failure") == "dns_resolver_failure"

@@ -9,6 +9,8 @@ import { keepKeyboard, openModal } from '../../js/modal.js';
 import { setText } from '../../js/dom.js';
 import { series as tone, token } from '../../js/chart-theme.js';
 import { allStoredWords, axisLabel, distinctTicks, fillRangeSelect, loadFromOldest, monthTicks, monthsPast, rangeOptions, retentionDays, stepWords } from '../../js/ranges.js';
+import { getJson } from '../../js/api.js';
+import { makeChart } from '../../js/chart.js';
 
 // The ranges on offer: 1 h up to what the router's history is kept for (js/ranges.js).
 const options = () => rangeOptions({ days: retentionDays('router'), min: '1h' });
@@ -133,14 +135,11 @@ function lineChart(id, datasets, yTitle, yMax, fromZero = true) {
     canvas.addEventListener('keydown', onKey);
     canvas.addEventListener('blur', () => setHover(null));
   }
-  charts[id] = new Chart(canvas, {
+  charts[id] = makeChart(canvas, {
     type: 'line',
     data: { datasets },
     plugins: [crosshair],
     options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
       parsing: false,
       events: ['mousemove', 'mouseout', 'touchstart', 'touchmove'],
       layout: { padding: { right: 8, top: 6 } },
@@ -188,7 +187,7 @@ function legend(id, entries) {
   });
 }
 
-export function renderRouterHistory(body) {
+function renderRouterHistory(body) {
   lastBody = body;
   const { fields, rows, capacity } = body;
   const xMin = body.start_time * 1000;
@@ -278,9 +277,7 @@ async function load() {
   try {
     const ask = async (from, to) => {
       const q = new URLSearchParams({ start_time: String(from), end_time: String(to), max_points: String(MAX_POINTS) });
-      const res = await fetch(`/api/devices/${encodeURIComponent(device.id)}/history?${q}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      return getJson(`/api/devices/${encodeURIComponent(device.id)}/history?${q}`);
     };
     // All starts at the oldest stored row when that is younger than the retention (js/ranges.js)
     const { answer: body, since } = await loadFromOldest({
@@ -318,7 +315,7 @@ export function openRouterHistory(deviceId) {
   load();
 }
 
-export function setRouterHistoryRange(seconds) {
+function setRouterHistoryRange(seconds) {
   if (!options().some((o) => o.seconds === seconds)) return;
   rangeSeconds = seconds;
   markRange();

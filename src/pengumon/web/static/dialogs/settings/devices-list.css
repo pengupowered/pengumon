@@ -18,6 +18,16 @@ span.dv-toggle { cursor: default; } /* a viewer's card title: nothing to press *
 .dv-down svg.i { transform: rotate(180deg); }
 .dv-fail { display: flex; gap: var(--sp-2); align-items: flex-start; padding: 0 var(--sp-4) var(--sp-3); color: var(--crit); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .dv-fail svg.i { flex: none; margin-top: 2px; }
+/* why the device has no password now, or what Save does to it (placeNote) */
+.dv-hold-slot:empty { display: none; }
+.dv-hold { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--warn-bg); color: var(--ink-1); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.dv-hold svg.i { flex: none; margin-top: 2px; color: var(--warn); }
+/* the readings the device would not give Pengumon (js/gaps.js gapList) */
+.dv-gaps { padding: 0 var(--sp-4) var(--sp-3); font-size: var(--fs-sm); color: var(--ink-2); overflow-wrap: anywhere; }
+.dv-gaps-t { display: flex; gap: var(--sp-2); align-items: center; margin: 0 0 4px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: var(--fw-semi); text-transform: uppercase; letter-spacing: .04em; }
+.dv-gaps ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.dv-gaps b { color: var(--ink-1); font-weight: var(--fw-semi); }
+.dv-gaps-fix { color: var(--ink-3); }
 .dv-body { border-top: 1px solid var(--line); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); }
 .dv-body[hidden] { display: none; }
 .dv-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--sp-3) var(--sp-4); min-width: 0; }
@@ -45,3 +55,26 @@ span.dv-toggle { cursor: default; } /* a viewer's card title: nothing to press *
   .dv-actions .btn { flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) { .dv-toggle svg.i { transition: none; } }
+/* the add flow: a card per kind of device (lists/devices.js, lists/device-kinds.js) */
+.dv-pick { margin-top: var(--sp-3); }
+.dv-pick .set-group-t { margin-top: 0; }
+.dv-kinds { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); margin: var(--sp-3) 0; }
+.dv-kind {
+  text-align: left; font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface-2); padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: 6px; min-width: 0;
+}
+button.dv-kind:hover { border-color: var(--line-strong); background: var(--surface-3); }
+button.dv-kind:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.dv-kind-top { display: flex; align-items: center; gap: var(--sp-2); }
+.dv-kind-top b { font-size: var(--fs-md); overflow-wrap: anywhere; }
+.dv-kind-ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); flex: none; }
+.dv-kind-d { color: var(--ink-2); font-size: var(--fs-sm); }
+.dv-kind-r { color: var(--ink-3); font-size: var(--fs-xs); }
+.dv-kind .chip { white-space: normal; height: auto; line-height: 1.35; border-radius: var(--r-md); padding: 3px 8px; text-align: left; }
+.dv-kind-other, button.dv-kind-other:hover { border-style: dashed; }
+.dv-kind-generic { cursor: default; }
+.dv-generic { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.dv-pick-foot { margin-top: var(--sp-2); }
+.plain-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.plain-btn:hover { text-decoration: underline; }
+.dv-pick > .plain-btn { display: inline-block; margin-bottom: var(--sp-3); }

@@ -10,6 +10,7 @@ Chrome flags). None of it is a dependency of the project, so the test is skipped
 """
 
 import asyncio
+import json
 import os
 import shutil
 import socket
@@ -17,7 +18,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,10 @@ from pengumon.access.manager import SETUP_KEY
 from pengumon.capabilities import BAND_5G, Client, ClientsReading, SystemReading, TrafficApps, TrafficHour
 from dataclasses import astuple
 
+from pengumon.clients.keys import client_key, load_key_salt, mac_suffix
+from pengumon.clients.seen import BASELINE_META
 from pengumon.db import schema as db_schema
+from pengumon.db.clients import SeenDevice
 from pengumon.db.repository import DatabaseRepository
 from pengumon.db.samples import MeshCount
 from pengumon.devices.samples import device_sample
@@ -34,7 +38,7 @@ from pengumon.lines.docsis import line_sample
 from pengumon.devices.snapshots import RouterMetricsSnapshot
 from pengumon.incidents.model import Incident
 from pengumon.incidents.spikes import LatencySpike
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.models.probes import PathTraceHop, ProbeSample
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -163,8 +167,23 @@ async def seed(db_path: str, now: float, access_answered: bool = True) -> None:
     await repo.flush_samples()
     await seed_speed_tests(repo, now)
     await seed_router_traffic(repo, now)
+    await seed_seen_devices(repo, now)
     await repo.close()
     assert long_id and short_id
+
+
+async def seed_seen_devices(repo: DatabaseRepository, now: float) -> None:
+    """The devices the tracker of new devices (clients/seen.py) already knows: the router's baseline three days ago held
+    Desk PC, Ann's phone and the offline Old laptop of serve.py's client list (keys "1", "2", "4"). Plug (key "3") has no
+    row, so the app's first poll makes it New. `router2` has no baseline: its first list learns the Printer silently. No
+    channel is configured, so nothing is sent."""
+    await load_key_salt(repo)
+    then = now - 3 * 86400
+    await repo.set_meta(BASELINE_META.format("router"), json.dumps({"at": then, "count": 3, "online": 2}))
+    await repo.put_seen_devices([
+        SeenDevice(client_key(key), vendor, mac_suffix(mac), True, then, None if key == "4" else then, "known", learned=True)
+        for key, vendor, mac in (("1", "Acme", "AA:AA:AA:00:00:01"), ("2", "Example", "AA:AA:AA:00:00:02"),
+                                 ("4", None, "AA:AA:AA:00:00:04"))])
 
 
 LONG_DAYS = 200  # how far back the `longhistory` variant's made-up history reaches (the retention default is 180)
@@ -286,12 +305,14 @@ async def seed_router_traffic(repo: DatabaseRepository, now: float) -> None:
         if big:
             rows.append(TrafficHour("AA:AA:AA:00:00:01", h, big // 50, big))
     await repo.upsert_traffic_hours("router", rows, now - 300)
-    # the two whole days before today (UTC, the zone the test server's days are cut on): their app rows, as Pengumon
-    # keeps them just after each midnight (the 7 and 30 day ranges add them up; the device dialog lists them)
-    today = datetime.fromtimestamp(now, timezone.utc).date()
+    # the two whole days before today on the test server's clock (the zone its days are cut on: the container's, UTC in the
+    # test image, a clock run's own in scripts/test-clock.sh): their app rows, as Pengumon keeps them just after each
+    # midnight (the 7 and 30 day ranges add them up; the device dialog lists them)
+    today = datetime.fromtimestamp(now).date()
     for back, desk in ((1, 75 * 10**9), (2, 0)):
-        day = (today - timedelta(days=back)).isoformat()
-        end = int(datetime(today.year, today.month, today.day, tzinfo=timezone.utc).timestamp()) - (back - 1) * 86400
+        day, after = today - timedelta(days=back), today - timedelta(days=back - 1)
+        end = int(datetime(after.year, after.month, after.day).timestamp())  # that local midnight (a day may be 23 or 25 hours)
+        day = day.isoformat()
         desk_apps = (("Sony PlayStation", 1_500_000_000, desk),) if desk else ()
         await repo.store_traffic_apps("router", [
             TrafficApps("AA:AA:AA:00:00:01", end, desk_apps),
@@ -361,6 +382,16 @@ async def seed_speed_tests(repo: DatabaseRepository, now: float) -> None:
     await repo.set_meta("speedtest_offset_s", str(int(now + 12 * hour) % 86400))
 
 
+def node_env(env: dict) -> dict:
+    """Node's environment: with a fake clock (scripts/test-ui.sh) without libfaketime. Preloaded, it made Chromium about four
+    times slower, and those runs lost page loads and timing-sensitive steps at random (2026-11-22). Node and the page shift
+    Date by PENGUMON_FAKE_OFFSET_S instead (tests/ui/clock.mjs); smoke.mjs checks the page's clock against the app's."""
+    if "faketime" not in env.get("LD_PRELOAD", ""):
+        return env
+    assert env.get("PENGUMON_FAKE_OFFSET_S"), "a fake clock without PENGUMON_FAKE_OFFSET_S: the browser would read the real one"
+    return {k: v for k, v in env.items() if k not in ("LD_PRELOAD", "FAKETIME", "FAKETIME_DONT_FAKE_MONOTONIC")}
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -386,7 +417,8 @@ DEVICES = {
     # from the header (steps/sign-out.mjs)
     "viewonly": 'devices:\n  - {id: modem, driver: xfinity_xb, url: "http://192.168.99.1"}\n'
                 '  - {id: router, driver: asuswrt, url: "http://192.168.98.1", model: "Example_Router"}\n',
-    # a fresh install: the first-run question is open (who can open the dashboard); steps/access-setup.mjs answers it
+    # a fresh install: the first-run question is open (who can open the dashboard) and no path was applied (revision 0);
+    # steps/access-setup.mjs answers the question and reviews the discovered path
     "firstrun": 'devices:\n  - {id: modem, driver: xfinity_xb, url: "http://192.168.99.1"}\n'
                 '  - {id: router, driver: asuswrt, url: "http://192.168.98.1", model: "Example_Router"}\n',
     # a line device of a technology the page has no adapter for (serve.py relabels the modem driver)
@@ -434,9 +466,12 @@ def test_dashboard_in_headless_browser(tmp_path, variant, shard, browser):
     targets = "".join(
         f'  - {{id: "{t}", name: "{n}", category: {c}, address: "127.0.0.1", enabled: true}}\n'
         for t, n, c in (LONG_TARGETS if variant == "longpath" else TARGETS))
+    # `firstrun` is a fresh install: no targets in the config, so no path was imported (revision 0) and the dashboard
+    # probes the default targets and offers discovery (the first-run dialog's second step, steps/access-setup.mjs)
+    targets_block = "" if variant == "firstrun" else f"targets:\n{targets}"  # no dns_probes: the two default lookups
     config_text = (
         "prober: {interval_seconds: 1.0}\n"
-        f"targets:\n{targets}"  # no dns_probes: the two default lookups
+        f"{targets_block}"
         f'database: {{db_path: "{db.as_posix()}"}}\n'
         "privacy: {client_details: full}\n"  # the Clients modal then shows names and addresses
         "line: {isp_name: Example ISP}\n"  # the dossier title and file name the smoke script checks
@@ -511,7 +546,7 @@ def test_dashboard_in_headless_browser(tmp_path, variant, shard, browser):
         out_dir = tmp_path / "out"  # screenshots and the downloaded dossier; tmp_path is the only writable place in the container
         out_dir.mkdir()
         try:
-            run = subprocess.run(["node", str(UI / "smoke.mjs"), base, str(out_dir), variant, shard], env=env, capture_output=True, text=True, timeout=RUN_TIMEOUT_S)
+            run = subprocess.run(["node", str(UI / "smoke.mjs"), base, str(out_dir), variant, shard], env=node_env(env), capture_output=True, text=True, timeout=RUN_TIMEOUT_S)
         except subprocess.TimeoutExpired as e:  # say where the run was (the steps' progress lines on stderr)
             progress = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
             pytest.fail(f"the browser run took more than {RUN_TIMEOUT_S} s; its progress:\n{progress}")

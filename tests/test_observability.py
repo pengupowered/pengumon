@@ -10,7 +10,7 @@ from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
 
 from pengumon.observability import logs
 from pengumon.observability.logs import (
-    JsonFormatter, StateLog, TextFormatter, TraceContextFilter, apply_config_level, get_logger, parse_levels,
+    JsonFormatter, StateLog, TextFormatter, TraceContextFilter, apply_config_level, apply_levels, get_logger, parse_levels,
     setup_logging,
 )
 from pengumon.observability.telemetry import exclude_from_telemetry, fastapi_telemetry
@@ -53,7 +53,7 @@ def clean_root():
     root = logging.getLogger()
     saved = (list(root.handlers), root.level)
     named = {n: (logging.getLogger(n).level, list(logging.getLogger(n).handlers), logging.getLogger(n).propagate)
-             for n in ("uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore", "pengumon.devices")}
+             for n in ("uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore", "pengumon.devices", "aiosqlite")}
     yield root
     root.handlers[:] = saved[0]
     root.setLevel(saved[1])
@@ -170,11 +170,27 @@ def test_setup_installs_one_handler_and_is_idempotent(clean_root, monkeypatch):
     assert logging.getLogger("httpx").level == logging.WARNING
 
 
+def test_the_per_request_access_log_is_off_unless_named(clean_root):
+    """1.0: uvicorn.access writes nothing at the default levels (a request line holds the caller's address and the URL);
+    naming it turns it on, and dropping the name again turns it back off."""
+    stream = io.StringIO()
+    setup_logging("info", levels="", fmt="text", stream=stream)
+    access = logging.getLogger("uvicorn.access")
+    access.info('%s - "%s %s HTTP/%s" %d', "203.0.113.4:5", "GET", "/", "1.1", 200)
+    logging.getLogger("uvicorn.error").info("Application startup complete.")
+    assert "uvicorn.access" not in stream.getvalue() and "startup complete" in stream.getvalue()
+    apply_levels(None, "uvicorn.access=info")
+    access.info('%s - "%s %s HTTP/%s" %d', "203.0.113.4:5", "GET", "/one", "1.1", 200)
+    apply_levels(None, "")
+    access.info('%s - "%s %s HTTP/%s" %d', "203.0.113.4:5", "GET", "/two", "1.1", 200)
+    assert "GET /one" in stream.getvalue() and "GET /two" not in stream.getvalue()
+
+
 def test_setup_routes_uvicorn_through_the_handler(clean_root):
     logging.getLogger("uvicorn.error").addHandler(logging.NullHandler())
     logging.getLogger("uvicorn.access").propagate = False
     stream = io.StringIO()
-    setup_logging("info", levels="", fmt="text", stream=stream)
+    setup_logging("info", levels="uvicorn.access=info", fmt="text", stream=stream)
     logging.getLogger("uvicorn.access").info('%s - "%s %s HTTP/%s" %d', "203.0.113.4:5", "GET", "/", "1.1", 200)
     assert logging.getLogger("uvicorn.error").handlers == []
     assert stream.getvalue().strip().endswith('[INFO] uvicorn.access: 203.0.113.4:5 - "GET / HTTP/1.1" 200')
@@ -422,3 +438,53 @@ async def test_httpx_request_lines_never_log_a_path_or_query(caplog):
     assert "path-canary" not in text and "query-canary" not in text
     assert "https://hooks.example.test:8443/[path hidden]" in text and "http://192.0.2.10:8080/[path hidden]" in text
     assert "POST" in text and "200" in text
+
+
+# --- the database's values at DEBUG ----------------------------------------------------------------------------------
+
+DB_SECRET = "db-canary-7c3e91"
+
+
+async def _write_and_read(tmp_path):
+    from pengumon.db.repository import DatabaseRepository
+    repo = DatabaseRepository(db_path=str(tmp_path / "log.db"))
+    await repo.initialize()
+    await repo.set_meta("canary", DB_SECRET)
+    assert await repo.get_meta("canary") == DB_SECRET
+    await repo.close()
+
+
+@pytest.mark.parametrize("levels", ["", "aiosqlite=debug"])
+async def test_debug_logging_never_writes_a_value_the_database_stores(clean_root, monkeypatch, tmp_path, levels):
+    """aiosqlite logs every statement at DEBUG with its parameters (client names, MACs, settings), and the log goes to
+    Loki. With the log level at debug its logger stays at WARNING; named in the log levels on purpose, it shows the
+    statements with their values hidden."""
+    for var in ("PENGUMON_LOG_LEVEL", "PENGUMON_LOG_LEVELS", "PENGUMON_LOG_FORMAT"):
+        monkeypatch.delenv(var, raising=False)
+    stream = io.StringIO()
+    setup_logging("debug", levels=levels, fmt="text", stream=stream)
+    await _write_and_read(tmp_path)
+    text = stream.getvalue()
+    assert DB_SECRET not in text
+    if levels:  # raised on purpose: the statements are there, their values are not
+        assert "INSERT OR REPLACE INTO meta" in text and "[values hidden]" in text
+    else:
+        assert "INSERT OR REPLACE INTO meta" not in text
+
+
+def test_the_values_filter_keeps_the_statement_and_hides_the_rest():
+    import functools
+    from pengumon.observability.logs import DbValuesFilter
+
+    def execute(*_a, **_k):
+        return None
+
+    record = logging.LogRecord("aiosqlite", logging.DEBUG, __file__, 1, "executing %s",
+                               (functools.partial(execute, "SELECT ? FROM t", ("02:00:00:00:00:01",)),), None)
+    assert DbValuesFilter().filter(record) and record.getMessage() == "executing execute('SELECT ? FROM t', [values hidden])"
+    bare = logging.LogRecord("aiosqlite", logging.DEBUG, __file__, 1, "operation %s completed", (functools.partial(execute),), None)
+    DbValuesFilter().filter(bare)
+    assert bare.getMessage() == "operation execute() completed"
+    other = logging.LogRecord("pengumon.x", logging.DEBUG, __file__, 1, "%s", (functools.partial(execute, "a", "b"),), None)
+    DbValuesFilter().filter(other)
+    assert "'b'" in other.getMessage()  # another logger's record is left as it is

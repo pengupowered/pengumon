@@ -2,7 +2,7 @@
 moved, and keeps the last good test for the gauges (speedtest/gauges.py), which it reloads from the database at the start."""
 
 import obs_helpers
-from pengumon.observability.gauges import GAUGES  # noqa: F401  (first: the speed gauges need its Gauge)
+from pengumon.observability.gauges import GAUGES  # noqa: F401  (the table the speed gauges join)
 from pengumon.speedtest.gauges import SPEED_GAUGES
 from pengumon.speedtest.providers.base import ProviderError, Transfer
 from test_speedtest_runner import Clock, build, make_config, settle, tests_in

@@ -32,5 +32,24 @@ export function formatBytes(n) {
   return `${text} ${units[i]}`;
 }
 
+// A length of time in whole seconds, rounded once before it is cut into units (so 119.7 s is "2m", never "1m 60s").
+// Two shapes, one rule: `short` (default) is the coarse form for an uptime or a time connected, which drops the smaller
+// unit ("45s", "5m", "3h 20m", "2d 4h" from 48 h); `fine` keeps the next unit down, for an incident ("45s", "1m 05s",
+// "2h 05m": minutes from an hour on are rounded, not cut). No number: a dash.
+export function formatDuration(seconds, { fine = false } = {}) {
+  if (seconds === null || seconds === undefined) return '-';
+  const whole = Math.round(seconds);
+  if (whole < 60) return `${whole}s`;
+  if (fine) {
+    if (whole < 3600) return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, '0')}s`;
+    const minutes = Math.round(whole / 60);
+    return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+  }
+  if (whole < 3600) return `${Math.floor(whole / 60)}m`;
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  return hours < 48 ? `${hours}h ${minutes}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
 // "1 client", "2 clients".
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

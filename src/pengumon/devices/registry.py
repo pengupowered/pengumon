@@ -19,6 +19,7 @@ from pengumon.devices.monitors import LineMonitor, RouterMonitor, UnconfiguredMe
 from pengumon.devices.wan import WanRates, WanReading
 from pengumon.drivers import DRIVERS
 from pengumon.observability import get_logger
+from pengumon.secret_binding import CONFIRM, ENTER_AGAIN
 from pengumon.secrets import (
     CredentialSources, password_env_var, privacy_password_env_var, privacy_secret_file_name, secret_file_name,
 )
@@ -47,10 +48,18 @@ def monitor_class(device_id: str, driver: type) -> Type:
                             f"({', '.join(sorted(c.value for c in offers)) or 'no capabilities'})")
 
 
-def unconfigured_messages(device_id: str, *, privacy: bool = False) -> UnconfiguredMessages:
+def unconfigured_messages(device_id: str, *, privacy: bool = False, hold: Optional[str] = None,
+                          hold_source: Optional[str] = None) -> UnconfiguredMessages:
     """What the UI shows while the device is disabled or has no password (`privacy`: an SNMPv3 authPriv device, which
-    also needs its privacy password)."""
-    if privacy:
+    also needs its privacy password; `hold`: why a password the sources have is not used, pengumon.secret_binding)."""
+    if hold == ENTER_AGAIN:
+        missing = (f"The address, kind or certificate check of {device_id} changed, so its saved password was removed: "
+                   "it is only sent where it was entered. Enter it again with Set up.")
+    elif hold == CONFIRM:
+        missing = (f"The password of {device_id} from {hold_source or 'the environment'} is only sent where it was used "
+                   "before, and this address, kind or certificate check is new. To send it here, enter the same password "
+                   "with Set up.")
+    elif privacy:
         missing = (f"Password or privacy password for {device_id} not configured. Set {password_env_var(device_id)} and "
                    f"{privacy_password_env_var(device_id)}, add /run/secrets/{secret_file_name(device_id)} and "
                    f"/run/secrets/{privacy_secret_file_name(device_id)}, or enter them in the settings.")
@@ -74,7 +83,8 @@ def build_device(cfg: DeviceConfig, repository=None, secrets: Optional[Credentia
         driver = driver_cls.from_config(cfg, credentials, client=client, **clocks)
     except ValueError as e:
         raise DeviceConfigError(f"device {cfg.id}: {e}") from None
-    messages = unconfigured_messages(cfg.id, privacy=getattr(driver, "takes_privacy_password", False))
+    messages = unconfigured_messages(cfg.id, privacy=getattr(driver, "takes_privacy_password", False),
+                                     hold=credentials.hold, hold_source=credentials.hold_source)
     if monitor_cls is RouterMonitor:
         if wan is None and wall_clock is not None:
             wan = WanRates(clock=wall_clock)
@@ -90,6 +100,7 @@ def build_device(cfg: DeviceConfig, repository=None, secrets: Optional[Credentia
         interval = minimum
     return Device(cfg.id, driver, monitor, interval_seconds=interval, enabled=cfg.enabled,
                   config=cfg, credentials_source=credentials.password_source, min_interval_seconds=minimum,
+                  password_hold=credentials.hold, password_last_used=credentials.last_used,
                   **({"clock": wall_clock} if wall_clock is not None else {}))
 
 
@@ -120,6 +131,10 @@ def log_device(device: Device) -> None:
              f"{device.interval_seconds:g} s, offers {offers}; "
              + (f"password from {source}" if source else
                 "needs no password" if not device.needs_sign_in else
+                "its saved password was removed when its address, kind or certificate check changed: enter it again"
+                if device.password_hold == ENTER_AGAIN else
+                "its password from the environment or a secret file is held: this place is new (enter it in Set up)"
+                if device.password_hold == CONFIRM else
                 "no password saved: signs in without one" if getattr(device.driver, "password_optional", False) else
                 "no password configured"),
              interval_s=device.interval_seconds, capabilities=offers, credentials=source or "none")

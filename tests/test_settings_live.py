@@ -144,6 +144,8 @@ VALUES = {
     "alerts.quiet_hours.start": ("23:00", quiet("start")),
     "alerts.quiet_hours.end": ("06:30", quiet("end")),
     "alerts.quiet_hours.critical_still": (False, quiet("critical_still")),
+    "alerts.new_devices.enabled": (False, lambda st: st.notifier.policy.new_devices.enabled),
+    "alerts.new_devices.follow_quiet_hours": (False, lambda st: st.notifier.policy.new_devices.follow_quiet_hours),
     "service_checks.notify_after_seconds": (120, checker("notify_after_seconds")),
     "line.isp_name": ("Example ISP", cfg("line.isp_name")),
     "line.down_mbps": (500, lambda st: st.classifier.load.down_mbps),  # the line load reads config.line live
@@ -334,8 +336,9 @@ async def test_every_setting_applies_live_without_a_restart(tmp_path, monkeypatc
                 assert observe(state) == expected, name
             for slot, (value, observe, expected) in SECRETS.items():
                 security.reset_rate_limits()
+                shown = {k: v["tag"] for k, v in (await ac.get("/api/settings")).json()["secrets"].items() if v.get("tag")}
                 res = await ac.put("/api/settings", json={"base_revision": state.settings.revision,
-                                                          "secrets": {slot: value}})
+                                                          "secrets": {slot: value}, "secret_shown": shown})
                 assert res.status_code == 200, (slot, res.text)
                 assert res.json()["live_failed"] == [], slot
                 assert observe(state) == expected, slot

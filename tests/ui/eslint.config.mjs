@@ -29,7 +29,7 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",
-      globals: { ...globals.browser, Chart: "readonly" },
+      globals: { ...globals.browser },
     },
     rules: {
       "no-undef": "error",
@@ -37,6 +37,18 @@ export default [
       "no-redeclare": "error",
       "no-const-assign": "error",
       "no-import-assign": "error",
+      // every request of the page goes through js/api.js (JSON, the server's error, the sign-in rule); Chart.js comes from js/chart.js
+      "no-restricted-globals": ["error",
+        { name: "fetch", message: "Use request or getJson from js/api.js." },
+        { name: "Chart", message: "Import Chart or makeChart from js/chart.js." }],
+      "no-restricted-properties": ["error",
+        { object: "window", property: "fetch", message: "Use request or getJson from js/api.js." },
+        { object: "globalThis", property: "fetch", message: "Use request or getJson from js/api.js." }],
     },
+  },
+  {
+    // the two modules that touch the globals themselves
+    files: ["**/js/api.js", "**/js/chart.js"],
+    rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },
   },
 ];

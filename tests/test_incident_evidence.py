@@ -7,17 +7,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from pengumon.analysis.incident import INSPECT_RAW_MAX_SECONDS, inspect_incident
+from pengumon.incidents.inspector import inspect_incident
 from pengumon.db import evidence as evidence_module
 from pengumon.db.evidence import EVIDENCE_RAW_EDGE_SECONDS, settle_seconds
 from pengumon.db.migrations import v022_incident_evidence, v025_slim_samples
 from pengumon.db.repository import DatabaseRepository
 from pengumon.devices.samples import RouterHistory, device_sample
+from pengumon.incidents.window import INSPECT_RAW_MAX_SECONDS
 from pengumon.devices.snapshots import RouterMetricsSnapshot
 from pengumon.incidents.evidence import write_pending
 from pengumon.incidents.model import Incident
 from pengumon.lines.docsis import DocsisHistory, line_sample
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.models.probes import ProbeSample
 from old_schema import SAMPLES_BEFORE_V25
 

@@ -54,7 +54,7 @@ export const steps = [
         if (t.target_id === "cloudflare_dns") Object.assign(t, { ipv6_unavailable: true });
       });
     });
-    await waitText('#pathEditorHops [data-live="local_router"]', /^No reply · ignores ping \(not counted as an outage\)$/);
+    await waitText('#pathEditorHops [data-live="local_router"]', /^No reply · doesn't answer ping — normal for some routers, not counted as an outage$/);
     ok("ignoring ping is neutral, with Path health's reason", await page.$eval('#pathEditorHops [data-live="local_router"]', (e) => e.classList.contains("st-unknown") && /hops after it do/.test(e.title)));
     await waitText('#pathEditorHops [data-live="isp_gateway"]', /^Not answering · 100% loss \(last minute\)$/);
     ok("a real outage is red", await page.$eval('#pathEditorHops [data-live="isp_gateway"]', (e) => e.classList.contains("st-crit")));

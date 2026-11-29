@@ -17,9 +17,10 @@ from pengumon.engine.loop import check_live_parts, probe_background_worker
 from pengumon.engine.path import PathManager
 from pengumon.engine.prober import NetworkProber
 from pengumon.engine.prober_settings import HISTORY_PROBES
+from pengumon.engine.repository_views import ProbingRepository
 
 
-def subscribe(hub, config, prober: NetworkProber, repository=None) -> None:
+def subscribe(hub, config, prober: NetworkProber, repository: "ProbingRepository | None" = None) -> None:
     """The appliers of the settings this component owns. Each reads the live config, which the settings manager has
     already updated in place when it publishes the change."""
 

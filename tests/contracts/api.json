@@ -1,0 +1,698 @@
+{
+  "DELETE /api/access/password": {
+    "parameters": {}
+  },
+  "DELETE /api/access/read-token": {
+    "parameters": {}
+  },
+  "DELETE /api/devices/{device_id}/clients/{client}/known": {
+    "parameters": {
+      "path:client": {
+        "required": true,
+        "type": "string"
+      },
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "DELETE /api/path/history/{target_id}": {
+    "parameters": {
+      "path:target_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "DELETE /api/path/preview/{preview_id}": {
+    "dashboard_only": true,
+    "parameters": {
+      "path:preview_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "DELETE /api/settings/preview/{preview_id}": {
+    "dashboard_only": true,
+    "parameters": {
+      "path:preview_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "DELETE /api/targets/{target_id}": {
+    "parameters": {
+      "path:target_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "GET /": {
+    "parameters": {}
+  },
+  "GET /api/access": {
+    "parameters": {}
+  },
+  "GET /api/ai-pack": {
+    "parameters": {
+      "query:detail": {
+        "enum": [
+          "detailed",
+          "short"
+        ],
+        "required": false,
+        "type": "string"
+      },
+      "query:hours": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:incident_id": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:level": {
+        "enum": [
+          "anonymized",
+          "full",
+          "vague"
+        ],
+        "required": false,
+        "type": "string"
+      },
+      "query:scope": {
+        "enum": [
+          "incident",
+          "window"
+        ],
+        "required": false,
+        "type": "string"
+      },
+      "query:tz": {
+        "required": false,
+        "type": "string"
+      },
+      "query:tz_offset_minutes": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/backup": {
+    "parameters": {}
+  },
+  "GET /api/devices": {
+    "parameters": {
+      "query:configured": {
+        "required": false,
+        "type": "boolean"
+      }
+    }
+  },
+  "GET /api/devices/{device_id}": {
+    "parameters": {
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "GET /api/devices/{device_id}/channels/history": {
+    "parameters": {
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      },
+      "query:bucket_seconds": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:channel_id": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:direction": {
+        "required": false,
+        "type": "string"
+      },
+      "query:end_time": {
+        "required": false,
+        "type": "number"
+      },
+      "query:start_time": {
+        "required": false,
+        "type": "number"
+      }
+    }
+  },
+  "GET /api/devices/{device_id}/clients": {
+    "parameters": {
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "GET /api/devices/{device_id}/clients/history": {
+    "parameters": {
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      },
+      "query:end_time": {
+        "required": false,
+        "type": "number"
+      },
+      "query:start_time": {
+        "required": false,
+        "type": "number"
+      }
+    }
+  },
+  "GET /api/devices/{device_id}/events": {
+    "parameters": {
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      },
+      "query:end_time": {
+        "required": false,
+        "type": "number"
+      },
+      "query:start_time": {
+        "required": false,
+        "type": "number"
+      }
+    }
+  },
+  "GET /api/devices/{device_id}/history": {
+    "parameters": {
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      },
+      "query:bucket_seconds": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:end_time": {
+        "required": false,
+        "type": "number"
+      },
+      "query:max_points": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:start_time": {
+        "required": false,
+        "type": "number"
+      }
+    }
+  },
+  "GET /api/devices/{device_id}/traffic": {
+    "parameters": {
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      },
+      "query:days": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:hourly": {
+        "required": false,
+        "type": "boolean"
+      },
+      "query:hours": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:top": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/devices/{device_id}/traffic/clients/{client}": {
+    "parameters": {
+      "path:client": {
+        "required": true,
+        "type": "string"
+      },
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      },
+      "query:days": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:hours": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/devices/{device_id}/traffic/span": {
+    "parameters": {
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      },
+      "query:end": {
+        "required": true,
+        "type": "integer"
+      },
+      "query:start": {
+        "required": true,
+        "type": "integer"
+      },
+      "query:top": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/discovery/{job_id}": {
+    "parameters": {
+      "path:job_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "GET /api/features": {
+    "parameters": {}
+  },
+  "GET /api/health": {
+    "parameters": {}
+  },
+  "GET /api/history": {
+    "parameters": {
+      "query:bucket_seconds": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:compact": {
+        "required": false,
+        "type": "boolean"
+      },
+      "query:end_time": {
+        "required": false,
+        "type": "number"
+      },
+      "query:start_time": {
+        "required": false,
+        "type": "number"
+      },
+      "query:target_ids": {
+        "required": false,
+        "type": "array<string>"
+      }
+    }
+  },
+  "GET /api/incidents": {
+    "parameters": {
+      "query:fields": {
+        "enum": [
+          "full",
+          "list"
+        ],
+        "required": false,
+        "type": "string"
+      },
+      "query:include_expected": {
+        "required": false,
+        "type": "boolean"
+      },
+      "query:limit": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:offset": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:scope": {
+        "enum": [
+          "all",
+          "network",
+          "service"
+        ],
+        "required": false,
+        "type": "string"
+      },
+      "query:since": {
+        "required": false,
+        "type": "number"
+      },
+      "query:until": {
+        "required": false,
+        "type": "number"
+      }
+    }
+  },
+  "GET /api/incidents/count": {
+    "parameters": {
+      "query:scope": {
+        "enum": [
+          "all",
+          "network",
+          "service"
+        ],
+        "required": false,
+        "type": "string"
+      }
+    }
+  },
+  "GET /api/incidents/dossier": {
+    "parameters": {
+      "query:hours": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:tz": {
+        "required": false,
+        "type": "string"
+      },
+      "query:tz_offset_minutes": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/incidents/{incident_id}/inspect": {
+    "parameters": {
+      "path:incident_id": {
+        "required": true,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/info": {
+    "parameters": {}
+  },
+  "GET /api/latency-spikes": {
+    "dashboard_only": true,
+    "parameters": {
+      "query:days": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:hours": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:tz": {
+        "required": false,
+        "type": "string"
+      },
+      "query:tz_offset_minutes": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/notifications": {
+    "parameters": {}
+  },
+  "GET /api/oldest": {
+    "dashboard_only": true,
+    "parameters": {}
+  },
+  "GET /api/outages": {
+    "parameters": {
+      "query:hours": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:limit": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/path": {
+    "parameters": {}
+  },
+  "GET /api/path/drift": {
+    "dashboard_only": true,
+    "parameters": {}
+  },
+  "GET /api/path/events": {
+    "parameters": {
+      "query:target_id": {
+        "required": false,
+        "type": "string"
+      }
+    }
+  },
+  "GET /api/path/export": {
+    "parameters": {}
+  },
+  "GET /api/path/preview/{preview_id}": {
+    "dashboard_only": true,
+    "parameters": {
+      "path:preview_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "GET /api/path/versions": {
+    "parameters": {}
+  },
+  "GET /api/path/versions/{revision}": {
+    "parameters": {
+      "path:revision": {
+        "required": true,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/report": {
+    "parameters": {
+      "query:days": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:tz": {
+        "required": false,
+        "type": "string"
+      },
+      "query:tz_offset_minutes": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/report/loss-grid": {
+    "parameters": {
+      "query:days": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:tz": {
+        "required": false,
+        "type": "string"
+      },
+      "query:tz_offset_minutes": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/services": {
+    "parameters": {}
+  },
+  "GET /api/settings": {
+    "parameters": {}
+  },
+  "GET /api/settings/export": {
+    "parameters": {}
+  },
+  "GET /api/settings/grafana-links": {
+    "dashboard_only": true,
+    "parameters": {}
+  },
+  "GET /api/settings/preview/{preview_id}": {
+    "dashboard_only": true,
+    "parameters": {
+      "path:preview_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "GET /api/settings/schema": {
+    "dashboard_only": true,
+    "parameters": {}
+  },
+  "GET /api/settings/values": {
+    "parameters": {}
+  },
+  "GET /api/settings/versions": {
+    "parameters": {}
+  },
+  "GET /api/settings/versions/{revision}": {
+    "parameters": {
+      "path:revision": {
+        "required": true,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/speedtests": {
+    "parameters": {
+      "query:hours": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:limit": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/status": {
+    "parameters": {}
+  },
+  "GET /api/storage": {
+    "dashboard_only": true,
+    "parameters": {}
+  },
+  "GET /api/targets": {
+    "parameters": {}
+  },
+  "GET /api/themes": {
+    "dashboard_only": true,
+    "parameters": {}
+  },
+  "GET /api/uptime": {
+    "parameters": {
+      "query:tz": {
+        "required": false,
+        "type": "string"
+      },
+      "query:tz_offset_minutes": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:window": {
+        "enum": [
+          "24h",
+          "30d",
+          "7d",
+          "90d",
+          "all"
+        ],
+        "required": false,
+        "type": "string"
+      }
+    }
+  },
+  "GET /metrics": {
+    "parameters": {}
+  },
+  "POST /api/access/read-token": {
+    "parameters": {}
+  },
+  "POST /api/access/setup": {
+    "parameters": {}
+  },
+  "POST /api/devices/{device_id}/clients/{client}/known": {
+    "parameters": {
+      "path:client": {
+        "required": true,
+        "type": "string"
+      },
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "POST /api/devices/{device_id}/credentials": {
+    "parameters": {
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "POST /api/discovery": {
+    "parameters": {}
+  },
+  "POST /api/mtr/trace": {
+    "parameters": {}
+  },
+  "POST /api/notifications/test": {
+    "parameters": {}
+  },
+  "POST /api/path/drift/dismiss": {
+    "dashboard_only": true,
+    "parameters": {}
+  },
+  "POST /api/path/import": {
+    "parameters": {}
+  },
+  "POST /api/path/preview": {
+    "dashboard_only": true,
+    "parameters": {}
+  },
+  "POST /api/path/test": {
+    "parameters": {}
+  },
+  "POST /api/settings/import": {
+    "parameters": {}
+  },
+  "POST /api/settings/preview": {
+    "dashboard_only": true,
+    "parameters": {}
+  },
+  "POST /api/settings/validate": {
+    "parameters": {}
+  },
+  "POST /api/speedtests/run": {
+    "parameters": {}
+  },
+  "POST /api/targets": {
+    "parameters": {}
+  },
+  "POST /mcp": {
+    "parameters": {}
+  },
+  "PUT /api/access/password": {
+    "parameters": {}
+  },
+  "PUT /api/devices/{device_id}/clients/{client}/name": {
+    "parameters": {
+      "path:client": {
+        "required": true,
+        "type": "string"
+      },
+      "path:device_id": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
+  "PUT /api/path": {
+    "parameters": {}
+  },
+  "PUT /api/settings": {
+    "parameters": {
+      "query:source": {
+        "required": false,
+        "type": "string"
+      }
+    }
+  },
+  "WS /ws": {
+    "parameters": {}
+  }
+}

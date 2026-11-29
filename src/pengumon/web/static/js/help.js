@@ -33,10 +33,15 @@ function ensurePopover() {
 }
 
 function place(button) {
+  placeNear(ensurePopover(), button);
+}
+
+// Puts a fixed-position popover under `button` (above it when there is no room below), at most `maxWidth` wide and inside
+// the window; card-sources.js places its own the same way.
+export function placeNear(pop, button, maxWidth = 320) {
   const margin = 8;
-  const pop = ensurePopover();
   const r = button.getBoundingClientRect();
-  const width = Math.min(320, window.innerWidth - 2 * margin);
+  const width = Math.min(maxWidth, window.innerWidth - 2 * margin);
   pop.style.width = `${width}px`;
   const left = Math.min(Math.max(margin, r.left + r.width / 2 - width / 2), window.innerWidth - width - margin);
   pop.style.left = `${left}px`;

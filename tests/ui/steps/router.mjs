@@ -33,6 +33,33 @@ export const steps = [
     await waitText("#setupTitle", /^Set up Second AP$/);
     eq("its own address", await page.$eval("#setupAddress", (i) => i.value), "http://192.168.97.1");
     await click("[data-action=closeModal][data-arg=deviceSetupModal]");
+    // a reading the router refuses to the login: a "Not read" chip in place of the figure, which says why and how to fix
+    // it (js/gaps.js); Escape closes it and gives the focus back; "Change the sign-in" opens the device's setup
+    eq("the first router reads its CPU", await text(`${ROUTER} [data-f=cpu] [data-f=v]`), "23");
+    const chip = `${second} [data-f=cpu] .gap-chip`;
+    await waitText(chip, /Not read/);
+    eq("no unit after a missing figure", await text(`${second} [data-f=cpu] [data-f=of]`), "");
+    await click(chip);
+    await waitText("#gapPopover", /CPU isn't read/);
+    const pop = await text("#gapPopover");
+    ok("why, how to fix it and since when", /\/proc\/stat/.test(pop) && /To fix/.test(pop) && /read-only login/.test(pop) && /Since Pengumon started reading the device/.test(pop));
+    await page.keyboard.press("Escape");
+    await until(() => document.getElementById("gapPopover").hidden && document.activeElement?.classList.contains("gap-chip"));
+    await click(chip);
+    await click("#gapPopover [data-action=openDeviceSetup]");
+    await waitText("#setupTitle", /^Set up Second AP$/);
+    await click("[data-action=closeModal][data-arg=deviceSetupModal]");
+    ok("the popover closed for the dialog", await page.$eval("#gapPopover", (p) => p.hidden));
+    // the device's card in Settings lists the same gap, so one look there covers every card
+    await click("#btnSettings");
+    await until(() => document.getElementById("settingsModal").classList.contains("active") && document.querySelectorAll("#settingsSections .set-row").length > 10);
+    await click("#settingsRail [data-arg=devices]");
+    await until(() => [...document.querySelectorAll("[data-box=devices] .dv-card")].some((c) => /Second AP/.test(c.textContent)));
+    const gaps = await page.$$eval("[data-box=devices] .dv-card", (cards) => cards.map((c) => `${c.querySelector(".dv-title").textContent}: ${c.querySelector(".dv-gaps")?.textContent || "-"}`));
+    ok(`only the second router lists a gap (${gaps.join(" | ")})`, gaps.filter((g) => /CPU isn't read\..*\/proc\/stat.*To fix: /.test(g)).length === 1
+      && gaps.some((g) => /^Second AP: .*CPU isn't read/.test(g)));
+    await click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active"));
     await openLayout();
     ok("the layout keeps one row for both", /2 cards/.test(await text("#layoutList")));
     await click("[data-action=closeModal][data-arg=layoutModal]");
@@ -54,6 +81,8 @@ export const steps = [
     eq("the CPU temperature", await text(`${sys} [data-item=temp] [data-v=value]`), "64 °C");
     eq("the WAN link, in the router's words", await text(`${sys} [data-item=link] [data-v=value]`), "2.5 Gb/s");
     eq("a link as usual has no status", await count(`${sys} [data-item=link] [data-st]`), 0);
+    ok("it says how old the reading is (read every 15 minutes, not live)", /^read [78]m ago$/.test(await text(`${sys} [data-item=link] [data-v=sub]`)));
+    ok("and its tooltip says so", /not live/.test(await page.$eval(`${sys} [data-item=link]`, (e) => e.title)));
     await until((s) => document.querySelectorAll(`${s} [data-f=eventList] li`).length === 3, sys);
     const events = await page.$$eval(`${sys} [data-f=eventList] li [data-v=text]`, (els) => els.map((e) => e.textContent));
     eq("the events, newest first", events.join(" | "), `WAN link came back at 2.5 Gb/s | WAN link went down (was 2.5 Gb/s) | ${events[2]}`);
@@ -68,6 +97,10 @@ export const steps = [
     await link(0);
     await waitText(`${sys} [data-item=link] [data-v=value]`, /^down$/);
     eq("down", await text(`${sys} [data-item=link] [data-v=status]`), "No link");
+    // a reading over an hour old (the router left the page unanswered and it waits a day): not current, in words
+    await page.evaluate(() => { window.__smokeMutate = (d) => { if (d.devices && d.devices.router) d.devices.router.wan_link_read_at = Date.now() / 1000 - 7300; }; });
+    await waitText(`${sys} [data-item=link] [data-v=status]`, /^Not current$/);
+    ok("with its age", /read 2h 1m ago/.test(await text(`${sys} [data-item=link] [data-v=sub]`)));
     await page.evaluate(() => { window.__smokeMutate = null; });
     await waitText(`${sys} [data-item=link] [data-v=value]`, /^2\.5 Gb\/s$/);
   }],
@@ -171,8 +204,9 @@ export const steps = [
     await page.evaluate(() => { window.__smokeMutate = (d) => d.targets.forEach((t) => { if (t.category === "public" || t.category === "gateway") { t.recent_latencies = Array(30).fill(17.69766665802256); t.last_ms = 17.69766665802256; } }); });
     await until(() => [...document.querySelectorAll("#topologyBody .topo-wide .tsub")].some((e) => /^17\.7 ms$/.test(e.textContent)));
     await page.evaluate(() => { window.__smokeMutate = null; });
+    await until(() => /New \(1\)/.test(document.getElementById("clientsChips").textContent)); // (the tracker sees Plug at the app's first poll)
     const chips = await page.$$eval("#clientsChips .clients-chip", (els) => els.map((e) => e.textContent));
-    eq("chips", chips.join("|"), "3 online|1 wired|1 on 2.4 GHz|1 on 5 GHz|Hall: 2|Study: 1|Garage: 0");
+    eq("chips", chips.join("|"), "3 online|New (1)|1 wired|1 on 2.4 GHz|1 on 5 GHz|Hall: 2|Study: 1|Garage: 0");
     const rows = await page.$$eval("#clientsBody tr", (trs) => trs.map((tr) => tr.textContent));
     ok("names and addresses shown under privacy full", rows.some((t) => /Ann's phone/.test(t) && /192\.0\.2\.12/.test(t)));
     ok("the phone is labeled by its device type", rows.some((t) => /Ann's phone/.test(t) && /Phone/.test(t)));
@@ -189,7 +223,7 @@ export const steps = [
     await click('#clientsChips button[data-arg="0000a2"]');
     await waitCount("#clientsBody tr", 3);
     await click('#networkModal button[data-action=sortClients][data-arg=label]'); // sorted by name already: now descending
-    eq("sorted", await page.$eval("#clientsBody tr:first-child td:first-child", (e) => e.textContent.split("192")[0].trim()), "Plug");
+    eq("sorted", await page.$eval("#clientsBody tr:first-child .cl-label", (e) => e.textContent), "Plug");
     await until(() => !!Chart.getChart(document.getElementById("clientsChart")));
     await until(() => Chart.getChart(document.getElementById("clientsChart")).data.datasets.length === 2); // 5 GHz, Wired (the seeded history has no 2.4 GHz client)
     ok("chart has points", (await chartLabels("clientsChart")) > 10);
@@ -272,7 +306,7 @@ export const steps = [
     await click('#clientsChips button[data-action=filterClientsBand][data-arg="wired"]');
     await waitCount("#clientsBody tr", 1);
     eq("wired chip pressed", await page.$eval('#clientsChips button[data-arg="wired"]', (e) => e.getAttribute("aria-pressed")), "true");
-    ok("wired row has no signal", /wired/.test(await page.$eval("#clientsBody tr td:nth-last-child(3)", (e) => e.textContent)));
+    ok("wired row has no signal", /wired/.test(await page.$eval("#clientsBody tr td:nth-last-child(5)", (e) => e.textContent)));
     await click('#clientsChips button[data-arg="wired"]');
     await waitCount("#clientsBody tr", 3);
     const signals = await page.$$eval("#clientsBody .sig", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
@@ -432,6 +466,8 @@ export const steps = [
       await click(`${ROUTER} [data-action=openRouterHistory]`);
       await until(() => Number(document.getElementById("routerHistModal").dataset.points) > 20);
       eq(`${days}: the retention is a year`, (await rangeState("#routerHistRanges")).words.at(-1), "All · 1 y");
+      // (the open already asked for the remembered range, All: let it be answered, or the choice below supersedes it and both are counted)
+      await settled();
       forgetRequests();
       await chooseRange("#routerHistRanges", "all");
       await settled();
@@ -483,4 +519,92 @@ export const steps = [
     }
     await youngData(null);
   }, { variants: ["longhistory"] }],
+
+  ["the alert's link #new-devices opens Local network with the New filter, and Back closes it", async ({ ROUTER, eq, ok, page, signIn, text, until, waitCount }) => {
+    await signIn(ROUTER);
+    await page.reload({ waitUntil: "load" });
+    await until((s) => document.querySelector(s) && !document.querySelector(s).disabled, `${ROUTER} [data-f=count]`);
+    await page.evaluate(() => { location.hash = "#new-devices"; });
+    await until(() => document.getElementById("networkModal").classList.contains("active"));
+    await until(() => /New \(1\)/.test(document.getElementById("clientsChips").textContent));
+    await waitCount("#clientsBody tr", 1);
+    eq("the New chip is pressed", await page.$eval("#clientsChips button[data-action=filterClientsNew]", (e) => e.getAttribute("aria-pressed")), "true");
+    ok("the filter note says so", /Showing only New devices/.test(await text("#clientsNodeFilter")));
+    ok("it is Plug", /Plug/.test(await text("#clientsBody")));
+    await page.goBack();
+    await until(() => !document.getElementById("networkModal").classList.contains("active"));
+    eq("the address is the page's again", await page.evaluate(() => location.hash), "");
+  }],
+
+  ["Local network: a device first seen after the baseline is New (badge, private-address tag, New chip, first and last seen), the first-start note, Mark as known and Forget with their inline forms, phone cards", async ({ ROUTER, click, eq, flipMode, noSideScroll, ok, outDir, page, path, phone, signIn, text, until, waitCount }) => {
+    await signIn(ROUTER);
+    await page.reload({ waitUntil: "load" });
+    await until((s) => document.querySelector(s) && !document.querySelector(s).disabled, `${ROUTER} [data-f=count]`);
+    await click(`${ROUTER} [data-f=count]`);
+    await until(() => document.getElementById("networkModal").classList.contains("active"));
+    await waitCount("#clientsBody tr.is-new", 1);
+    eq("one New device, in the chip", (await text("#clientsChips")).includes("New (1)"), true);
+    await click("#clientsChips button[data-action=filterClientsNew]");
+    await waitCount("#clientsBody tr", 1);
+    const plug = "#clientsBody tr.is-new";
+    eq("the badge says New", await page.$eval(`${plug} .nbadge`, (e) => e.textContent), "New");
+    ok("the private-address tag", /private address/.test(await text(`${plug} .ptag`)));
+    ok("first and last seen: here now", /last seen now/.test(await text(`${plug} td.seen-s`)) && !/learned/.test(await text(`${plug} td.seen-s`)));
+    await click("#clientsChips button[data-action=filterClientsNew]");
+    await waitCount("#clientsBody tr", 3);
+    const note = (await text("#clientsBaselineNote")).trim();
+    ok(`the first-start note says how many were online and how many remembered offline (${note})`, /^3 devices the router knew on [A-Z][a-z]{2} \d{1,2} \(2 online, 1 offline that it remembered\) were learned without alerts\.$/.test(note));
+    ok("a learned device says so", /\(learned\)/.test(await text("#clientsBody")));
+    // Mark as known: the form, Cancel, then Save with the name empty (this file never types a name: other files show "Plug")
+    await click(`${plug} button[data-action=openMarkKnown]`);
+    await waitCount("#clientsBody tr.form-row", 1);
+    eq("the name field has the focus", await page.evaluate(() => document.activeElement.id), "markKnownName");
+    ok("the hint says what happens", /no longer alerts when it comes back/.test(await text("#clientsBody tr.form-row .hint")));
+    await click("#clientsBody tr.form-row button[data-action=cancelClientForm]");
+    await waitCount("#clientsBody tr.form-row", 0);
+    eq("Cancel leaves it New", await page.$$eval("#clientsBody tr.is-new", (e) => e.length), 1);
+    await click(`${plug} button[data-action=openMarkKnown]`);
+    await waitCount("#clientsBody tr.form-row", 1);
+    await page.keyboard.press("Escape"); // leaves the form, not the window
+    await waitCount("#clientsBody tr.form-row", 0);
+    ok("the window is still open", await page.$eval("#networkModal", (e) => e.classList.contains("active")));
+    await click(`${plug} button[data-action=openMarkKnown]`);
+    await waitCount("#clientsBody tr.form-row", 1);
+    await click("#clientsBody tr.form-row button[type=submit]");
+    await waitCount("#clientsBody tr.is-new", 0);
+    await until(() => /New \(0\)/.test(document.getElementById("clientsChips").textContent));
+    const rowText = (name) => page.evaluate((n) => [...document.querySelectorAll("#clientsBody tr")].find((tr) => tr.textContent.includes(n))?.textContent ?? "", name);
+    ok("the row has Forget now", /Forget/.test(await rowText("Plug")));
+    // Forget: asks first, then the row says when it alerts again
+    await page.evaluate(() => [...document.querySelectorAll("#clientsBody tr")].find((tr) => tr.textContent.includes("Plug")).querySelector("button[data-action=openForget]").click());
+    await waitCount("#clientsBody tr.form-row", 1);
+    ok("it asks", /^Forget Plug\?/.test(await text("#clientsBody tr.form-row b")));
+    await click("#clientsBody tr.form-row button.danger");
+    await until(() => /Will alert as new when it joins again/.test([...document.querySelectorAll("#clientsBody tr")].find((tr) => tr.textContent.includes("Plug"))?.textContent ?? ""));
+    await waitCount("#clientsBody tr.form-row", 0);
+    ok("the focus is on the page's row, not lost to the body", await page.evaluate(() => document.activeElement !== document.body && !!document.activeElement.closest("#clientsBody")));
+    // a phone: the form of a known device is a card of the full width, and nothing sticks out sideways
+    await click("[data-action=closeModal][data-arg=networkModal]");
+    await phone(async () => {
+      await click(`${ROUTER} [data-f=count]`);
+      await until(() => document.getElementById("networkModal").classList.contains("active"));
+      await waitCount("#clientsBody tr", 3);
+      await page.evaluate(() => [...document.querySelectorAll("#clientsBody tr")].find((tr) => /Desk PC/.test(tr.textContent)).querySelector("button[data-action=openForget]").click());
+      await waitCount("#clientsBody tr.form-row", 1);
+      const widths = await page.evaluate(() => {
+        const f = document.querySelector("#clientsBody tr.form-row").getBoundingClientRect();
+        const r = document.querySelector("#clientsBody tr:not(.form-row)").getBoundingClientRect();
+        return { form: f.width, row: r.width };
+      });
+      ok(`the form row is as wide as a card (${widths.form} of ${widths.row})`, widths.form >= widths.row - 2);
+      ok("nothing sticks out sideways", await noSideScroll("networkModal"));
+      await page.evaluate(() => document.querySelector("#clientsBody tr.form-row").scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: path.join(outDir, "new-devices-phone.png") });
+      await flipMode();
+      await page.screenshot({ path: path.join(outDir, "new-devices-phone-dark.png") });
+      await flipMode();
+      await click("#clientsBody tr.form-row button[data-action=cancelClientForm]");
+      await click("[data-action=closeModal][data-arg=networkModal]");
+    });
+  }],
 ];

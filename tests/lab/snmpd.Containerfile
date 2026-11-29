@@ -8,5 +8,8 @@ RUN printf '%s\n' \
     'createUser labv3 SHA "labauthpass" AES "labprivpass"' \
     'rouser labv3 priv' \
     'sysDescr Pengumon lab SNMP agent (net-snmp)' > /etc/snmp/snmpd.conf
-# -C: only this file (with -c alone the default path is read too, and the second bind of the port fails)
-CMD ["snmpd", "-f", "-Lo", "-C", "-c", "/etc/snmp/snmpd.conf"]
+# -C: only this file (with -c alone the default path is read too, and the second bind of the port fails).
+# -I -disk_hw: without the UCD disk module (dskTable, which Pengumon does not read). net-snmp 5.9.4's shutdown writes
+# into a disk entry it has already freed (disk_free_config, ucd-snmp/disk_hw.c:204): once the agent has been walked, a
+# SIGTERM ended in a segfault and a core dump every time (30 of 30; 0 of 30 without the module).
+CMD ["snmpd", "-f", "-Lo", "-C", "-c", "/etc/snmp/snmpd.conf", "-I", "-disk_hw"]

@@ -34,12 +34,12 @@ this browser in (a session cookie with the new password), so nobody is locked ou
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from pengumon.access.manager import LOCKED, STORED, AccessManager, AccessRefused
-from pengumon.api.common import StateDep
+from pengumon.api.common import StateDep, require_access
 from pengumon.observability import get_logger
 from pengumon.security import confirm_token, rate_limit, session_cookie
 from pengumon.state import AppState
@@ -52,6 +52,7 @@ _LIMIT = 1024  # characters accepted in a password field before the manager's ow
 NEED_CURRENT = "Enter the current password to change or remove it."
 NEED_CURRENT_TOKEN = "Enter the current password to make, replace or remove the read token."
 NEED_CURRENT_VIEWERS = "Enter the current password to let others look without it."
+NEED_CURRENT_PLACES = ("Enter the current password to change where alerts go or where a device's password is sent.")
 WRONG_CURRENT = "The current password is not right."
 
 
@@ -74,9 +75,7 @@ ReadTokenBody = RemoveBody  # {current_password?}
 
 
 def _access(state: AppState) -> AccessManager:
-    if state.access is None:
-        raise HTTPException(status_code=503, detail="The sign-in is not ready yet. Try again in a moment.")
-    return state.access
+    return require_access(state)
 
 
 def _refused(e: AccessRefused) -> JSONResponse:

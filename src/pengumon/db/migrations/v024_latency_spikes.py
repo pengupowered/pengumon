@@ -17,7 +17,7 @@ from typing import Dict, List, Optional, Tuple
 import aiosqlite
 
 from pengumon.db.migrations.common import columns, table_exists
-from pengumon.db.schema import CREATE_LATENCY_SPIKES_INDEX, CREATE_LATENCY_SPIKES_TABLE
+from pengumon.db.migrations.frozen_ddl import CREATE_LATENCY_SPIKES_INDEX, CREATE_LATENCY_SPIKES_TABLE
 
 logger = logging.getLogger("pengumon.db")
 

@@ -10,6 +10,7 @@ import { escapeHtml } from '../../../js/escape.js';
 import { icon } from '../../../js/dom.js';
 import { slug } from '../../../js/format.js';
 import { clone } from '../model.js';
+import { fillOpenBoxes } from '../secrets.js';
 
 export { slug };
 
@@ -110,6 +111,7 @@ export function makeListEditor(cfg) {
       ${(edit ? cfg.note : cfg.noteView ?? cfg.note) ? `<p class="fine top">${escapeHtml(edit ? cfg.note : cfg.noteView ?? cfg.note)}</p>` : ''}
       ${items.length ? items.map(cardHtml).join('') : `<p class="fine top set-empty">${escapeHtml(edit ? cfg.empty : cfg.emptyView ?? cfg.empty)}</p>`}
       ${edit ? `<div><button type="button" class="btn sm outline" data-action="settingsListAct" data-arg="${cfg.id}" data-la="add" data-needs-edit>${icon('plus')}<span>${escapeHtml(cfg.addLabel || `Add ${cfg.noun}`)}</span></button></div>` : ''}</div>`;
+    fillOpenBoxes(box); // (a secret box open in a card keeps what was typed)
     showErrors();
   }
 

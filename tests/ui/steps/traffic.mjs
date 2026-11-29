@@ -115,6 +115,29 @@ export const steps = [
     await waitText(`${TRAFFIC_BODY} [data-v=range]`, /^Last 24 hours$/);
   }],
 
+  ["internet use card: Last hour while the router has not published it yet says so and keeps the range control, so another range can be chosen", async ({ chooseRange, count, eq, page, rangeState, text, until, waitText }) => {
+    // the page answers Last hour (hours=1) with nothing stored, as the router's last hour is before it is published; the other ranges are the app's
+    await page.evaluate((empty) => {
+      window.__trafficFetch = window.fetch;
+      window.fetch = (u, ...a) => (/\/traffic\?hours=1&/.test(String(u))
+        ? Promise.resolve(new Response(JSON.stringify(empty), { status: 200, headers: { "content-type": "application/json" } }))
+        : window.__trafficFetch(u, ...a));
+    }, trafficAnswer({ hours: 1, read_at: 1767225900 }));
+    try {
+      await chooseRange(TRAFFIC_BODY, "1h");
+      await waitText(`${TRAFFIC_BODY} [data-v=empty]`, /^No traffic has been read yet\./);
+      eq("no chart is drawn", await count(`${TRAFFIC_BODY} canvas`), 0);
+      eq("the range control is still there", await count(`${TRAFFIC_BODY} select.range-select`), 1);
+      eq("showing the choice", (await rangeState(TRAFFIC_BODY)).value, "1h");
+      await chooseRange(TRAFFIC_BODY, "24h");
+      await until(() => document.querySelector("[data-panel=traffic] canvas") && Chart.getChart(document.querySelector("[data-panel=traffic] canvas")).data.datasets[0].data.length === 24);
+      eq("24 hours brings the chart back", await count(`${TRAFFIC_BODY} [data-v=empty]`), 0);
+      eq("and the control shows it", (await rangeState(TRAFFIC_BODY)).value, "24h");
+    } finally {
+      await page.evaluate(() => { if (window.__trafficFetch) { window.fetch = window.__trafficFetch; delete window.__trafficFetch; } });
+    }
+  }],
+
   ["internet use card: 30 days are a point per hour, and the apps of 7 and 30 days add up the router's counts inside them, ending with what is not broken down", async ({ chooseRange, click, eq, ok, page, rangeState, text, until, waitText }) => {
     await chooseRange(TRAFFIC_BODY, "7d");
     await waitText(`${TRAFFIC_BODY} [data-v=appsWindow]`, /^counted over 72 of 168 h, to /);
@@ -446,6 +469,7 @@ export const steps = [
     await chooseRange(TRAFFIC_BODY, "24h");
     await settled();
     const row = `${TRAFFIC_BODY} .trf-devices .trf-rows > :first-child`;
+    await until((r) => !!document.querySelector(r), row);
     await page.$eval(row, (e) => e.click());
     await until(() => !document.getElementById("trafficClientBody").hidden);
     const checkDialog = (where) => async (id, s) => {
@@ -463,6 +487,7 @@ export const steps = [
     await click("[data-action=closeModal][data-arg=trafficClientModal]");
     await phone(async () => {
       await openPanel("traffic", "network");
+      await until((r) => !!document.querySelector(r), row); // (after the reload the card draws its rows when its answer comes)
       await page.$eval(row, (e) => e.click());
       await until(() => !document.getElementById("trafficClientBody").hidden);
       await atEveryRange("#trafficClientRange", "#trafficClientChart", checkDialog("phone"));
@@ -477,6 +502,8 @@ export const steps = [
       { days: 42, card: [41 * 24, 47 * 24], per: "hour", dialog: [40, 46], label: /^[A-Z][a-z]{2} \d{1,2}$/ },
       { days: 400, card: [178, 220], per: "day", dialog: [178, 220], label: /^[A-Z][a-z]{2},? \d{4}$/ }]) {
       await youngData(days);
+      await chooseRange(TRAFFIC_BODY, "24h"); // (the second round starts on All: choosing it again would ask for nothing)
+      await settled();
       forgetRequests();
       await chooseRange(TRAFFIC_BODY, "all");
       await settled();

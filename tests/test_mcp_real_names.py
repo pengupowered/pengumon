@@ -19,6 +19,7 @@ from test_mcp_tools import PLANT_DOTLESS, PLANT_HOST, PLANT_LAN, PLANT_MAC, _pla
 NAME, CLIENT_MAC, CLIENT_IP = CLIENT_MARKERS
 URL_SECRET = "CANARY-url-secret-0042"
 URL_WITH_SECRETS = f"https://user:{URL_SECRET}@speed.example.com/run?token={URL_SECRET}&x=1"
+SCRUBBED_URL = "https://[removed]speed.example.com/run?[removed]&x=1"  # what every answer shows of it
 
 
 def rpc(name, arguments=None):
@@ -132,7 +133,9 @@ async def test_secrets_in_a_url_are_scrubbed_in_both_modes(mcp_state, real):
         for details in ("full", "masked"):
             text = await answer(mcp_state, name, args, client_details=details)
             assert not [m for m in markers if m in text], (name, real, details)
-    assert "speed.example.com" in await answer(mcp_state, "speed_tests", {"period": "30d", "limit": 200})  # the rest stays
+    # the rest of the URL stays, the secrets in it are cut out: the whole scrubbed form, not a host name looked for in the
+    # text (which CodeQL rightly takes for a weak URL check, py/incomplete-url-substring-sanitization)
+    assert SCRUBBED_URL in await answer(mcp_state, "speed_tests", {"period": "30d", "limit": 200})
 
 
 async def test_a_mac_shows_only_where_the_caller_may_see_client_details(mcp_state):
@@ -174,7 +177,7 @@ async def test_incident_traffic_hours_name_clients_by_the_callers_details(mcp_st
 
 async def test_the_route_passes_what_the_callers_sign_in_allows(mcp_state, monkeypatch):
     """privacy.client_details "token": a caller with the password sees the clients' names, one while no password is
-    set does not (api.clients.privacy_mode, as for the dashboard)."""
+    set does not (clients.privacy.privacy_mode, as for the dashboard)."""
     await planted(mcp_state, True)
     mcp_state.config.privacy.client_details = "token"
     monkeypatch.setattr(security_config, "allowed_hosts", [])

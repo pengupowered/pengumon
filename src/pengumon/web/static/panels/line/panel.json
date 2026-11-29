@@ -3,6 +3,7 @@
  "uses": [
   {
    "part": "The whole card: the cable line's signal levels, errors and channel history",
+   "label": "The whole card: signal levels, errors and channels",
    "capabilities": [
     "access_line"
    ]

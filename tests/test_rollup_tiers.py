@@ -20,7 +20,7 @@ from pengumon.db import migrations
 from pengumon.db import probes as probes_module
 from pengumon.db.repository import DatabaseRepository
 from pengumon.db.rollups import split_minutes
-from pengumon.db.schema import UPSERT_ROLLUP_15M_FROM_1M
+from pengumon.db.migrations.frozen_ddl import UPSERT_ROLLUP_15M_FROM_1M
 from pengumon.models.probes import ProbeSample
 from pengumon.reports import queries
 from old_schema import samples_before_v25

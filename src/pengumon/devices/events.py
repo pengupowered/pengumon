@@ -19,6 +19,7 @@ from datetime import datetime, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 
 from pengumon.capabilities import valid_uptime
+from pengumon.devices.repository_views import EventsRepository
 
 RESTARTED = "restarted"
 WAN_LINK = "wan_link"
@@ -111,7 +112,7 @@ class EventTracker:
         return events
 
 
-async def events_between(repository, device_id: Optional[str], start: float, end: float) -> List[DeviceEvent]:
+async def events_between(repository: "EventsRepository", device_id: Optional[str], start: float, end: float) -> List[DeviceEvent]:
     """The stored events of one device (every device's for None) with start <= ts <= end, oldest first."""
     rows = await repository.get_device_events(device_id, start, end)
     return [DeviceEvent(d, ts, kind, detail) for d, ts, kind, detail in rows]

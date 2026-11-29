@@ -23,6 +23,7 @@ import { stripBars, stripStyle } from '../../js/spike-strip.js';
 import standard from './view.js';
 import { everyWhileVisible } from '../../js/timers.js';
 import { fillRangeSelect, onRetentionChange, rangeOptions, retentionDays } from '../../js/ranges.js';
+import { getJson } from '../../js/api.js';
 
 let card = null;
 let root = null;
@@ -51,7 +52,11 @@ const minutesText = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(Math.roun
 // The period's outages (incidents that belong together, GET /api/report incidents.outages) next to its incidents; null when the server sends none.
 function outagesText(o) {
   if (!o || !(o.count > 0)) return o ? 'No outages' : null;
-  return `${o.count} outage${o.count === 1 ? '' : 's'}, down ${minutesText(o.down_minutes)} in all, longest ${minutesText(o.longest_minutes)}`
+  // "longest" counts an outage's partial-loss drops too; "fully down" only its critical ones (down_minutes), so the two
+  // read apart: 7 evening slow-downs of 3 h and one 6-minute drop are "longest 3h 00m, fully down 6 min in all".
+  const short = (m) => (m < 0.5 ? 'under 1 min' : minutesText(m)); // a 20-second outage is not "0 min"
+  const down = !(o.down_minutes > 0) ? 'never fully down' : `fully down ${short(o.down_minutes)} in all`;
+  return `${o.count} outage${o.count === 1 ? '' : 's'}, longest ${short(o.longest_minutes)}, ${down}`
     + (o.maintenance > 0 ? `, ${o.maintenance} likely maintenance` : '');
 }
 const weekText = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -100,7 +105,7 @@ export function present(report, ctx) {
   const minutes = inc.minutes || 0;
   const downtime = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${String(Math.round(minutes % 60)).padStart(2, '0')}m` : `${minutes.toFixed(minutes < 10 ? 1 : 0)} min`;
   const totalMin = inc.by_cause.reduce((a, c) => a + c.minutes, 0) || 1;
-  const dayName = (d) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: 'short' });
+  const dayName = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { weekday: 'short', timeZone: 'UTC' }); // (a date has no zone: read it as UTC, like weekText)
   const note = peak > 0 ? `Worst ${weekly ? 'week' : 'day'}: ${weekly ? units[peakDay].name : `${dayName(days[peakDay])} ${days[peakDay]}`}, ${fmtPct(peak)} lost` : `No probe lost on any ${weekly ? 'week' : 'day'}`;
   const worstHour = report.worst_hours[0];
   // Brief latency spikes (not incidents): a count per cell of the bars above (a day, or a week past 31 days), from availability.latency_spikes
@@ -189,7 +194,7 @@ export function fixture() {
   return present(report, {
     targets: [{ id: 'fx_gateway', category: 'gateway' }, { id: 'fx_quiet', category: 'isp' }, { id: 'fx_public', category: 'public' }],
     labels: { fx_gateway: 'Gateway', fx_quiet: 'ISP hop 2', fx_public: 'Internet' },
-    quiet: new Map([['fx_quiet', { word: 'Ignores ping', why: 'Does not answer ping, but the hops after it do' }]])
+    quiet: new Map([['fx_quiet', { word: 'No ping answer', why: 'Does not answer ping, but the hops after it do' }]])
   });
 }
 
@@ -222,9 +227,7 @@ async function loadReport(days, refresh = false) {
   if (!refresh) card.update({ state: 'loading' }); // (a refresh of what is shown keeps showing it)
   try {
     // Day and hour buckets are cut server-side, in the Settings zone, else this browser's.
-    const res = await fetch(`/api/report?days=${days}&${zoneParams()}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const report = await res.json();
+    const report = await getJson(`/api/report?days=${days}&${zoneParams()}`);
     if (mine !== seq) return;
     shown = { report };
     draw(shown);

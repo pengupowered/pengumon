@@ -30,6 +30,9 @@ FROM scratch AS wheel-prebuilt
 COPY dist/pengumon-*.whl /
 
 FROM ${WHEEL_STAGE} AS wheel
+# One instruction, so this stage is a cacheable step: without it the stage commits a new, unreferenced image on every
+# build (scripts/lib-test-image.sh build_test_stages builds it first and the main build then takes it from the cache).
+LABEL org.opencontainers.image.title="pengumon-wheel"
 
 # ---- runtime ----
 FROM ${PYTHON_IMAGE} AS runtime
@@ -74,14 +77,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
 # SQLite database and router secrets live here (mount a named volume).
 # Runs as an unprivileged user; an existing root-owned volume needs a one-time `chown -R 10001:0`.
 RUN useradd --system --uid 10001 --gid 0 --no-create-home app \
-    && mkdir -p /app/data && chown -R 10001:0 /app/data && chmod -R g+rwX /app/data
+    && mkdir -p /app/data/.tmp && chown -R 10001:0 /app/data && chmod -R g+rwX /app/data && chmod 0700 /app/data/.tmp
+# SQLite's temporary files (big sorts, VACUUM's copy of the database) go to the data volume, on disk. Its default,
+# /var/tmp or /tmp, is memory in this container (a tmpfs) and counts against its memory limit; SQLite reads this once
+# at start, so it is set here, and the app creates the folder at start (pengumon.paths.temp_dir) in a volume made
+# before it existed.
+ENV SQLITE_TMPDIR=/app/data/.tmp
 VOLUME ["/app/data"]
 USER 10001
 
 EXPOSE 8000
 
 # PYTHONDONTWRITEBYTECODE: the root filesystem is read-only at run time (the bytecode is compiled above).
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+# MALLOC_ARENA_MAX: glibc gives each thread (the database connections, the worker threads) its own memory arena and keeps what
+# a big answer left in it. Two arenas slow the growth under load about ten times (a test with three dashboards and a heavy
+# request every 8 s: 337 MB after 1 h 53 min and still growing 118 MB an hour with the default, 162 MB and growing 14 MB an
+# hour with two; the same CPU).
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2 \
     PENGUMON_DATA=/app/data PENGUMON_CONFIG=/app/config.yaml PENGUMON_HOST=0.0.0.0
 
 CMD ["pengumon", "run"]

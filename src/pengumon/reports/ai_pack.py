@@ -302,13 +302,13 @@ class AiPack:
 
 
 # -- small formatting ---------------------------------------------------------------------------------------------
-def _num(v: Optional[float], digits: int = 1) -> str:
+def fmt_num(v: Optional[float], digits: int = 1) -> str:
     if v is None:
         return "-"
     return f"{v:.{digits}f}".rstrip("0").rstrip(".") if digits else str(int(round(v)))
 
 
-def _dur(s: Optional[float]) -> str:
+def fmt_dur(s: Optional[float]) -> str:
     if s is None:
         return "-"
     s = int(round(s))
@@ -345,7 +345,7 @@ def _and(words: Sequence[str]) -> str:
 def _ago(seconds: float) -> str:
     """A distance in time, to the minute from a minute on: "29 s", "46 min", "2 h 5 min"."""
     seconds = abs(seconds)
-    return _dur(seconds if seconds < 60 else round(seconds / 60) * 60)
+    return fmt_dur(seconds if seconds < 60 else round(seconds / 60) * 60)
 
 
 def gap_words(gap: float) -> str:
@@ -356,18 +356,18 @@ def gap_words(gap: float) -> str:
     return f" ({_ago(gap)} {'before' if gap > 0 else 'after'})"
 
 
-def _count(n: int, one: str, many: str) -> str:
+def fmt_count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def _span_words(seconds: float) -> str:
+def span_words(seconds: float) -> str:
     """"24 hours", "7 days", "1 hour", "2 h 30 min"."""
     s = int(round(seconds))
     if s % 86400 == 0 and s > 86400:
         return f"{s // 86400} days"
     if s % 3600 == 0:
-        return _count(s // 3600, "hour", "hours")
-    return _dur(s)
+        return fmt_count(s // 3600, "hour", "hours")
+    return fmt_dur(s)
 
 
 class _Render:
@@ -424,14 +424,14 @@ class _Render:
             return i.start - b if i.start > b else a - (i.start + (i.duration_s or 0.0))
         i = min(self.f.incidents, key=distance)
         if distance(i) > COUNTED_NEAR_SECONDS:
-            return f"{text}, no incident within {_span_words(COUNTED_NEAR_SECONDS)}"
+            return f"{text}, no incident within {span_words(COUNTED_NEAR_SECONDS)}"
         how = f"started {_ago(i.start - b)} after it" if i.start > b else f"ended {_ago(distance(i))} before it"
         return f"{text}, no incident in that interval ({which(i)} {how})"
 
     def change_words(self, change: Tuple[float, float, float]) -> str:
         at, before, after = change
         delta = after - before
-        amount = "one hour" if abs(delta) == 3600 else f"{_num(abs(delta) / 60, 0)} minutes"
+        amount = "one hour" if abs(delta) == 3600 else f"{fmt_num(abs(delta) / 60, 0)} minutes"
         wall = datetime.fromtimestamp(at, timezone(timedelta(seconds=before))).strftime("%H:%M")
         to = datetime.fromtimestamp(at, timezone(timedelta(seconds=after))).strftime("%H:%M")
         text = f"clocks went {'forward' if delta > 0 else 'back'} {amount} on {self.rx.when(at, 'day')} at {wall}, to {to}"
@@ -498,8 +498,8 @@ class _Render:
             note = "; ".join(x for x in (probed, self.t(h.note) if h.note else "",
                                          ("ignores its probe" if h.probe else "ignores ping") if h.ignores_ping else "",
                                          self._cache_note(h)) if x)
-            rows.append([rx.hop(h.id), self._what(h), where, _num(h.normal_ms), _num(h.p90_ms),
-                         _num(h.jitter_ms), _num(h.loss7_pct, 2), _num(h.window_ms), _num(h.window_loss_pct, 2),
+            rows.append([rx.hop(h.id), self._what(h), where, fmt_num(h.normal_ms), fmt_num(h.p90_ms),
+                         fmt_num(h.jitter_ms), fmt_num(h.loss7_pct, 2), fmt_num(h.window_ms), fmt_num(h.window_loss_pct, 2),
                          str(h.slow_minutes), str(h.lossy_minutes), note])
         head = ["Hop", "What it is", "Address (name)", "Normal ms", "P90", "Jitter", "7-day loss %", "Window ms",
                 "Window loss %", "Slow min", "Lossy min", "Notes"]
@@ -558,7 +558,7 @@ class _Render:
         for n, i in enumerate(kept, 1):
             verdict = i.cause + (", expected" if i.expected else "")
             why = _REASON.get(i.confidence_reason, "")
-            rows.append([str(n), self.stamp(i.start), _dur(i.duration_s), _dur(i.lost_s), self._where(i), verdict,
+            rows.append([str(n), self.stamp(i.start), fmt_dur(i.duration_s), fmt_dur(i.lost_s), self._where(i), verdict,
                          f"{i.confidence} ({why})" if why else i.confidence,
                          "; ".join(self._at_same_time(i, i.at_same_time)) or "-",
                          KIND_TITLE.get(i.kind) or self.rx.title(i.title, i.kind, i.cause)])
@@ -578,7 +578,7 @@ class _Render:
             return ("## Outages\n" + (f"Each incident above is an outage of its own: no two drops at neighboring places of the path "
                                       f"followed each other within {f.outage_gap_minutes} min.\n\n" if f.outage_gap_minutes else
                                       "Grouping is off (Settings): every drop is its own outage.\n\n"))
-        head = f"## Outages ({_count(len(f.outages), 'outage', 'outages')}, {len(many)} of them joining several incidents)"
+        head = f"## Outages ({fmt_count(len(f.outages), 'outage', 'outages')}, {len(many)} of them joining several incidents)"
         what = (f"Drops at neighboring places of the path that follow each other within {f.outage_gap_minutes} min are "
                 "one outage: one provider event often shows as several incidents above. Count outages, not incidents, "
                 "for how often the line went down. Down: the critical drops' time, overlaps once. Likely maintenance: "
@@ -590,7 +590,7 @@ class _Render:
             hidden = len(o.incident_ids) - len(nums)
             listed = ", ".join(f"#{n}" for n in nums) + (f" and {hidden} not in the table" if hidden and nums else
                                                          f"{hidden} not in the table" if hidden else "")
-            rows.append([self.stamp(o.start), _dur(o.duration_s) + (" (ongoing)" if o.ongoing else ""), _dur(o.down_s),
+            rows.append([self.stamp(o.start), fmt_dur(o.duration_s) + (" (ongoing)" if o.ongoing else ""), fmt_dur(o.down_s),
                          f"{o.drops} ({o.critical_drops} critical)", ", ".join(o.places),
                          "yes" if o.likely_maintenance else "no", listed])
         table = _table(["Start", "Lasted", "Down", "Drops", "Places", "Likely maintenance", "Incidents"], rows)
@@ -615,14 +615,14 @@ class _Render:
             if c.hop_loss and not any(v for _, v in c.hop_loss):
                 out.append("No probe to any hop was lost in the episode.")
             elif c.hop_loss:
-                out.append(_table(["Hop", "Loss % in the episode"], [[self.rx.hop(h), _num(v, 1)] for h, v in c.hop_loss]))
+                out.append(_table(["Hop", "Loss % in the episode"], [[self.rx.hop(h), fmt_num(v, 1)] for h, v in c.hop_loss]))
             same = self._at_same_time(i, c.at_same_time) if i is not None else [self.t(p) for p in c.at_same_time[:4]]
             if same:
                 out.append("At the same time: " + "; ".join(same))
             if c.peaks:
-                lasted = f"; the incident lasted {_dur(i.duration_s)}" if i is not None and i.duration_s else ""
+                lasted = f"; the incident lasted {fmt_dur(i.duration_s)}" if i is not None and i.duration_s else ""
                 out.append("Highest single probe: " + ", ".join(
-                    f"{self.rx.hop(t)} {_num(p)} ms" + (f" (normal {_num(nm)})" if nm is not None else "")
+                    f"{self.rx.hop(t)} {fmt_num(p)} ms" + (f" (normal {fmt_num(nm)})" if nm is not None else "")
                     for t, p, nm in c.peaks) + f". Each is one probe, not a lasting delay{lasted}.")
             head = ["Time"] + [self.t(h) for h in c.header]
             out.append("1-minute rows, 5 minutes either side:\n" + _table(head, [[self.rx.when(ts, "clock")] + [self.t(x) for x in r]
@@ -645,7 +645,7 @@ class _Render:
                 for name, per_day in list((getattr(m.section, "day_columns", None) or {}).items())[:2]:
                     cols.append((name, per_day))
             spikes = any(d.spikes for d in f.days)  # the column only for a window that had some
-            rows = [[self.rx.day(d.date), str(d.incidents), _num(d.lost_min)] + ([str(d.spikes)] if spikes else [])
+            rows = [[self.rx.day(d.date), str(d.incidents), fmt_num(d.lost_min)] + ([str(d.spikes)] if spikes else [])
                     + [self.t(c.get(d.date, "-"), table=True) for _, c in cols] for d in f.days]
             out.append(_table(["Day", "Incidents", "Lost min"] + (["Latency spikes"] if spikes else [])
                               + [n for n, _ in cols], rows))
@@ -761,8 +761,8 @@ class _Render:
             grade = bufferbloat_grade(t.idle_ms, t.loaded_down_ms, t.loaded_up_ms)
             # the reason is swept, then cut: an address cut in two is no longer one the final scan could find
             rows.append([self.stamp(t.ts), t.status, SPEED_PROVIDERS.get(t.provider, t.provider),
-                         self.t(t.server) if own and t.server else "-", _num(t.down_mbps), _num(t.up_mbps),
-                         t.measured_by or "-", _num(t.idle_ms), _num(t.loaded_down_ms), _num(t.loaded_up_ms),
+                         self.t(t.server) if own and t.server else "-", fmt_num(t.down_mbps), fmt_num(t.up_mbps),
+                         t.measured_by or "-", fmt_num(t.idle_ms), fmt_num(t.loaded_down_ms), fmt_num(t.loaded_up_ms),
                          grade or "-", self.t(reason)[:80] if reason else "-"])
         head = ["Start", "Result", "Provider", "Server", "Down Mbps", "Up Mbps", "By", "Idle ms", "Loaded down ms",
                 "Loaded up ms", "Bufferbloat", "Note"]
@@ -795,9 +795,9 @@ class _Render:
         if r.window_loss_pct is None:
             bits.append("has no measurements")
         if r.lossy_minutes:
-            bits.append(f"lost probes in {_count(r.lossy_minutes, 'minute', 'minutes')}")
+            bits.append(f"lost probes in {fmt_count(r.lossy_minutes, 'minute', 'minutes')}")
         if r.slow_minutes:
-            bits.append(f"had {_count(r.slow_minutes, 'slow minute', 'slow minutes')}")
+            bits.append(f"had {fmt_count(r.slow_minutes, 'slow minute', 'slow minutes')}")
         return LINK_UNKNOWN_TEXT.format(what=" and ".join(bits))
 
     def tail(self) -> str:
@@ -809,7 +809,7 @@ class _Render:
                     return "up" if a.up else "down"
                 if not a.outages:
                     return "no outage in this window"
-                return f"{_count(a.outages, 'outage', 'outages')}, {_dur(a.down_s)} in all"
+                return f"{fmt_count(a.outages, 'outage', 'outages')}, {fmt_dur(a.down_s)} in all"
             note = f" {APPS_NOTE}" if any(a.outages for a in f.apps) else ""
             out.append("Host apps (other apps on the monitoring computer that Pengumon checks): " + "; ".join(
                 f"{rx.text(a.name) if rx.level == FULL else rx.app(a.name)} ({state(a)})" for a in f.apps) + "." + note)
@@ -915,11 +915,3 @@ def render_pack(facts: PackView, level: str = FULL, detail: str = "compact") -> 
     return AiPack(markdown=body, level=level, detail=detail, chars=len(body), tokens=len(body) // 4, trimmed=trimmed,
                   modules=info, roles=dict(rx.used_roles), swept=dict(rx.swept), hits=dict(rx.hits))
 
-
-def __getattr__(name: str):
-    """view_of, module_findings and speed_fact live in reports.ai_pack_view, which imports this module; they are
-    looked up there on first use so that `from pengumon.reports.ai_pack import view_of` keeps working."""
-    if name in ("view_of", "module_findings", "speed_fact"):
-        from pengumon.reports import ai_pack_view
-        return getattr(ai_pack_view, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,0 +1,131 @@
+{
+  "arguments": {},
+  "commands": {
+    "backup": {
+      "arguments": {
+        "--system": {
+          "required": false,
+          "type": "flag"
+        },
+        "--to": {
+          "required": false
+        }
+      },
+      "commands": {}
+    },
+    "doctor": {
+      "arguments": {},
+      "commands": {}
+    },
+    "paths": {
+      "arguments": {
+        "--system": {
+          "required": false,
+          "type": "flag"
+        }
+      },
+      "commands": {}
+    },
+    "restore": {
+      "arguments": {
+        "--system": {
+          "required": false,
+          "type": "flag"
+        },
+        "folder": {
+          "required": true
+        }
+      },
+      "commands": {}
+    },
+    "run": {
+      "arguments": {
+        "--host": {
+          "required": false
+        },
+        "--port": {
+          "required": false,
+          "type": "int"
+        }
+      },
+      "commands": {}
+    },
+    "service": {
+      "arguments": {},
+      "commands": {
+        "install": {
+          "arguments": {
+            "--dry-run": {
+              "required": false,
+              "type": "flag"
+            },
+            "--host": {
+              "required": false
+            },
+            "--port": {
+              "required": false,
+              "type": "int"
+            },
+            "--system": {
+              "required": false,
+              "type": "flag"
+            },
+            "--user": {
+              "required": false,
+              "type": "flag"
+            }
+          },
+          "commands": {}
+        },
+        "status": {
+          "arguments": {},
+          "commands": {}
+        },
+        "uninstall": {
+          "arguments": {
+            "--dry-run": {
+              "required": false,
+              "type": "flag"
+            },
+            "--system": {
+              "required": false,
+              "type": "flag"
+            },
+            "--user": {
+              "required": false,
+              "type": "flag"
+            }
+          },
+          "commands": {}
+        }
+      }
+    },
+    "settings": {
+      "arguments": {},
+      "commands": {
+        "check-import": {
+          "arguments": {
+            "--config": {
+              "required": true
+            },
+            "--db": {
+              "required": true
+            },
+            "--live": {
+              "required": false,
+              "type": "flag"
+            },
+            "--secrets": {
+              "required": false
+            }
+          },
+          "commands": {}
+        }
+      }
+    },
+    "version": {
+      "arguments": {},
+      "commands": {}
+    }
+  }
+}

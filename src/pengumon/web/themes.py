@@ -251,14 +251,23 @@ def chart_problems(chart: Any) -> List[str]:
     return problems
 
 
-def check_theme(raw: Any, *, custom: bool, folder: Optional[Path] = None) -> Tuple[Optional[Theme], List[str]]:
-    """(the theme, []) or (None, [problems in words]). `folder`: a built-in theme's folder (its id must match the
-    folder name and its effect file must exist there). A custom theme's id starts with "custom-"."""
+_filled_noted: set = set()
+
+
+def _note_filled(theme_id: str, filled: Dict[str, List[str]]) -> None:
+    """Says once per theme and set of colors that the default theme's colors stand in for missing ones."""
+    key = (theme_id, tuple((m, tuple(names)) for m, names in sorted(filled.items())))
+    if key not in _filled_noted:
+        _filled_noted.add(key)
+        count = sum(len(names) for names in filled.values())
+        logger.info(f"Custom theme {theme_id!r} gives no value for {count} color{'s' if count != 1 else ''} "
+                    "(a color added after it was made?): the default theme's are used")
+
+
+def _identity_problems(raw: dict, custom: bool, folder: Optional[Path]) -> List[str]:
+    """What is wrong with the fields that name and describe the theme: unknown fields, id, name, description, tags."""
     problems: List[str] = []
-    if not isinstance(raw, dict):
-        return None, ["a theme is a JSON object"]
-    allowed = {"id", "name", "description", "modes", "tokens", "effect", "tags", "chart"}
-    extra = sorted(set(raw) - allowed)
+    extra = sorted(set(raw) - {"id", "name", "description", "modes", "tokens", "effect", "tags", "chart"})
     if extra:
         problems.append(f"unknown field {extra[0]!r}")
     tid = raw.get("id")
@@ -279,42 +288,75 @@ def check_theme(raw: Any, *, custom: bool, folder: Optional[Path] = None) -> Tup
     tags = raw.get("tags", [])
     if not isinstance(tags, list) or not all(isinstance(t, str) and 0 < len(t) <= 24 for t in tags) or len(tags) > 8:
         problems.append("tags: at most 8 short words")
+    return problems
+
+
+def _modes_of(raw: dict, problems: List[str]) -> list:
+    """The theme's modes, or [] (with the problem added) when they are not a non-empty, duplicate-free subset of MODES."""
     modes = raw.get("modes")
     if not isinstance(modes, list) or not modes or len(set(modes)) != len(modes) or not set(modes) <= set(MODES):
         problems.append('modes: ["dark"], ["light"] or ["dark", "light"]')
-        modes = []
+        return []
+    return modes
+
+
+def _token_problems(tokens: dict, modes: list, custom: bool, is_default: bool) -> Tuple[List[str], Dict[str, List[str]]]:
+    """(what is wrong with the tokens of each mode, the color tokens a custom theme lacks by mode)."""
+    problems: List[str] = []
+    filled: Dict[str, List[str]] = {}
+    if is_default:
+        if tokens:
+            problems.append("tokens: the default theme's tokens are tokens.css; its theme.json gives none")
+        return problems, filled
+    for mode in sorted(set(tokens) - set(modes)):
+        problems.append(f"tokens: {mode!r} is not one of the theme's modes")
+    for mode in modes:
+        given = tokens.get(mode)
+        if not isinstance(given, dict):
+            problems.append(f"tokens.{mode}: missing")
+            continue
+        for n, v in given.items():
+            why = token_problem(n, v, custom)
+            if why:
+                problems.append(f"tokens.{mode}: {why}")
+        missing = [n for n in color_tokens() if n not in given]
+        if missing and not custom:
+            problems.append(f"tokens.{mode}: missing colors {', '.join(missing)}")
+        elif missing:
+            filled[mode] = missing  # a custom theme keeps what it has; the rest is the default theme's (see check_theme)
+    return problems, filled
+
+
+def _effect_problems(effect: Any, custom: bool, folder: Optional[Path]) -> List[str]:
+    if effect is None:
+        return []
+    if custom:
+        return ["effect: a custom theme has no effect"]
+    if not isinstance(effect, dict) or not isinstance(effect.get("id"), str) or not ID_RE.fullmatch(effect["id"]) \
+            or not isinstance(effect.get("default_on", True), bool) or set(effect) - {"id", "default_on"}:
+        return ['effect: null or {"id": "<file stem>", "default_on": true}']
+    if folder is not None and not (folder / f"{effect['id']}.js").is_file():
+        return [f"effect: {effect['id']}.js is not in the theme's folder"]
+    return []
+
+
+def check_theme(raw: Any, *, custom: bool, folder: Optional[Path] = None) -> Tuple[Optional[Theme], List[str]]:
+    """(the theme, []) or (None, [problems in words]). `folder`: a built-in theme's folder (its id must match the
+    folder name and its effect file must exist there). A custom theme's id starts with "custom-"."""
+    if not isinstance(raw, dict):
+        return None, ["a theme is a JSON object"]
+    problems = _identity_problems(raw, custom, folder)
+    tid, name, description, tags = raw.get("id"), raw.get("name"), raw.get("description", ""), raw.get("tags", [])
+    modes = _modes_of(raw, problems)
     tokens = raw.get("tokens")
     if not isinstance(tokens, dict):
         problems.append("tokens: an object with the tokens of each mode")
         tokens = {}
     is_default = not custom and tid == DEFAULT_ID
-    if is_default:
-        if tokens:
-            problems.append("tokens: the default theme's tokens are tokens.css; its theme.json gives none")
-    else:
-        for mode in sorted(set(tokens) - set(modes)):
-            problems.append(f"tokens: {mode!r} is not one of the theme's modes")
-        for mode in modes:
-            given = tokens.get(mode)
-            if not isinstance(given, dict):
-                problems.append(f"tokens.{mode}: missing")
-                continue
-            for n, v in given.items():
-                why = token_problem(n, v, custom)
-                if why:
-                    problems.append(f"tokens.{mode}: {why}")
-            missing = [n for n in color_tokens() if n not in given]
-            if missing:
-                problems.append(f"tokens.{mode}: missing colors {', '.join(missing)}")
+    token_problems, filled = _token_problems(tokens, modes, custom, is_default)
+    problems += token_problems
     effect = raw.get("effect")
-    if effect is not None:
-        if custom:
-            problems.append("effect: a custom theme has no effect")
-        elif not isinstance(effect, dict) or not isinstance(effect.get("id"), str) or not ID_RE.fullmatch(effect["id"]) \
-                or not isinstance(effect.get("default_on", True), bool) or set(effect) - {"id", "default_on"}:
-            problems.append('effect: null or {"id": "<file stem>", "default_on": true}')
-        elif folder is not None and not (folder / f"{effect['id']}.js").is_file():
-            problems.append(f"effect: {effect['id']}.js is not in the theme's folder")
+    problems += _effect_problems(effect, custom, folder)
     chart = raw.get("chart")
     if chart is not None:
         problems.extend(["chart: a custom theme has no chart style"] if custom else chart_problems(chart))
@@ -322,6 +364,12 @@ def check_theme(raw: Any, *, custom: bool, folder: Optional[Path] = None) -> Tup
         return None, problems
     if is_default:
         tokens = dict(base_tokens())
+    elif filled:
+        # A custom theme may lack colors: one written before a color token was added to the page, or an import that
+        # left some out. They are the default theme's of that mode, so the theme still loads (and still looks as its
+        # owner made it, apart from the new colors). Stored themes are not rewritten; the fill happens on every read.
+        tokens = {m: {**{n: base_tokens()[m][n] for n in filled.get(m, ())}, **tokens[m]} for m in modes}
+        _note_filled(tid, filled)
     skin = ""
     if folder is not None and (folder / "skin.css").is_file():
         skin = f"themes/{folder.name}/skin.css"

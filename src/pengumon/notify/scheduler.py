@@ -12,7 +12,8 @@ from pengumon.notify.policy import Timing
 
 # The Alert.event of what a schedule key announces
 _KEY_EVENTS = {"incident": "incident_started", "resolved": "incident_resolved", "service_down": "service_down",
-               "service_up": "service_up", "path_changed": "path_changed", "speed_slow": "speed_slow"}
+               "service_up": "service_up", "path_changed": "path_changed", "speed_slow": "speed_slow",
+               "device_new": "device_new"}
 
 
 @dataclass

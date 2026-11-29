@@ -28,6 +28,7 @@ from pengumon.engine.path_preview import PreviewStore
 from pengumon.engine.probe_rules import socket_hop_problem
 from pengumon.models.probes import TargetConfig
 from pengumon.observability import get_logger
+from pengumon.engine.repository_views import PathRepository
 
 _log = get_logger("pengumon.path")
 
@@ -89,7 +90,7 @@ class PathError(ValueError):
 
 
 class PathManager:
-    def __init__(self, config, repository, prober=None, resolve=None):
+    def __init__(self, config, repository: "PathRepository", prober=None, resolve=None):
         self.config = config
         self.repository = repository
         self.prober = prober

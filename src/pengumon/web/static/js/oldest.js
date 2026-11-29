@@ -3,13 +3,14 @@
 // the Internet use card, panels/traffic/model.js). Read when first needed, kept for an hour, and read again after a retention
 // change (a pruning moves the oldest row). A failed read is not kept: the charts then ask the old way, twice.
 
+import { request } from './api.js';
 const KEEP_MS = 3600000;
 let cached = null; // { at, answer: Promise<object|null> }
 
 const read = async () => {
   try {
-    const res = await fetch('/api/oldest');
-    return res.ok ? await res.json() : null;
+    const { ok, data } = await request('/api/oldest');
+    return ok ? data : null;
   } catch { return null; }
 };
 

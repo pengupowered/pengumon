@@ -159,6 +159,8 @@ async def test_the_uptime_link_and_temperature_are_stored_when_read_and_the_snap
     clock.now += 10
     second = await device.poll(force=True)  # not read at this poll: the snapshot keeps them, the uptime counts on
     assert (second.uptime_s, second.wan_link_mbps, second.cpu_temp_c) == (UPTIME_S + 10, 2500, 64.1)
+    # the link speed is read every 15 minutes: the snapshot says when, so the card can say how old it is
+    assert first.wan_link_read_at == second.wan_link_read_at == T0 + 10 * 60
     samples = await repo.get_device_samples("router", 0, clock.now + 1)
     assert [(s.uptime_s, s.wan_link_mbps, s.cpu_temp_c) for s in samples] == [(UPTIME_S, 2500, 64.1),
                                                                             (None, None, None)]

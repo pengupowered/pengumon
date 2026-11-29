@@ -17,8 +17,8 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from pengumon.capabilities import (
-    BAND_2G, BAND_5G, BAND_6G, BAND_OTHER, Capability, Client, ClientsReading, DriverError, PollResult, SystemReading,
-    WanCounters,
+    BAND_2G, BAND_5G, BAND_6G, BAND_OTHER, Capability, Client, ClientsReading, DriverError, Gap, PollResult,
+    SystemReading, WanCounters,
 )
 from pengumon.drivers.common import MAX_CLIENTS, CpuMeter, clean_text, normal_mac, proc_stat_cpu
 from pengumon.drivers.http import DeviceHttp, Verify, device_verify, new_client
@@ -39,6 +39,12 @@ PROC_STAT = "/proc/stat"
 # /proc/net is a link to /proc/self/net, and rpcd checks the ACL against the resolved path: the ACL entry that allows
 # this is "/proc/*/net/arp".
 ARP_TABLE = "/proc/self/net/arp"
+# What a reading the ACL refuses is read from, for the card's "Not read" (Gap.why; fixed words, never the router's).
+GAP_SOURCES = {
+    "cpu": "/proc/stat, where the CPU load is read from",
+    "mem": "the system information (system info), where memory in use is read from",
+    "clients": "the DHCP leases and the Wi-Fi station list, where the connected devices come from",
+}
 BOARD_INTERVAL_SECONDS = 3600.0  # the model (system board) is read at the first poll and then this often
 MAX_STATIONS_INTERFACES = 16  # Wi-Fi interfaces asked for their stations in one poll
 
@@ -266,6 +272,15 @@ def build_clients(leases: Optional[dict], stations: Dict[str, Tuple[Optional[str
 class OpenWrtDriver:
     name = "openwrt"
     label = "OpenWrt router"  # what the device is, in the dashboard's words (devices.summary.device_label)
+    # How Settings > Add a device describes this kind (docs/devices.md, Supported devices: the status in short words)
+    picker = {
+        "order": 3,
+        "icon": "router",
+        "models": "LuCI or rpcd",
+        "gives": "Traffic, CPU, memory, model, connected clients.",
+        "tested": "Lab emulation only (OpenWrt 24.10.4). Never on a real router.",
+        "tested_level": "",
+    }
     offers = frozenset({Capability.WAN_COUNTERS, Capability.ROUTER_SYSTEM, Capability.CLIENT_INVENTORY})
     options_model = OpenWrtOptions
     default_poll_seconds = 10.0  # one HTTP request per poll; rpcd answers it from memory
@@ -297,6 +312,7 @@ class OpenWrtDriver:
         self._clients_read_at: Optional[float] = None
         self._client_count: Optional[int] = None
         self._clients_missing: Dict[Capability, str] = {}
+        self._clients_gaps: Dict[str, Gap] = {}  # the gaps of the last client-list read (it is read less often)
         self._model: Optional[str] = None
         self._board_read_at: Optional[float] = None
         self._denied_logged: set = set()
@@ -445,10 +461,15 @@ class OpenWrtDriver:
             self._clients_read_at = now
             await self._clients(answers, readings)
         missing.update({c: r for c, r in self._clients_missing.items() if c not in readings})
+        gaps: Dict[str, Gap] = dict(self._clients_gaps)
 
         info = answers["system info"]
         mem = memory_pct(info.data) if info.ok else None
         stat = _file_data(answers[f"file read {PROC_STAT}"])
+        if answers[f"file read {PROC_STAT}"].denied:
+            gaps["cpu"] = self._refused("cpu")
+        if info.denied:
+            gaps["mem"] = self._refused("mem")
         cpu = self._cpu.update(proc_stat_cpu(stat)) if stat is not None else None
         if mem is None and stat is None and self._client_count is None:
             missing[Capability.ROUTER_SYSTEM] = "; ".join(
@@ -457,7 +478,23 @@ class OpenWrtDriver:
         else:
             readings[Capability.ROUTER_SYSTEM] = SystemReading(cpu_pct=cpu, mem_pct=mem, client_count=self._client_count,
                                                                model=self._model)
-        return PollResult(readings=readings, missing=missing)
+        return PollResult(readings=readings, missing=missing, gaps=gaps)
+
+    def _who(self) -> Tuple[str, str]:
+        """The login as the gap sentences name it, and its possessive: root by name (the stock account, whose ACL has
+        neither file), any other login as "Pengumon's login" (its name stays out of words a viewer sees)."""
+        return ("root", "root's") if self._username == "root" else ("Pengumon's login", "its")
+
+    def _fix(self) -> str:
+        if self._username == "root":
+            return ("Give Pengumon the read-only login in docs/devices.md (OpenWrt): it can read this and change "
+                    "nothing. Or add the same to root's ACL.")
+        return "Give this login the read ACL in docs/devices.md (OpenWrt), then wait for the next poll."
+
+    def _refused(self, reading: str) -> Gap:
+        who, its = self._who()
+        return Gap("refused", f"The router lets {who} sign in, but {its} permissions leave out {GAP_SOURCES[reading]}.",
+                   self._fix())
 
     async def read_wan_counters(self) -> Optional[WanCounters]:
         """The WAN counters alone, for a running speed test (Device.read_wan_counters, about once a second): the two
@@ -488,6 +525,7 @@ class OpenWrtDriver:
         if not leases.ok and not wireless.ok:
             reason = "; ".join(a.problem for a in (leases, wireless) if a.problem)
             self._clients_missing = {Capability.CLIENT_INVENTORY: reason}
+            self._clients_gaps = {"clients": self._refused("clients")} if leases.denied and wireless.denied else {}
             self._client_count = None
             return
         interfaces = wifi_interfaces(wireless.data) if wireless.ok else {}
@@ -506,10 +544,18 @@ class OpenWrtDriver:
                     stations[name] = (interfaces[name], [e for e in entries if isinstance(e, dict)])
                 elif answer.denied:
                     self._log_denied({f"iwinfo assoclist {name}": answer})
-        arp_text = _file_data(answers[f"file read {ARP_TABLE}"])
+        arp = answers[f"file read {ARP_TABLE}"]
+        arp_text = _file_data(arp)
         clients = build_clients(leases.data if leases.ok else None, stations,
                                 arp_online(arp_text) if arp_text is not None else None)
         self._clients_missing = {}
+        self._clients_gaps = {}
+        if arp.denied and leases.ok:  # (without the leases there is no wired client to count)
+            who, its = self._who()
+            self._clients_gaps["wired"] = Gap(
+                "approximate", f"The router lets {who} sign in, but {its} permissions leave out its ARP table, which "
+                "says which wired devices are on: every wired device with an address lease is counted, on or off.",
+                self._fix())
         self._client_count = sum(1 for c in clients.clients if c.online)
         readings[Capability.CLIENT_INVENTORY] = clients
 

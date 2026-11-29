@@ -5,9 +5,10 @@ from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from pengumon.analysis.incident import inspect_incident as run_inspection
-from pengumon.api.clients import client_key, privacy_mode
-from pengumon.api.common import StateDep
+from pengumon.incidents.inspector import inspect_incident as run_inspection
+from pengumon.clients.keys import client_key
+from pengumon.clients.privacy import privacy_mode
+from pengumon.api.common import StateDep, require_repository
 from pengumon.api.reports import TzName, TzOffset
 from pengumon.capabilities import Capability
 from pengumon.devices.samples import line_history, router_history
@@ -18,7 +19,7 @@ from pengumon.incidents.outage_read import with_outage_ids
 from pengumon.incidents.outages import Rules
 from pengumon.observability.telemetry import api_rate_limited
 from pengumon.reports.dossier import build_dossier
-from pengumon.preview import basic_snapshot, event_devices, from_request, is_basic, preview_config, viewer_registry
+from pengumon.devices.preview import basic_snapshot, event_devices, from_request, is_basic, preview_config, viewer_registry
 from pengumon.security import rate_limit
 from pengumon.timeofday import viewer_zone
 
@@ -94,8 +95,7 @@ async def count_incidents(
 async def inspect_incident(incident_id: int, state: StateDep, request: Request):
     """Provides high-resolution post-mortem inspection data for an incident, with the device events around it and the
     router's traffic in the hours it covers (clients named as /clients names them for this request)."""
-    if not state.repository:
-        raise HTTPException(status_code=503, detail="Repository not ready")
+    require_repository(state)
 
     incident = await state.repository.get_incident_by_id(incident_id)
     if not incident:
@@ -104,7 +104,7 @@ async def inspect_incident(incident_id: int, state: StateDep, request: Request):
     # Target configurations in canonical order: ICMP targets, then DNS probes
     cfg = state.config
     targets = [*cfg.targets, *cfg.dns_probes] if cfg else []
-    devices = viewer_registry(state, request)  # as this browser's preview shows them (pengumon.preview)
+    devices = viewer_registry(state, request)  # as this browser's preview shows them (pengumon.devices.preview)
     line = devices.primary(Capability.ACCESS_LINE) if devices is not None else None
     poll = line.interval_seconds if line else None  # a line reading this close to the window still counts
     mode = privacy_mode(request, state)
@@ -134,14 +134,13 @@ async def inspect_incident(incident_id: int, state: StateDep, request: Request):
 async def get_escalation_dossier(request: Request, state: StateDep, hours: int = Query(24, ge=1, le=720), tz: TzName = None,
                                  tz_offset_minutes: TzOffset = 0):
     """Evidence report for an ISP support ticket or complaint; every statement is derived from the data."""
-    if not state.repository:
-        raise HTTPException(status_code=503, detail="Repository not initialized")
+    require_repository(state)
     if dossier_building.locked():
         api_rate_limited.add(1, {"bucket": "dossier_busy"})
         raise HTTPException(status_code=429, detail="Another dossier is being built; try again in a few seconds",
                             headers={"Retry-After": "5"})
     async with dossier_building:
-        devices = viewer_registry(state, request)  # as this browser's preview shows them (pengumon.preview)
+        devices = viewer_registry(state, request)  # as this browser's preview shows them (pengumon.devices.preview)
         preview = from_request(request)
         return await build_dossier(state.repository, preview_config(state.config, preview), hours,
                                    line=line_history(devices, state.repository),

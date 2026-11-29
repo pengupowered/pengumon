@@ -11,16 +11,21 @@ contiguous from 1 (tests/test_migration_modules.py). Two branches that both add 
 name or the version; rename one.
 """
 
+import asyncio
+import errno
 import importlib
 import logging
+import os
 import pkgutil
+import sqlite3
 import time
 
 import aiosqlite
 
-from pengumon.db.migrations.common import scalar
+from pengumon import backup
+from pengumon.db.migrations.common import incremental_vacuum, scalar
 # Re-exported: the callers outside this package (repository core, secrets, tests) import these from here.
-from pengumon.db.migrations.v006_incident_kind import backfill_incident_kinds, legacy_incident_kind
+from pengumon.db.migrations.v006_incident_kind import legacy_incident_kind
 from pengumon.db.migrations.v009_device_tables import LEGACY_MODEM_ID, LEGACY_ROUTER_ID
 
 logger = logging.getLogger("pengumon.db")
@@ -42,16 +47,64 @@ MIGRATIONS = _discover()
 LATEST_VERSION = max(version for version, _ in MIGRATIONS)
 
 
-async def migrate(db_path: str) -> int:
+class DatabaseTooNew(Exception):
+    """The database was written by a newer build than this one. Nothing was written to it."""
+
+    def __init__(self, found: int, supported: int):
+        self.found, self.supported = found, supported
+        super().__init__(
+            f"This database was written by a newer Pengumon (schema v{found}); this version understands up to "
+            f"v{supported}. Install the newer version again, or restore a backup made before the upgrade with "
+            "`pengumon restore <folder>` (backups are in the data directory's backups folder; `pengumon paths` "
+            "shows where).")
+
+
+class UpgradeBackupFailed(Exception):
+    """The backup that comes before a schema upgrade could not be made, so the database was not upgraded."""
+
+    def __init__(self, reason: str, disk_full: bool = False):
+        self.reason = reason
+        what = ("Free some disk space (delete old folders in the backups folder, `pengumon paths` shows where) and "
+                "start again" if disk_full else "Fix what that says and start again")
+        super().__init__(
+            f"Pengumon did not upgrade the database, because the backup it makes first failed: {reason}. The database "
+            f"is untouched. {what}; or, if you do not want this backup, start with {backup.SKIP_ENV}=1 set (and take "
+            "it away again afterwards).")
+
+
+def _backup_before_upgrade(db_path: str, version: int) -> None:
+    """Makes the automatic backup of an existing database that is about to be upgraded, unless the owner switched it
+    off with PENGUMON_SKIP_UPGRADE_BACKUP=1. Raises UpgradeBackupFailed."""
+    if os.environ.get(backup.SKIP_ENV) == "1":
+        logger.warning(f"Upgrading the database from schema v{version} to v{LATEST_VERSION} without a backup "
+                       f"({backup.SKIP_ENV}=1)")
+        return
+    try:
+        backup.upgrade_backup(db_path, version, LATEST_VERSION)
+    except (sqlite3.Error, OSError) as exc:
+        full = isinstance(exc, backup.NotEnoughSpace) or getattr(exc, "errno", None) == errno.ENOSPC
+        raise UpgradeBackupFailed(str(exc), disk_full=full) from exc
+
+
+async def migrate(db_path: str, *, backup_first: bool = True) -> int:
     """Brings the database at db_path to LATEST_VERSION. Must run before other connections are opened
-    (VACUUM needs the database to itself). Returns the resulting version."""
+    (VACUUM needs the database to itself). Returns the resulting version.
+
+    A database newer than this build raises DatabaseTooNew before anything is written to it. An existing database
+    that needs upgrading is first backed up (pengumon.backup.upgrade_backup; UpgradeBackupFailed leaves it as it was);
+    `backup_first=False` is for a throwaway copy."""
+    # Looked at read-only first: a newer database must not even get the pragmas below.
+    version, has_tables = await asyncio.to_thread(backup.schema_of, db_path)
+    if version > LATEST_VERSION:
+        raise DatabaseTooNew(version, LATEST_VERSION)
+    if backup_first and has_tables and version < LATEST_VERSION:
+        await asyncio.to_thread(_backup_before_upgrade, db_path, version)
     async with aiosqlite.connect(db_path, isolation_level=None) as db:
         await scalar(db, "PRAGMA journal_mode=WAL")
         await db.execute("PRAGMA synchronous=NORMAL")
         version = await scalar(db, "PRAGMA user_version")
-        if version > LATEST_VERSION:
-            logger.warning(f"Database schema v{version} is newer than this build (v{LATEST_VERSION}); not migrating")
-            return version
+        if version > LATEST_VERSION:  # raised between the look above and here
+            raise DatabaseTooNew(version, LATEST_VERSION)
 
         migrated_from = version
         if not await scalar(db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'"):
@@ -95,6 +148,5 @@ async def _release_free_pages(db: aiosqlite.Connection) -> None:
     if not free:
         return
     page_size = await scalar(db, "PRAGMA page_size")
-    async with db.execute("PRAGMA incremental_vacuum") as cursor:
-        await cursor.fetchall()  # each step frees pages: run it to the end
+    await incremental_vacuum(db)  # to the end, also on Python 3.11 (see there)
     logger.info(f"Returned {free:,} free pages ({free * page_size / 1e6:.1f} MB) to the file system")

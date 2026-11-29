@@ -7,7 +7,7 @@ from fastapi import WebSocket
 from pydantic_core import to_json
 
 from pengumon.devices.summary import viewer_devices
-from pengumon.preview import Preview, live_devices
+from pengumon.devices.preview import Preview, live_devices
 from pengumon.live.message import LiveStreamMessage
 from pengumon.observability import get_logger
 from pengumon.observability.telemetry import ws_clients_dropped, ws_message_size, ws_send_duration
@@ -26,9 +26,15 @@ RESYNC_MIN_SECONDS = 2.0
 MAX_CONNECTIONS = 64
 
 
-# What a delta connection has been sent of one target: (probes sent so far, window length, newest value in the window).
-_Seen = Tuple[int, int, Optional[float]]
+# What a delta connection has been sent of one target: (probes sent so far, window length, newest value in the window)
+# and, on a slim connection, the target's fixed fields as last sent (FIXED_FIELDS, as a tuple).
+_Seen = Tuple[Any, ...]
 _WINDOW = "recent_latencies"
+# The fields of a target that change only when the owner changes the target or the path (its name, address, colour and
+# labels) or when a hop starts to ignore ping: a `?delta=1&slim=1` connection is sent them in the first message, after a
+# resync and whenever one of them changed, and otherwise leaves them out (the page keeps the last it was sent).
+FIXED_FIELDS = ("name", "category", "address", "enabled", "color", "group", "short_label", "ignores_ping",
+                "ipv6_unavailable", "probing_unavailable", "probe", "probe_label", "probe_note")
 
 
 def latency_delta(target: dict, seen: Optional[_Seen], window: List[Optional[float]]) -> bool:
@@ -40,7 +46,7 @@ def latency_delta(target: dict, seen: Optional[_Seen], window: List[Optional[flo
     the whole window."""
     if seen is None:
         return False
-    sent, was_len, was_last = seen
+    sent, was_len, was_last = seen[:3]
     size = len(window)
     k = target["sent"] - sent
     if k < 0 or k > size or (k == 0 and size != was_len):
@@ -87,6 +93,7 @@ class ConnectionManager:
         self._latest: Optional[LiveStreamMessage] = None  # the last one broadcast, for a connection that asks for a full one
         # delta connections -> {target_id: what was sent of its window}; absent: sends full messages
         self._seen: Dict[WebSocket, Dict[str, _Seen]] = {}
+        self._slim: set = set()  # delta connections that are sent a target's fixed fields only when they change
         self._viewers: set = set()  # connections that may not edit: they get the reworded device messages
         self._resync: Dict[WebSocket, None] = {}  # delta connections waiting for a full message of their own
         self._resynced: Dict[WebSocket, float] = {}  # when each one's last was let through (clock)
@@ -94,7 +101,7 @@ class ConnectionManager:
         self._clock = clock
 
     async def connect(self, websocket: WebSocket, delta: bool = False, editor: bool = True,
-                      preview: Optional["LivePreview"] = None) -> bool:
+                      preview: Optional["LivePreview"] = None, slim: bool = False) -> bool:
         """Accepts the connection and adds it; False (closed with 1013, not added) when MAX_CONNECTIONS are held."""
         await websocket.accept()
         if len(self.active_connections) >= MAX_CONNECTIONS:
@@ -104,6 +111,8 @@ class ConnectionManager:
         self.active_connections.append(websocket)
         if delta:
             self._seen[websocket] = {}
+            if slim:
+                self._slim.add(websocket)
         if not editor:
             self._viewers.add(websocket)
         if preview is not None:
@@ -113,6 +122,7 @@ class ConnectionManager:
 
     def disconnect(self, websocket: WebSocket):
         self._seen.pop(websocket, None)
+        self._slim.discard(websocket)
         self._viewers.discard(websocket)
         self._previews.pop(websocket, None)
         self._resync.pop(websocket, None)
@@ -233,7 +243,7 @@ class ConnectionManager:
             else:
                 if forms[2] is None:
                     forms[2] = shown.model_dump(mode="json", exclude={"targets": {"__all__": {_WINDOW}}})
-                texts.append(self._delta_text(shown, forms[2], self._seen[connection]))
+                texts.append(self._delta_text(shown, forms[2], self._seen[connection], connection in self._slim))
         return texts
 
     async def _send_all(self, connections: List[WebSocket], texts: List[str]) -> None:
@@ -249,16 +259,24 @@ class ConnectionManager:
                 closer.add_done_callback(self._closers.discard)
 
     @staticmethod
-    def _delta_text(message: LiveStreamMessage, light: Dict[str, Any], seen: Dict[str, _Seen]) -> str:
-        """The message for one delta connection; updates `seen` to what it now holds."""
+    def _delta_text(message: LiveStreamMessage, light: Dict[str, Any], seen: Dict[str, _Seen], slim: bool = False) -> str:
+        """The message for one delta connection; updates `seen` to what it now holds. A slim connection also leaves out
+        the fixed fields of each target that it holds already (FIXED_FIELDS, the same as last sent)."""
         targets = []
         for dumped, stat in zip(light["targets"], message.targets):
             window = list(stat.recent_latencies)
             dumped = dict(dumped)  # `light` is shared by every delta connection
-            if not latency_delta(dumped, seen.get(stat.target_id), window):
+            before = seen.get(stat.target_id)
+            if not latency_delta(dumped, before, window):
                 dumped[_WINDOW] = window
+            fixed = None
+            if slim:
+                fixed = tuple(dumped[f] for f in FIXED_FIELDS)
+                if before is not None and len(before) > 3 and before[3] == fixed:
+                    for f in FIXED_FIELDS:
+                        del dumped[f]
             targets.append(dumped)
-            seen[stat.target_id] = (stat.sent, len(window), window[-1] if window else None)
+            seen[stat.target_id] = (stat.sent, len(window), window[-1] if window else None, fixed)
         for gone in set(seen) - {t.target_id for t in message.targets}:
             del seen[gone]
         return to_json({**light, "targets": targets}).decode("utf-8")
@@ -283,7 +301,7 @@ ws_manager = ConnectionManager()
 
 
 class LivePreview:
-    """How a previewing browser's connection is sent the message (pengumon.preview): `devices` without the devices
+    """How a previewing browser's connection is sent the message (pengumon.devices.preview): `devices` without the devices
     previewed as absent and with only the WAN figures of those previewed as basic (`basic_ids`); without a device that
     counts the WAN traffic (`wan_hidden`), no line load either."""
 

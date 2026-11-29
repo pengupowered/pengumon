@@ -15,7 +15,9 @@ from pengumon.reports.ai_findings import (
 )
 from pengumon.reports.queries import MinuteRow, minute_row_chunks
 from pengumon.reports import ai_pack
-from pengumon.reports.ai_pack import ModuleInput, render_pack, view_of
+from pengumon.reports.common import ReportWindow
+from pengumon.reports.ai_pack import ModuleInput, render_pack
+from pengumon.reports.ai_pack_view import view_of
 from pengumon.capabilities.contrib import ModuleSection
 from pengumon.reports.contributions import activate, driver_note
 from pengumon.config import AppConfig
@@ -35,6 +37,26 @@ async def open_repo(tmp_path):
     repo = DatabaseRepository(db_path=str(tmp_path / "pack.db"))
     await repo.initialize()
     return repo
+
+
+async def test_the_baseline_fold_and_the_hop_facts_run_off_the_event_loop(tmp_path, monkeypatch):
+    """A build folds a week of minute rows (141,000 on a 14 hop path): on the event loop that was 6 to 9 stalls of 20 to
+    70 ms per build. The fold, the rows' shaping and the hop facts now run in worker threads (one at a time)."""
+    import threading
+    from pengumon.reports import ai_findings, queries
+    repo, config, end = await open_repo(tmp_path), make_config(), week_end()
+    await seed(repo, config, end)
+    here, ran = threading.get_ident(), {}
+    for module, name in ((ai_findings, "_hop_facts"), (ai_findings, "_HopFold")):
+        real = getattr(module, name)
+        if name == "_HopFold":  # built by the fold, once per hop
+            monkeypatch.setattr(module, name, lambda *a, _real=real: (ran.setdefault("fold", set()).add(threading.get_ident()), _real(*a))[1])
+        else:
+            monkeypatch.setattr(module, name, lambda *a, _real=real: (ran.setdefault("hops", set()).add(threading.get_ident()), _real(*a))[1])
+    monkeypatch.setattr(queries, "MINUTE_ROWS_THREAD", 0)  # (the seeded week is small: shape every chunk in a thread too)
+    f = await collect_pack_facts(repo, config, ReportWindow.of(end - DAY, end, end))
+    assert f.hops and ran["fold"] and ran["hops"]
+    assert here not in ran["fold"] and here not in ran["hops"]
 
 
 async def test_the_rules_on_a_seeded_week(tmp_path):
@@ -57,7 +79,7 @@ async def test_the_rules_on_a_seeded_week(tmp_path):
     with sqlite3.connect(repo.db_path) as con:   # stored without a loss span, as an incident on latency is
         con.execute("UPDATE incidents SET loss_seconds = NULL, loss_start = NULL WHERE id = ?", (g,))
 
-    f = await collect_pack_facts(repo, config, start=end - 7 * DAY, end=end, now=end, events=[event("line.error_burst", end - 2 * 3600 - 900, 312),   # 15 min before a: inside its reach
+    f = await collect_pack_facts(repo, config, ReportWindow.of(end - 7 * DAY, end, end), events=[event("line.error_burst", end - 2 * 3600 - 900, 312),   # 15 min before a: inside its reach
                                          event("line.error_burst", end - 5 * 3600, 90)],            # an hour after c: outside it
                                  event_kinds=[BURST])
     by = {i.id: i for i in f.incidents}
@@ -106,7 +128,7 @@ async def test_the_rules_on_a_seeded_week(tmp_path):
     assert hop_window_vs_normal([MinuteRow(m, "router", 60, 60, 2.4, 2.6, 0.2) for m in range(60)], base, 0.5).notable == []
 
     # a hop against its own normal, and a stretch with no probe at all
-    day = await collect_pack_facts(repo, config, start=end - DAY, end=end, now=end)
+    day = await collect_pack_facts(repo, config, ReportWindow.of(end - DAY, end, end))
     hop = {h.target_id: h for h in day.hops}
     assert 10 <= hop["isp1"].baseline.normal_ms <= 12 and hop["isp1"].window.slow_minutes == 30
     assert hop["isp1"].window.notable == ["slow_minutes"] and hop["router"].window.slow_minutes == hop["net1"].window.slow_minutes == 0 and hop["router"].window.notable == []
@@ -118,7 +140,7 @@ async def test_the_rules_on_a_seeded_week(tmp_path):
     assert sent["router"] == 1441 * 60 < {h["target_id"]: h["sent"] for h in await repo.get_hop_stats(end - 7 * DAY)}["router"]
 
     # the incident scope: that incident first, 10-second rows
-    one = await collect_pack_facts(repo, config, start=by[b].start - 3600, end=by[b].start + 3600, now=end, scope="incident",
+    one = await collect_pack_facts(repo, config, ReportWindow.of(by[b].start - 3600, by[b].start + 3600, end), scope="incident",
                                  incident_id=b)
     assert [cu.incident_id for cu in one.closeups] == [b] and one.closeups[0].rows_10s
     await repo.close()
@@ -132,7 +154,7 @@ async def test_nothing_grows_with_the_data_beyond_its_cap(tmp_path):
     for k in range(300):
         await add_incident(repo, config, ids, end - 600 - k * 1900, 1800 if k == 7 else 5 + k % 60, "line" if k % 3 else "isp2", carried=k % 4 != 0)
     started = time.perf_counter()
-    f = await collect_pack_facts(repo, config, start=end - 7 * DAY, end=end, now=end, detail="detailed")
+    f = await collect_pack_facts(repo, config, ReportWindow.of(end - 7 * DAY, end, end), detail="detailed")
     took = time.perf_counter() - started
     assert len(f.incidents) == 300 and len(f.hops) == 15
     assert len(f.listed) == RULES.incident_rows["detailed"] and sum(n for _, n in f.more) == 300 - len(f.listed)
@@ -204,7 +226,7 @@ def test_with_no_incident_the_events_of_a_timed_kind_say_when_in_the_day():
     in the day they fell ties them to the user's evenings. A kind not so marked keeps the incident wording."""
     from pengumon.capabilities.contrib import EventKind
     from pengumon.reports.ai_findings import LocalClock, event_summaries
-    from pengumon.reports.ai_pack import module_findings
+    from pengumon.reports.ai_pack_view import module_findings
     kinds = {"mesh.node_empty": EventKind("mesh.node_empty", "{subject} at 0 clients", frozenset({"router"}), 120.0,
                                           "mesh nodes falling to 0 clients", by_time_of_day=True),
              "line.errors": EventKind("line.errors", "codewords +{value:,.0f}", frozenset(), 1.0, "smaller counts")}
@@ -254,3 +276,18 @@ def test_the_redactor_is_built_once_per_pack(monkeypatch):
     assert built == ["vague"]
     assert (pack.markdown, pack.roles, pack.swept, pack.hits) == (expected.markdown, expected.roles, expected.swept,
                                                                    expected.hits)
+
+
+def test_a_report_window_has_the_viewers_zone_from_one_place():
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(general=SimpleNamespace(timezone=""))
+    w = ReportWindow.for_viewer(cfg, 10.0, 20.0, 30.0, tz_name="Europe/Berlin", tz_offset_minutes=-300, ignoring=["a"])
+    assert (w.start, w.end, w.now, w.zone_kind, w.zone_name, w.ignoring, w.rolling) == (
+        10.0, 20.0, 30.0, "named", "Europe/Berlin", frozenset({"a"}), False)
+    assert w.tz_offset_minutes == -300
+    named = SimpleNamespace(general=SimpleNamespace(timezone="+02:00"))  # Settings wins over the browser's zone
+    assert ReportWindow.for_viewer(named, 0, 1, 1, tz_name="Europe/Berlin").zone_kind == "offset"
+    fixed = ReportWindow.of(0, 1, 1, tz_offset_minutes=90)  # no zone: the fixed offset, east positive
+    assert fixed.tz.utcoffset(None).total_seconds() == 5400
+    assert ReportWindow.for_viewer(cfg, 0, 1, 1).zone_kind == "utc"

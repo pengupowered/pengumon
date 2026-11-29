@@ -8,6 +8,7 @@ import { kit } from '../../js/cards.js';
 import { token } from '../../js/chart-theme.js';
 import { formatMs } from '../../js/format.js';
 import { has } from '../../js/values.js';
+import { Chart, makeChart } from '../../js/chart.js';
 
 const { escapeHtml } = kit;
 const fmtMs = (v) => formatMs(v, { unit: true, empty: 'no reply', tenths: true });
@@ -143,6 +144,9 @@ function fittingTicks(chart) {
   return Math.max(2, Math.min(timeTicks(width), Math.floor(room / (widest + 24))));
 }
 
+// Chart.js measures every tick label on every update to size the axis; this many (spread over the axis) are enough to size it.
+const TICK_SAMPLE = 6;
+
 // The two charts in two canvases: the latency and the loss lane under it, whose plot area starts and ends where the
 // latency chart's does (its right axis included), so a lost probe sits under the moment it belongs to.
 function charts(latencyCanvas, lossCanvas) {
@@ -154,15 +158,12 @@ function charts(latencyCanvas, lossCanvas) {
     if (!lat.chartArea) return;
     lost.options.layout.padding.right = Math.max(0, lat.width - lat.chartArea.right);
   };
-  lat = new Chart(latencyCanvas, {
+  lat = makeChart(latencyCanvas, {
     type: 'line',
     data: { labels: [], datasets: [] },
     // (set on the chart's options before its axes are built: an axis's own options are made again on every update)
     plugins: [pathPlugin(vm), { id: 'fitTimeLabels', beforeUpdate: (chart) => { chart.options.scales.x.ticks.maxTicksLimit = fittingTicks(chart); } }],
     options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
       layout: { padding: { right: 8, top: 6 } },
       interaction: { mode: 'index', intersect: false },
       // the loss lane keeps the chart's width when the card is resized
@@ -170,13 +171,13 @@ function charts(latencyCanvas, lossCanvas) {
         if (lost) requestAnimationFrame(() => { if (!lost) return; alignLossLane(); lost.update('none'); });
       },
       scales: {
-        x: { grid: { display: false }, ticks: { maxTicksLimit: timeTicks(window.innerWidth), maxRotation: 0, autoSkipPadding: 16 },
+        x: { grid: { display: false }, ticks: { maxTicksLimit: timeTicks(window.innerWidth), maxRotation: 0, autoSkipPadding: 16, sampleSize: TICK_SAMPLE },
           // no label twice in a row (many points share a date or a month)
           afterBuildTicks: (scale) => { const t = distinctTickIndexes(scale.chart.data.labels, scale.options.ticks.maxTicksLimit); if (t) scale.ticks = t; } },
         // a hard floor: one bad reading must not move 0 ms to mid-chart
-        y: { min: 0, suggestedMax: 30, ticks: { callback: (v) => `${v} ms`, maxTicksLimit: 5 }, border: { display: false } },
+        y: { min: 0, suggestedMax: 30, ticks: { callback: (v) => `${v} ms`, maxTicksLimit: 5, sampleSize: TICK_SAMPLE }, border: { display: false } },
         yLoad: { position: 'right', min: 0, suggestedMax: 100, grid: { drawOnChartArea: false }, display: false,
-          ticks: { callback: (v) => `${v} Mbps`, maxTicksLimit: 4 }, border: { display: false } }
+          ticks: { callback: (v) => `${v} Mbps`, maxTicksLimit: 4, sampleSize: TICK_SAMPLE }, border: { display: false } }
       },
       plugins: {
         legend: { display: false },
@@ -193,13 +194,10 @@ function charts(latencyCanvas, lossCanvas) {
       }
     }
   });
-  lost = new Chart(lossCanvas, {
+  lost = makeChart(lossCanvas, {
     type: 'bar',
     data: { labels: [], datasets: [] },
     options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
       layout: { padding: { right: 8 } },
       scales: {
         x: { display: false },

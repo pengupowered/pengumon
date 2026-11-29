@@ -19,14 +19,16 @@ import { closeModal, keepKeyboard, onModalBack, entryIsSpent, openModal } from '
 import { copyExport, showExport } from '../../js/export-view.js';
 import { escapeHtml } from '../../js/escape.js';
 import { forgetSecrets, loadAccess } from './access.js';
+import { focusedBox, refocusBox } from './secrets.js';
 import { edit, choose, refreshRows, resetLayout, useZone } from './fields.js';
 import { cancelPreview, defaultDays, runPreview, stopPreview } from './preview.js';
 import { clearSearch, initSearch } from './search.js';
 import { S, changeCount, clearDraft, setValue } from './store.js';
 import { fetchVersions } from './versions.js';
 import { askConfirm, confirmYes, hideConfirm, keepEditing } from './confirm.js';
-import { fetchState, getJson, renderAll, syncAccess, updateChrome } from './render.js';
-import { save } from './save.js';
+import { fetchState, getJson, gotoSection, renderAll, syncAccess, updateChrome } from './render.js';
+import { forgetPins, hideCurrentPrompt, movedAfterSave, save } from './save.js';
+import { canEdit } from '../../js/view-only.js';
 import { importFile, loadVersion, toggleExport, toggleVersions } from './transfer.js';
 import { addNote, setNotes } from './validation.js';
 import { $, MODAL, U, isOpen } from './ui.js';
@@ -34,12 +36,17 @@ import { $, MODAL, U, isOpen } from './ui.js';
 let opener = null; // what had focus when the dialog opened: focus goes back there when it closes
 
 // ---------- open and close ----------
+// The Settings button (and a link to #settings) opens the page scrolled to Devices and services, where a new install starts:
+// outage rules and the rest stay one scroll up, and the rail jumps to any section.
+const FIRST_SECTION = 'devices';
 async function openSettings(sectionId, fromLink = false) {
   const mine = ++U.openSeq;
   closeMenus();
   if (!isOpen()) opener = document.activeElement;
   openModal(MODAL, { hash: '#settings', adopt: fromLink }); // one history entry, like every dialog (js/modal.js)
   clearDraft();
+  hideCurrentPrompt();
+  forgetPins(); // the page shows the addresses as they are now
   U.draftSource = '';
   stopPreview();
   U.versions = null;
@@ -64,14 +71,7 @@ async function openSettings(sectionId, fromLink = false) {
   if (sectionId) goto(sectionId);
 }
 
-function goto(id) {
-  clearSearch();
-  const target = $(`set-sec-${id}`);
-  if (!target) return;
-  if (target.tagName === 'DETAILS') target.open = true;
-  target.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  $('settingsJump').value = id;
-}
+const goto = (id) => gotoSection(id);
 
 function reallyClose() {
   U.openSeq += 1;
@@ -83,6 +83,8 @@ function reallyClose() {
   closeModal(MODAL);
   $('settingsSections').replaceChildren(); // about 5.7k nodes that nothing needs while closed; openSettings builds them again
   hideConfirm();
+  hideCurrentPrompt(); // a current password typed for a Save is not kept either
+  forgetPins();
   forgetSecrets(); // a password or read token shown once is not kept after the dialog closes
   const back = opener && opener.isConnected && opener.offsetParent !== null ? opener : $('btnSettings');
   opener = null;
@@ -151,7 +153,7 @@ function openSettingsAt(section) {
 }
 
 registerActions('click', {
-  openSettings: () => openSettings(),
+  openSettings: () => openSettings(FIRST_SECTION),
   openSettingsAt: (el) => openSettingsAt(el.dataset.arg),
   settingsClose: () => requestClose(),
   settingsCancel: () => requestClose(),
@@ -182,16 +184,28 @@ registerActions('change', {
   settingsImportFile: (el) => importFile(el)
 });
 
-document.addEventListener('editaccess', () => {
+// What the last `editaccess` said, from what the page knows when this module loads: one that says the same again redraws
+// nothing (a first one that changes nothing is no reason to read the addresses again: review 6, N1).
+let lastCanEdit = canEdit();
+document.addEventListener('editaccess', (ev) => {
+  const can = ev && ev.detail ? !!ev.detail.canEdit : null;
+  const changed = can === null || can !== lastCanEdit;
+  lastCanEdit = can;
   if (!isOpen() || !S.server) return;
   syncAccess();
-  // a sign-in adds what only an editor is sent (the install's paths). Every change of the sign-in (Settings > Sign-in)
-  // ends here too: the field being typed in (the current password, say) keeps the focus through the redraw.
+  // A sign-in adds what only an editor is sent (the install's paths): the page is read again and drawn. Every Save
+  // and every change of the sign-in ends here too (fetchNetworkInfo), mostly with nothing changed: then nothing is
+  // drawn, so a box opened meanwhile is not closed under the person typing in it (review 5, R4). A redraw keeps the
+  // open secret boxes, what was typed in them and the focus.
+  if (!changed) return;
   Promise.all([getJson('/api/settings'), loadAccess(true)]).then(([server]) => {
     const focused = document.activeElement?.id;
+    const box = focusedBox();
     S.server = server;
-    renderAll();
-    if (focused) document.getElementById(focused)?.focus();
+    renderAll({ keepOpen: true });
+    if (movedAfterSave()) return; // an address changed right after a Save: the typed secrets are dropped, and it says so
+    if (box) refocusBox(box);
+    else if (focused) document.getElementById(focused)?.focus();
   }).catch(() => {});
 });
 
@@ -203,7 +217,7 @@ initSearch();
 // A link to #settings (the address typed, or set by code) opens the dialog, on the entry the link made. A Forward onto the
 // entry of a Settings that was closed also lands on that address, and opens nothing.
 function openFromHash() {
-  if (location.hash === '#settings' && !isOpen() && !entryIsSpent()) openSettings('', true);
+  if (location.hash === '#settings' && !isOpen() && !entryIsSpent()) openSettings(FIRST_SECTION, true);
 }
 window.addEventListener('hashchange', openFromHash);
 // Back with a draft: stay and ask (the entry is put back by js/modal.js); without one, close.

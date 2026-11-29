@@ -8,6 +8,7 @@ import { paint } from '../../js/dom.js';
 import { fillRangeSelect, monthLabel, monthTicks } from '../../js/ranges.js';
 import { series, token } from '../../js/chart-theme.js';
 import { localFormat } from '../../js/clock.js';
+import { makeChart } from '../../js/chart.js';
 
 const { el, icon, mark, status } = kit;
 
@@ -133,7 +134,7 @@ function chartPart(box) {
 
   function options() {
     return {
-      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      parsing: false,
       interaction: { mode: 'nearest', axis: 'x', intersect: false },
       layout: { padding: { right: 8, top: 8, bottom: 2 } },
       scales: {
@@ -183,7 +184,7 @@ function chartPart(box) {
       cur = c;
       const sets = datasets(c, canvas);
       if (!chart) {
-        chart = new Chart(canvas, { type: 'line', data: { datasets: sets }, options: options() });
+        chart = makeChart(canvas, { type: 'line', data: { datasets: sets }, options: options() });
         return;
       }
       chart.data.datasets = sets;

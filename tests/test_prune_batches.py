@@ -92,3 +92,37 @@ async def test_a_writer_waiting_during_retention_gets_in_before_it_ends(tmp_path
     assert seen["retention_done"] is False
     assert prune.result()["samples"] == 300
     await repo.close()
+
+
+async def test_free_pages_below_the_minimum_stay_on_the_free_list_and_are_reused(tmp_path, monkeypatch):
+    """The hourly run frees a few hundred pages and the next hour's inserts need as many: leaving them on the free list
+    keeps the vacuum from moving the file's newest pages into the holes (45 % of an hourly run's WAL frames)."""
+    repo = DatabaseRepository(db_path=str(tmp_path / "keep.db"), sample_flush_seconds=0)
+    await repo.initialize()
+    old = time.time() - 30 * DAY
+    for batch in range(5):
+        await repo.insert_samples(_samples(2000, old + batch * 2000))
+    await repo.insert_samples(_samples(5, time.time() - 5))
+    size = _count(repo.db_path, "PRAGMA page_count")
+    removed = await repo.cleanup_old_samples(retention_days=7)
+    free = _count(repo.db_path, "PRAGMA freelist_count")
+    assert removed["samples"] == 10000 and 10 < free < 5000  # (the default minimum is 5,000 pages)
+    assert _count(repo.db_path, "PRAGMA page_count") == size  # the file did not shrink
+    await repo.insert_samples(_samples(10000, time.time() - 3600))  # the next hour's rows take the free pages first
+    assert _count(repo.db_path, "PRAGMA freelist_count") < free
+    await repo.close()
+
+
+async def test_free_pages_from_the_minimum_up_are_returned_in_full(tmp_path, monkeypatch):
+    monkeypatch.setattr("pengumon.db.core.PRUNE_VACUUM_MIN_PAGES", 10)
+    repo = DatabaseRepository(db_path=str(tmp_path / "give.db"), sample_flush_seconds=0)
+    await repo.initialize()
+    old = time.time() - 30 * DAY
+    for batch in range(5):
+        await repo.insert_samples(_samples(2000, old + batch * 2000))
+    await repo.insert_samples(_samples(5, time.time() - 5))
+    size = _count(repo.db_path, "PRAGMA page_count")
+    await repo.cleanup_old_samples(retention_days=7)
+    assert _count(repo.db_path, "PRAGMA freelist_count") == 0  # stepped to the end, as before
+    assert _count(repo.db_path, "PRAGMA page_count") < size
+    await repo.close()

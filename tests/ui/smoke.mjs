@@ -59,7 +59,12 @@ const fail = async (message, extra = {}) => {
 };
 
 // panel ids come from the page itself (the panels the server discovered)
-await page.goto(base + "/", { waitUntil: "load" });
+const first = await page.goto(base + "/", { waitUntil: "load" });
+// The page's clock is the app's (clock.mjs; with a fake clock only the app is preloaded with libfaketime): otherwise every
+// stored time is hours or days away from the page's "now". The response's Date header is the app's clock, to the second.
+const served = Date.parse(first?.headers().date ?? "");
+const skew = (await page.evaluate(() => Date.now())) - served;
+if (!(Math.abs(skew) < 5000)) early.push(`the page's clock is ${Math.round(skew / 1000)} s off the app's (its Date header: ${first?.headers().date})`);
 if (variant === "token") await ctx.signInWithToken(); // the app has an access token: its sign-in page comes first
 await ctx.layoutMounted();
 const panelIds = await ctx.panelOrder();

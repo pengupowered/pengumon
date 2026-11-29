@@ -6,6 +6,7 @@
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
+import { CLOCK_OFFSET_MS, shiftDate } from "./clock.mjs"; // (first: Node's own Date is shifted from here on)
 
 export const LINE = "[data-panel=line] .panel[data-device=modem]";
 export const ROUTER = "[data-panel=router] .panel[data-device=router]";
@@ -20,6 +21,13 @@ export const BROWSER_HOST = "pengumon-test";
 // The same address on 127.0.0.1, for requests made by node itself (a step's fetch), which cannot resolve BROWSER_HOST.
 export const loopback = (url) => url.replace(BROWSER_HOST, "127.0.0.1");
 export const SHOTS = process.env.PENGUMON_SMOKE_SHOTS === "1";
+// The hours on the clock in the `days` days up to the end of the current hour (the loss heatmap's window), in the server's
+// zone (TZ, which Node has too: UTC in the test image, a clock run's own zone in scripts/test-clock.sh): 24 a day, one fewer
+// when the clocks went back in them (that hour's cell holds both), one more when they went forward (the skipped hour's cell).
+export const clockHours = (days, now = Date.now()) => {
+  const end = (Math.floor(now / 3600000) + 1) * 3600000;
+  return days * 24 + (new Date(end - days * 86400000).getTimezoneOffset() - new Date(end).getTimezoneOffset()) / 60;
+};
 // The kinds of label a time axis has at each range of the range control (js/ranges.js): a clock time up to a day, date and clock to a
 // week, dates to 90 days, months beyond. A chart may use a coarser kind (its own words); labelKind() names what a label is.
 export const RANGE_AXIS = { live: ["clock"], "15m": ["clock"], "1h": ["clock"], "24h": ["clock"], "7d": ["datetime", "date"], "30d": ["date"], "90d": ["date"], all: ["month"] };
@@ -46,9 +54,32 @@ export async function createContext({ base, outDir, variant }) {
   const browser = firefox
     ? await puppeteer.launch({ browser: "firefox", protocol: "webDriverBiDi", executablePath, headless: true,
       // network.dns.localDomains: these names resolve to the loopback address (the container has no network and no DNS)
-      extraPrefsFirefox: { "network.dns.localDomains": BROWSER_HOST } })
+      // ui.prefersReducedMotion: no endless animations (see MOTION below); no Firefox step tests motion
+      extraPrefsFirefox: { "network.dns.localDomains": BROWSER_HOST, "ui.prefersReducedMotion": 1 } })
     : await puppeteer.launch({ executablePath, args: [...args, `--host-resolver-rules=MAP ${BROWSER_HOST} 127.0.0.1`], headless: true });
-  const page = await browser.newPage();
+  // With a fake clock (clock.mjs) every page's Date reads it from its first script on, also in the contexts a step opens.
+  const withClock = async (p) => {
+    if (CLOCK_OFFSET_MS) await p.evaluateOnNewDocument(shiftDate, CLOCK_OFFSET_MS);
+    return p;
+  };
+  const createBrowserContext = browser.createBrowserContext.bind(browser);
+  browser.createBrowserContext = async (...a) => {
+    const context = await createBrowserContext(...a);
+    const newPage = context.newPage.bind(context);
+    context.newPage = async () => withClock(await newPage());
+    return context;
+  };
+  const page = await withClock(await browser.newPage());
+  // The page runs with reduced motion unless a step asks for motion (motion() below): its endless animations (the pulsing
+  // status dots, the flowing wire dashes, loading shimmers) otherwise repaint every frame for the whole run, and with no
+  // GPU in the container that was most of the suite's CPU (2026-11-21: the slice full-1/4 took 161 CPU-seconds with them).
+  // Every page.emulateMediaFeatures() call keeps it, unless the call names prefers-reduced-motion itself.
+  if (!firefox) {
+    const emulate = page.emulateMediaFeatures.bind(page);
+    page.emulateMediaFeatures = (features = []) =>
+      emulate(features.some((f) => f.name === "prefers-reduced-motion") ? features : [...features, { name: "prefers-reduced-motion", value: "reduce" }]);
+    await page.emulateMediaFeatures([]);
+  }
   await page.setViewport(DESKTOP);
   await page.evaluateOnNewDocument(() => {
     // The page is not a secure context (BROWSER_HOST), so it has no navigator.clipboard, as for a person on the LAN: it
@@ -74,9 +105,27 @@ export async function createContext({ base, outDir, variant }) {
         window.__smokeSockets.push(this);
       }
       set onmessage(fn) {
+        // The page asks for a slim stream (?delta=1&slim=1: a target's fixed fields only when they change, live/ws.py), but the
+        // steps change those fields in window.__smokeMutate and expect each message to carry them: unless a step opts in
+        // (sessionStorage.smokeSlim = "1", then reloads), the fixed fields the server left out are put back here first, from
+        // the last message that had them, so the page gets whole targets as a full stream gives them.
+        const fixed = new Map();
+        const FIXED = ["name", "category", "address", "enabled", "color", "group", "short_label", "ignores_ping", "ipv6_unavailable",
+          "probing_unavailable", "probe", "probe_label", "probe_note"];
         super.onmessage = fn && ((ev) => {
-          if (!window.__smokeMutate) return fn(ev);
-          try { const d = JSON.parse(ev.data); window.__smokeMutate(d); return fn({ data: JSON.stringify(d) }); } catch (e) { return fn(ev); }
+          const slim = sessionStorage.getItem("smokeSlim") === "1";
+          if (slim && !window.__smokeMutate) return fn(ev);
+          try {
+            const d = JSON.parse(ev.data);
+            if (!slim) {
+              (d.targets || []).forEach((t) => {
+                if (t.name !== undefined) fixed.set(t.target_id, Object.fromEntries(FIXED.map((k) => [k, t[k]])));
+                else Object.assign(t, fixed.get(t.target_id));
+              });
+            }
+            if (window.__smokeMutate) window.__smokeMutate(d);
+            return fn({ data: JSON.stringify(d) });
+          } catch (e) { return fn(ev); }
         });
       }
       get onmessage() { return super.onmessage; }
@@ -247,8 +296,11 @@ export async function createContext({ base, outDir, variant }) {
   // ---- the range control (js/ranges.js): a native <select> inside a host element ----
   // chooseRange(host, id) picks an option the way a person does (the select's input and change events fire); rangeState(host)
   // is what the control shows: its value, the ids and words of its options, and the words of the one chosen.
-  const chooseRange = (host, id) => page.select(`${host} select`, id);
-  const rangeState = (host) => page.$eval(`${host} select`, (s) => ({ value: s.value, ids: [...s.options].map((o) => o.value), words: [...s.options].map((o) => o.textContent), shown: s.selectedOptions[0]?.textContent ?? "" }));
+  // (a card draws its control when its data has come: after a reload, or a switch to a phone's tab, that is a moment later, and
+  // the longer the app takes to answer, the longer; so both wait for the control to be there, as a person does)
+  const rangeControl = (host) => until((h) => !!document.querySelector(`${h} select`), host);
+  const chooseRange = async (host, id) => { await rangeControl(host); return page.select(`${host} select`, id); };
+  const rangeState = async (host) => { await rangeControl(host); return page.$eval(`${host} select`, (s) => ({ value: s.value, ids: [...s.options].map((o) => o.value), words: [...s.options].map((o) => o.textContent), shown: s.selectedOptions[0]?.textContent ?? "" })); };
 
   // ---- charts at every range ----
   // Waits for the answer of the range just chosen to arrive and be drawn: what a person waits for after choosing a range.
@@ -315,6 +367,12 @@ export async function createContext({ base, outDir, variant }) {
     await page.setViewport(PHONE);
     try { await pageReady(); await fn(); } finally { await page.setViewport(DESKTOP); await pageReady(); }
   };
+  // motion(fn): fn runs with the page's animations on (the runs default to reduced motion, see the browser's launch above)
+  const MOTION = { name: "prefers-reduced-motion", value: "no-preference" };
+  const motion = async (fn) => {
+    await page.emulateMediaFeatures([MOTION]);
+    try { await fn(); } finally { await page.emulateMediaFeatures([]); }
+  };
   // the page answers these calls itself (see smokeFetch above) from a fresh load on; null: no stubs (and a fresh load)
   const stubFetch = async (stubs) => {
     await page.evaluate((s) => { if (s) sessionStorage.setItem("smokeFetch", JSON.stringify(s)); else sessionStorage.removeItem("smokeFetch"); }, stubs);
@@ -359,6 +417,9 @@ export async function createContext({ base, outDir, variant }) {
       }
       await (await import(url)).refreshSettingsValues();
     }, days, retention, await moduleUrl("settings-values.js"));
+    // The controls that take the new retention read again (settingsvalues, js/ranges.js onRetentionChange); a step that then counts
+    // the requests of its own choice waits for those to be answered first, or it counts them too (or its choice is superseded).
+    await settled();
   };
   const noSideScroll = (modal) => page.evaluate((id) => { const b = document.querySelector(`#${id} .modal-b`); return b.scrollWidth <= b.clientWidth + 1; }, modal);
 
@@ -483,7 +544,9 @@ export async function createContext({ base, outDir, variant }) {
     await click(`${card} [data-action=openDeviceSetup]`);
     await until(() => document.getElementById("deviceSetupModal").classList.contains("active"));
     await page.$eval("#setupPassword", (i) => { i.value = ""; });
-    await page.type("#setupPassword", "pw");
+    // the device's password from the environment (test_ui_smoke.py): another one would be refused and counted as a
+    // guess (pengumon.secret_binding); typed the same, it confirms that one for the device's address
+    await page.type("#setupPassword", "smoke-pw");
     await page.evaluate(() => document.getElementById("btnSaveSetup").click());
     await waitText("#setupResult", /Success/);
     await until(() => !document.getElementById("deviceSetupModal").classList.contains("active"));
@@ -533,6 +596,7 @@ export async function createContext({ base, outDir, variant }) {
     } catch (e) {
       process.stderr.write(`  failed after ${Math.round((Date.now() - t0) / 1000)} s: ${String(e.message ?? e).slice(0, 200)}\n`);
       stats.failed.push({ step: name, error: String(e.message ?? e) });
+      process.stderr.write(String(e.stack ?? "").split("\n").filter((l) => /steps\//.test(l)).slice(0, 3).join("\n") + "\n"); // where in the step file
       await page.screenshot({ path: path.join(outDir, stats.failed.length === 1 ? "failure.png" : `failure-${stats.failed.length}.png`) }).catch(() => {});
       return false;
     }
@@ -545,7 +609,7 @@ export async function createContext({ base, outDir, variant }) {
     sleep, frames, layoutSettled, nextMessages, positionSettled, until, text, count, shown, visible, click, clickAt, waitText, waitCount, chartLabels, hasChart, modalOpen, eq, ok, dialogKeys, tabStaysIn,
     panelOrder, layoutMounted, openLayout, pageReady, phone, noSideScroll, setTheme, pickMode, pickLook, flipMode, darkNow, stubFetch, youngData,
     shot, dialogShot, snap, shots, inspect, inspectNamed, canvasSig, inkedPixels, moduleUrl,
-    popoverText, openHelp, showCard, signIn, signInWithToken, expectRefusals, expectStatus, resetPage, step,
+    popoverText, openHelp, showCard, signIn, signInWithToken, expectRefusals, expectStatus, resetPage, step, motion, MOTION,
   };
   return ctx;
 }

@@ -1,0 +1,2103 @@
+{
+  "indexes": {
+    "idx_device_events_device_ts": {
+      "columns": [
+        "device_id",
+        "ts"
+      ],
+      "origin": "c",
+      "table": "device_events",
+      "unique": false
+    },
+    "idx_incidents_start_time": {
+      "columns": [
+        "start_time"
+      ],
+      "origin": "c",
+      "table": "incidents",
+      "unique": false
+    },
+    "idx_latency_spikes_start": {
+      "columns": [
+        "start_time"
+      ],
+      "origin": "c",
+      "table": "latency_spikes",
+      "unique": false
+    },
+    "idx_line_samples_device_ts": {
+      "columns": [
+        "device_id",
+        "ts"
+      ],
+      "origin": "c",
+      "table": "line_samples",
+      "unique": true
+    },
+    "idx_path_events_target": {
+      "columns": [
+        "target_id",
+        "at"
+      ],
+      "origin": "c",
+      "table": "path_events",
+      "unique": false
+    },
+    "idx_speed_tests_ts": {
+      "columns": [
+        "ts"
+      ],
+      "origin": "c",
+      "table": "speed_tests",
+      "unique": false
+    },
+    "idx_traffic_apps_key": {
+      "columns": [
+        "device_id",
+        "client",
+        "day"
+      ],
+      "origin": "c",
+      "table": "traffic_apps",
+      "unique": true
+    },
+    "sqlite_autoindex_client_names_1": {
+      "columns": [
+        "mac"
+      ],
+      "origin": "pk",
+      "table": "client_names",
+      "unique": true
+    },
+    "sqlite_autoindex_custom_targets_1": {
+      "columns": [
+        "id"
+      ],
+      "origin": "pk",
+      "table": "custom_targets",
+      "unique": true
+    },
+    "sqlite_autoindex_device_rollup_15m_1": {
+      "columns": [
+        "device_id",
+        "quarter"
+      ],
+      "origin": "pk",
+      "table": "device_rollup_15m",
+      "unique": true
+    },
+    "sqlite_autoindex_device_rollup_1m_1": {
+      "columns": [
+        "device_id",
+        "minute"
+      ],
+      "origin": "pk",
+      "table": "device_rollup_1m",
+      "unique": true
+    },
+    "sqlite_autoindex_device_samples_1": {
+      "columns": [
+        "device_id",
+        "ts"
+      ],
+      "origin": "pk",
+      "table": "device_samples",
+      "unique": true
+    },
+    "sqlite_autoindex_incident_evidence_probes_1": {
+      "columns": [
+        "incident_id",
+        "target",
+        "ts"
+      ],
+      "origin": "pk",
+      "table": "incident_evidence_probes",
+      "unique": true
+    },
+    "sqlite_autoindex_incident_evidence_readings_1": {
+      "columns": [
+        "incident_id",
+        "kind",
+        "device_id",
+        "ts"
+      ],
+      "origin": "pk",
+      "table": "incident_evidence_readings",
+      "unique": true
+    },
+    "sqlite_autoindex_mesh_rollup_15m_1": {
+      "columns": [
+        "device_id",
+        "quarter",
+        "node_id"
+      ],
+      "origin": "pk",
+      "table": "mesh_rollup_15m",
+      "unique": true
+    },
+    "sqlite_autoindex_mesh_samples_1": {
+      "columns": [
+        "device_id",
+        "ts",
+        "node_id"
+      ],
+      "origin": "pk",
+      "table": "mesh_samples",
+      "unique": true
+    },
+    "sqlite_autoindex_meta_1": {
+      "columns": [
+        "key"
+      ],
+      "origin": "pk",
+      "table": "meta",
+      "unique": true
+    },
+    "sqlite_autoindex_path_targets_1": {
+      "columns": [
+        "id"
+      ],
+      "origin": "pk",
+      "table": "path_targets",
+      "unique": true
+    },
+    "sqlite_autoindex_rollup_10s_1": {
+      "columns": [
+        "slot",
+        "target"
+      ],
+      "origin": "pk",
+      "table": "rollup_10s",
+      "unique": true
+    },
+    "sqlite_autoindex_rollup_15m_1": {
+      "columns": [
+        "quarter",
+        "target"
+      ],
+      "origin": "pk",
+      "table": "rollup_15m",
+      "unique": true
+    },
+    "sqlite_autoindex_rollup_1m_1": {
+      "columns": [
+        "minute",
+        "target"
+      ],
+      "origin": "pk",
+      "table": "rollup_1m",
+      "unique": true
+    },
+    "sqlite_autoindex_samples_1": {
+      "columns": [
+        "ts",
+        "target"
+      ],
+      "origin": "pk",
+      "table": "samples",
+      "unique": true
+    },
+    "sqlite_autoindex_seen_devices_1": {
+      "columns": [
+        "key"
+      ],
+      "origin": "pk",
+      "table": "seen_devices",
+      "unique": true
+    },
+    "sqlite_autoindex_settings_items_1": {
+      "columns": [
+        "list",
+        "id"
+      ],
+      "origin": "pk",
+      "table": "settings_items",
+      "unique": true
+    },
+    "sqlite_autoindex_settings_values_1": {
+      "columns": [
+        "key"
+      ],
+      "origin": "pk",
+      "table": "settings_values",
+      "unique": true
+    },
+    "sqlite_autoindex_targets_1": {
+      "columns": [
+        "key"
+      ],
+      "origin": "u",
+      "table": "targets",
+      "unique": true
+    },
+    "sqlite_autoindex_traffic_app_hours_1": {
+      "columns": [
+        "device_id",
+        "client",
+        "window_end"
+      ],
+      "origin": "pk",
+      "table": "traffic_app_hours",
+      "unique": true
+    },
+    "sqlite_autoindex_traffic_hourly_1": {
+      "columns": [
+        "device_id",
+        "hour",
+        "client"
+      ],
+      "origin": "pk",
+      "table": "traffic_hourly",
+      "unique": true
+    }
+  },
+  "tables": {
+    "client_names": {
+      "columns": {
+        "mac": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "name": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "updated_at": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": true
+    },
+    "custom_targets": {
+      "columns": {
+        "config": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "created": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      },
+      "without_rowid": false
+    },
+    "device_events": {
+      "columns": {
+        "detail": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "kind": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "ts": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": false
+    },
+    "device_rollup_15m": {
+      "columns": {
+        "client_count_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "client_count_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "client_count_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "clients_online_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_online_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_2g_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_2g_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_5g_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_5g_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_other_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_other_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wired_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wired_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "cpu_pct_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "cpu_pct_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "cpu_pct_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "cpu_temp_c_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "cpu_temp_c_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "cpu_temp_c_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "mem_pct_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "mem_pct_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "mem_pct_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "quarter": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "INTEGER"
+        },
+        "wan_link_min": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_rx_mbps_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "wan_rx_mbps_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_rx_mbps_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "wan_tx_mbps_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "wan_tx_mbps_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_tx_mbps_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": true
+    },
+    "device_rollup_1m": {
+      "columns": {
+        "client_count_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "client_count_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "client_count_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "clients_online_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_online_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_2g_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_2g_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_5g_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_5g_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_other_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_other_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wired_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wired_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "cpu_pct_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "cpu_pct_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "cpu_pct_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "cpu_temp_c_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "cpu_temp_c_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "cpu_temp_c_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "mem_pct_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "mem_pct_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "mem_pct_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "minute": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "INTEGER"
+        },
+        "wan_link_min": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_rx_mbps_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "wan_rx_mbps_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_rx_mbps_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "wan_tx_mbps_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "wan_tx_mbps_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_tx_mbps_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": true
+    },
+    "device_samples": {
+      "columns": {
+        "client_count": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_online": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_2g": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_5g": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wifi_other": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_wired": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "cpu_pct": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "cpu_temp_c": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "error_kind": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "error_message": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "mem_pct": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "model": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "status": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "ts": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "REAL"
+        },
+        "uptime_s": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_link_mbps": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_rx_bytes": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_rx_mbps": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "wan_tx_bytes": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "wan_tx_mbps": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": true
+    },
+    "incident_evidence": {
+      "columns": {
+        "incident_id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "resolution": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "window_end": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "window_start": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "written_at": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": false
+    },
+    "incident_evidence_probes": {
+      "columns": {
+        "error": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "incident_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "jit_n": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "jit_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "jitter_ms": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_min": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "latency_ms": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "n": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "ok": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "target": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "INTEGER"
+        },
+        "ts": {
+          "default": null,
+          "not_null": true,
+          "pk": 3,
+          "type": "REAL"
+        },
+        "width": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      },
+      "without_rowid": true
+    },
+    "incident_evidence_readings": {
+      "columns": {
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 3,
+          "type": "TEXT"
+        },
+        "incident_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "kind": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        "payload": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "ts": {
+          "default": null,
+          "not_null": true,
+          "pk": 4,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": true
+    },
+    "incidents": {
+      "columns": {
+        "affected_targets": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "cause_code": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "description": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "duration_seconds": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "end_time": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "expected": {
+          "default": "0",
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "kind": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "load_pct": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "loss_seconds": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "loss_start": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "path_trace": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "resolved": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "severity": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "start_time": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "title": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      },
+      "without_rowid": false
+    },
+    "latency_spikes": {
+      "columns": {
+        "end_time": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "expected": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "kind": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "peak_ms": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "stage": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "start_time": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": false
+    },
+    "line_samples": {
+      "columns": {
+        "detail": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "error_kind": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "error_message": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "errors_recent": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "errors_total": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "status": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "summary": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "technology": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "ts": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": false
+    },
+    "mesh_rollup_15m": {
+      "columns": {
+        "clients_max": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_n": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "clients_sum": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "node_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 3,
+          "type": "TEXT"
+        },
+        "quarter": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "INTEGER"
+        }
+      },
+      "without_rowid": true
+    },
+    "mesh_samples": {
+      "columns": {
+        "clients": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "node_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 3,
+          "type": "TEXT"
+        },
+        "ts": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": true
+    },
+    "meta": {
+      "columns": {
+        "key": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "value": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      },
+      "without_rowid": false
+    },
+    "path_events": {
+      "columns": {
+        "at": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "kind": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "new": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "old": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "revision": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "target_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      },
+      "without_rowid": false
+    },
+    "path_targets": {
+      "columns": {
+        "config": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "deleted_at": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "position": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "updated": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": false
+    },
+    "path_versions": {
+      "columns": {
+        "applied_at": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "hop_count": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "hops": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "revision": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "summary": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      },
+      "without_rowid": false
+    },
+    "rollup_10s": {
+      "columns": {
+        "jit_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "jit_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_min": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_p10": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_p90": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "n": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "ok": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "slot": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "target": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "INTEGER"
+        }
+      },
+      "without_rowid": true
+    },
+    "rollup_15m": {
+      "columns": {
+        "dead_minutes": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "jit_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "jit_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_min": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "n": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "ok": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "p10_ok": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "p10_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "p90_ok": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "p90_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "quarter": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "target": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "INTEGER"
+        }
+      },
+      "without_rowid": true
+    },
+    "rollup_1m": {
+      "columns": {
+        "jit_n": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "jit_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_max": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_min": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_p10": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_p90": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "lat_sum": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "minute": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "n": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "ok": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "target": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "INTEGER"
+        }
+      },
+      "without_rowid": true
+    },
+    "samples": {
+      "columns": {
+        "error": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "jitter_cms": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "latency_cms": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "ok": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "target": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "INTEGER"
+        },
+        "ts": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": true
+    },
+    "seen_devices": {
+      "columns": {
+        "alert_pending": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "alerted_at": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "first_seen": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "key": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "known_at": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "last_seen": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "learned": {
+          "default": "0",
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "mac_suffix": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "maker": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "private": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "state": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      },
+      "without_rowid": true
+    },
+    "settings_items": {
+      "columns": {
+        "config": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "id": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        "list": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "position": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "updated": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": false
+    },
+    "settings_values": {
+      "columns": {
+        "key": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "updated": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "value": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      },
+      "without_rowid": false
+    },
+    "settings_versions": {
+      "columns": {
+        "applied_at": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "document": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "revision": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "source": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "summary": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      },
+      "without_rowid": false
+    },
+    "speed_tests": {
+      "columns": {
+        "bytes_down": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "bytes_up": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "down_mbps": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "duration_s": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "idle_ms": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "loaded_down_ms": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "loaded_up_ms": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "provider": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "reason": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "server": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "status": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "trigger": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "ts": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "up_mbps": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "wan_down_mbps": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "wan_up_mbps": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": false
+    },
+    "targets": {
+      "columns": {
+        "id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "key": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      },
+      "without_rowid": false
+    },
+    "traffic_app_hours": {
+      "columns": {
+        "apps": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "client": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "read_at": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "window_end": {
+          "default": null,
+          "not_null": true,
+          "pk": 3,
+          "type": "INTEGER"
+        }
+      },
+      "without_rowid": true
+    },
+    "traffic_apps": {
+      "columns": {
+        "apps": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "client": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "day": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "read_at": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "window_end": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      },
+      "without_rowid": false
+    },
+    "traffic_hourly": {
+      "columns": {
+        "client": {
+          "default": null,
+          "not_null": true,
+          "pk": 3,
+          "type": "TEXT"
+        },
+        "device_id": {
+          "default": null,
+          "not_null": true,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        "down": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "hour": {
+          "default": null,
+          "not_null": true,
+          "pk": 2,
+          "type": "INTEGER"
+        },
+        "read_at": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "up": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      },
+      "without_rowid": true
+    }
+  }
+}

@@ -7,12 +7,13 @@ from typing import Any, Dict
 
 import yaml
 
+from pengumon import __version__
 from pengumon.settings import env as settings_env
 from pengumon.settings import registry
 from pengumon.settings.document import SettingsDocument
 from pengumon.settings.dotted import set_dotted
 from pengumon.settings.finite import MESSAGE, non_finite
-from pengumon.settings.importer import ReadResult
+from pengumon.settings.importer import EXPORT_FORMAT, EXPORT_KEY, EXPORT_VERSION_KEY, ReadResult
 from pengumon.settings.plain import plain
 
 EXPORT_HEADER = ("# Pengumon settings (Settings > Export). Import them on the Settings page of any install. Secrets\n"
@@ -31,8 +32,8 @@ def export_yaml(document: SettingsDocument) -> str:
         items = document.lists.get(name)
         if items is not None:
             set_dotted(data, spec.path, copy.deepcopy(items))  # a stored webhook has no url
-    body = yaml.safe_dump(data, sort_keys=False, allow_unicode=True) if data else "{}\n"
-    return EXPORT_HEADER + body
+    marker = {EXPORT_KEY: EXPORT_FORMAT, EXPORT_VERSION_KEY: __version__}
+    return EXPORT_HEADER + yaml.safe_dump({**marker, **data}, sort_keys=False, allow_unicode=True)
 
 
 def draft_from_import(result: ReadResult, overrides: Dict[str, str]) -> Dict[str, Any]:

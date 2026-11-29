@@ -10,6 +10,7 @@ import time
 import aiosqlite
 
 from pengumon.db.migrations.common import scalar, table_exists
+from pengumon.db.migrations.frozen_settings import SETTINGS_REVISION_KEY, document, put_meta, revision, store_version
 
 logger = logging.getLogger("pengumon.db")
 
@@ -20,8 +21,6 @@ NEW_KEY = "database.latency_retention_days"
 
 
 async def migrate(db: aiosqlite.Connection):
-    from pengumon.db.settings import SETTINGS_REVISION_KEY, _document, _put_meta, _revision, _store_version
-
     if not await table_exists(db, "settings_values"):
         return
     raw = await scalar(db, "SELECT value FROM settings_values WHERE key = ?", (OLD_KEY,))
@@ -39,7 +38,7 @@ async def migrate(db: aiosqlite.Connection):
     else:
         summary = "The old quarter-hour history setting is gone (the new setting keeps its value or its default)"
     await db.execute("DELETE FROM settings_values WHERE key = ?", (OLD_KEY,))
-    revision = await _revision(db) + 1
-    await _put_meta(db, SETTINGS_REVISION_KEY, str(revision))
-    await _store_version(db, revision, "upgrade", summary, await _document(db), now)
+    new_revision = await revision(db) + 1
+    await put_meta(db, SETTINGS_REVISION_KEY, str(new_revision))
+    await store_version(db, new_revision, "upgrade", summary, await document(db), now)
     logger.info(f"Schema v23: the stored {OLD_KEY} is now {NEW_KEY}")

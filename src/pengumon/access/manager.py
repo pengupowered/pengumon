@@ -54,6 +54,7 @@ from pengumon.observability import get_logger
 from pengumon.secrets import SECRETS_FILE_DAMAGED, SecretsFileUnusable, SecretStore
 from pengumon.security import check_token_hash, hash_token, read_token_digest
 from pengumon.settings.env import env_value
+from pengumon.access.repository_views import ManagerRepository
 
 _log = get_logger("pengumon.access")
 
@@ -106,7 +107,7 @@ async def _close_live() -> None:
 
 
 class AccessManager:
-    def __init__(self, security, secrets: SecretStore, repository, *, environ: Optional[Mapping[str, str]] = None,
+    def __init__(self, security, secrets: SecretStore, repository: "ManagerRepository", *, environ: Optional[Mapping[str, str]] = None,
                  close_live: Callable[[], Awaitable[None]] = _close_live):
         """`security`: the app's SecurityConfig (changed in place). `close_live`: ends every live connection."""
         self.security = security

@@ -6,6 +6,7 @@
 import { kit } from '../../js/cards.js';
 import { errorPart } from '../../js/device-view.js';
 import { numText } from '../../js/escape.js';
+import { gapChipHtml } from '../../js/gaps.js';
 import { has } from '../../js/values.js';
 
 const { el, escapeHtml, html, icon, list, mark, text } = kit;
@@ -15,7 +16,11 @@ const info = (key, label) => `<button type="button" class="info" data-action="to
 
 // A block's title is h3.rb-t, its name in span.rb-n (a theme can style the name alone).
 
-// One meter (Download, Upload, CPU, Memory) into `box` (a div.meter): the label, the figure with its unit, the bar.
+// A figure, or in its place the chip saying why it is missing (after it, for a figure that is only approximate).
+const figure = (value, gap) => (!gap ? escapeHtml(value) : gap.kind === 'approximate' ? `${escapeHtml(value)} ${gapChipHtml(gap)}` : gapChipHtml(gap));
+
+// One meter (Download, Upload, CPU, Memory) into `box` (a div.meter): the label, the figure with its unit (or the chip
+// saying why there is none), the bar.
 function meter(box) {
   box.classList.add('meter');
   box.innerHTML = '<span class="lbl"></span><span class="val"><span data-f="v">–</span><small data-f="of"></small></span><div class="track" role="img"><div class="fill"></div></div>';
@@ -29,8 +34,8 @@ function meter(box) {
       mark(v, m.key);
       mark(unit, `${m.key}Unit`);
       mark(track, `${m.key}Load`);
-      text(v, m.value);
-      text(unit, ` ${m.unit}`);
+      html(v, figure(m.value, m.gap));
+      text(unit, m.gap && m.gap.kind !== 'approximate' ? '' : ` ${m.unit}`);
       box.style.setProperty('--mc', COLORS[m.level] || 'var(--accent)');
       box.style.setProperty('--v', `${m.pct ?? 0}%`); // the fill's share (components.css), for a theme to draw it its way
       track.setAttribute('aria-label', m.aria);
@@ -176,17 +181,19 @@ function system(box) {
 // Clients: how many are online (it opens the Local network dialog) and the split by band.
 function clients(box) {
   box.innerHTML = `<h3 class="rb-t">${icon('users', 'sm')}<span class="rb-n">Clients</span><button type="button" class="info" data-action="toggleHelp" data-help="router.clients" aria-label="About active clients">${icon('info')}</button></h3>
-    <button type="button" class="big-count stat-open" data-f="count" data-action="openNetworkModal"><b class="num" data-f="countVal">–</b><span>online</span></button>
+    <button type="button" class="big-count stat-open" data-f="count" data-action="openNetworkModal"><b class="num" data-f="countVal">–</b><span>online</span></button><span class="count-gap" data-f="countGap"></span>
     <div class="stackbar" role="img" data-f="bands"></div><div class="legend" data-f="bandLegend"></div>`;
   const count = mark(box.querySelector('[data-f=countVal]'), 'online');
+  const countGap = mark(box.querySelector('[data-f=countGap]'), 'onlineGap');
   const bands = mark(box.querySelector('[data-f=bands]'), 'bands');
   const legend = mark(box.querySelector('[data-f=bandLegend]'), 'legend');
   return {
     update(c) {
       text(count, c.count);
+      html(countGap, c.gap ? gapChipHtml(c.gap) : '');
       html(bands, c.bands.map((b) => `<i style="flex:${numText(b.n)};--c:var(${b.color})" title="${escapeHtml(b.title)}"></i>`).join(''));
       bands.setAttribute('aria-label', c.aria);
-      html(legend, c.bands.map((b) => `<span><i class="key" style="--c:var(${b.color})"></i>${escapeHtml(b.name)} <b class="num">${numText(b.n)}</b></span>`).join(''));
+      html(legend, c.bands.map((b) => `<span><i class="key" style="--c:var(${b.color})"></i>${escapeHtml(b.name)} <b class="num">${numText(b.n)}</b>${b.gap ? ` ${gapChipHtml(b.gap)}` : ''}</span>`).join(''));
     },
     unmount() {}
   };

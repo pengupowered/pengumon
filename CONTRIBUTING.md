@@ -47,13 +47,13 @@ device must be redacted before they go into a test or an issue; the guide says h
 
 - **Tests:** a fix comes with a test that fails without it. Keep tests lean: one meaningful test beats several that check
   the same thing. `scripts/test.sh` passes, and so does `scripts/test-ui.sh` when you changed anything under
-  `src/pengumon/web/` or `tests/ui/`. CI runs both on your pull request, on Linux, macOS and Windows.
+  `src/pengumon/web/` or `tests/ui/`. CI runs both on Linux, and the unit suite natively on macOS and Windows too.
 - **No new dependencies** without agreeing on it in an issue first. Dependencies are hash-locked (`requirements*.txt`, from
   the `.in` files) and checked before every release ([docs/supply-chain.md](docs/supply-chain.md)).
 - **Efficient:** Pengumon runs all day on small machines. Nothing new should run every probe round or every
   second unless it has to.
 - **Plain words** on screen and in the docs: what a home user understands, no config keys or internal ids. Dark and light
   themes and a phone width of 390 px must both work.
-- **Made-up values in tests and examples:** addresses from 192.0.2.0/24, 198.51.100.0/24 or 192.168.88.0/24, names
+- **Made-up values in tests and examples that carry data:** addresses from 192.0.2.0/24, 198.51.100.0/24 or 192.168.88.0/24, names
   like "Example-Mesh" or example-isp.net, never data from a real network.
 - **Docs:** update the docs your change affects. Leave the version number and `CHANGELOG.md` to the maintainers.

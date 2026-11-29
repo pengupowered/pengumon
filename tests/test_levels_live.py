@@ -4,14 +4,14 @@ test_grades, test_router, test_uptime and the report golden all run at the defau
 
 from types import SimpleNamespace
 
-from pengumon.analysis.incident import HopImpact, docsis_correlation
+from pengumon.incidents.inspector import HopImpact, docsis_correlation
 from pengumon.config import AppConfig
 from pengumon.devices.levels import RouterLevelsConfig
 from pengumon.engine.classifier_settings import ClassifierConfig
 from pengumon.grades import CRITICAL, GOOD, WARN
 from pengumon.incidents.model import Incident
 from pengumon.lines import docsis
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.lines.levels import LineSignalConfig
 from pengumon.reports.common import find_primary_failing_hop, material_loss_points
 from pengumon.reports.dossier import render_dossier_markdown

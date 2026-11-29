@@ -13,6 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from pengumon import __version__, paths
+from pengumon.access.tls import tls_files, tls_requested
 from pengumon.api.router import metrics_router, router as api_router
 from pengumon.state import AppState
 from pengumon.clients import component as clients
@@ -30,11 +31,10 @@ from pengumon.observability import apply_config_level, get_logger, grafana, setu
 from pengumon.observability import component as runtime
 from pengumon.observability.export import setup_telemetry
 from pengumon.observability.telemetry import fastapi_telemetry
-from pengumon.security import (SESSIONS_PATH, FileSessionStore, SecurityConfig, SecurityMiddleware, tls_files,
-                               tls_requested)
+from pengumon.security import SESSIONS_PATH, FileSessionStore, SecurityConfig, SecurityMiddleware
 from pengumon.services import component as services
 from pengumon.settings import component as settings
-from pengumon.settings import preview_component as settings_preview
+from pengumon.settings import rules_preview_component as settings_preview
 from pengumon.speedtest import component as speedtest
 from pengumon.web import assets, pages
 
@@ -73,6 +73,7 @@ async def lifespan(app: FastAPI):
     grafana.configure(os.environ)  # an invalid PENGUMON_GRAFANA_URL stops the start here
     telemetry = setup_telemetry()  # exports only when an OTLP endpoint is set (OTEL_EXPORTER_OTLP_ENDPOINT)
     paths.ensure_data_dir()  # a first start on a fresh system: the database, secrets and sessions live in it
+    paths.temp_dir()  # where the image's SQLITE_TMPDIR points: SQLite's temporary files on disk, not in memory
     config = load_config(lenient_rest=True)  # the bootstrap keys strictly; the settings come from the store
     apply_config_level(config.server.log_level)
     logger.info(f"Loaded config with {len(config.dns_probes)} DNS probes (the probe path is loaded from the database).")
@@ -168,6 +169,8 @@ def main():
     ssl = tls_options()
     proxies = proxy_options()
     setup_logging()
+    paths.ensure_data_dir()
+    storage.check_database(paths.db_path(load_config(lenient_rest=True).database.db_path))
     if ssl:
         logger.info(f"Serving HTTPS with the certificate {ssl['ssl_certfile']}")
     if proxies["proxy_headers"]:

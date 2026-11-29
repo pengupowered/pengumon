@@ -35,8 +35,10 @@ class TlsConfig(BaseModel):
 
 
 def credential_env_name(device_id: str) -> str:
-    """The <ID> in PENGUMON_DEVICE_<ID>_PASSWORD: upper case, '-' as '_' (environment names allow no '-')."""
-    return device_id.upper().replace("-", "_")
+    """The <ID> in PENGUMON_DEVICE_<ID>_PASSWORD (pengumon.secrets owns the naming of the credential variables;
+    imported here, not at module level: see the module docstring)."""
+    from pengumon.secrets import credential_env_name as name
+    return name(device_id)
 
 
 class DeviceConfig(BaseModel):

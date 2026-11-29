@@ -6,6 +6,7 @@ window. Host-app and route-change alerts: quiet hours only. The test alert: neve
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Optional
 
 from pengumon.incidents.outages import Rules
@@ -24,6 +25,9 @@ class Timing:
     moved_from: Optional[float] = None
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 class AlertPolicy:
     def __init__(self, alerts: Optional[AlertsConfig] = None, timezone: str = "UTC",
                  incidents: Optional[IncidentsConfig] = None):
@@ -37,6 +41,7 @@ class AlertPolicy:
         self.delay_seconds = float(alerts.delay_seconds)
         self.repeat_window_seconds = float(alerts.repeat_window_seconds)
         self.quiet = alerts.quiet_hours.model_copy()
+        self.new_devices = alerts.new_devices.model_copy()
         self.timezone = timezone
         self._tz = zone(timezone)
 
@@ -67,3 +72,11 @@ class AlertPolicy:
     def clock_text(self, epoch: float) -> str:
         """"03:12" in the configured zone, for "Ongoing since 03:12"."""
         return clock_text(epoch, self._tz)
+
+    def day_clock_text(self, epoch: float, now: float) -> str:
+        """"14:32" on the same local day as `now`, else "21 Nov 14:32" (English month abbreviations, configured zone)."""
+        moment, today = datetime.fromtimestamp(epoch, self._tz), datetime.fromtimestamp(now, self._tz)
+        clock = moment.strftime("%H:%M")
+        if moment.date() == today.date():
+            return clock
+        return f"{moment.day} {_MONTHS[moment.month - 1]} {clock}"

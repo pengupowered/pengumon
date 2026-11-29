@@ -307,6 +307,43 @@ async def test_probe_round_staggers_starts_and_keeps_order(monkeypatch):
         assert all(0.005 <= g <= 0.08 for g in gaps) and 0.04 <= sum(gaps) <= 0.1, gaps
 
 
+def test_round_stagger_keeps_25ms_for_a_short_path_and_fits_a_long_one_in_half_the_round():
+    from pengumon.engine.prober_settings import STAGGER_SECONDS, round_stagger
+
+    assert STAGGER_SECONDS == 0.025
+    assert round_stagger(14, 1.0) == 0.025          # today's paths: unchanged
+    assert round_stagger(20, 1.0) == 0.025          # the longest path that keeps 25 ms at a 1 s round
+    for hops in (21, 35, 40, 64, 72):               # the path editor allows 64 hops, plus DNS probes
+        gap = round_stagger(hops, 1.0)
+        assert gap < 0.025 and (hops - 1) * gap < 0.5, (hops, gap)
+    assert round_stagger(64, 10.0) == 0.025         # a long round has room for 64 at 25 ms
+    assert round_stagger(64, None) == 0.025 and round_stagger(0, 1.0) == 0.025
+
+
+async def test_a_64_hop_round_starts_its_last_probe_by_half_the_interval(monkeypatch):
+    import asyncio
+
+    from pengumon.models.probes import ProbeSample
+
+    prober = NetworkProber(backend=FakeBackend())
+    loop = asyncio.get_running_loop()
+    started = {}
+
+    async def fake_icmp(target):
+        started[target.id] = loop.time()
+        return ProbeSample(target_id=target.id, success=True, latency_ms=1.0)
+
+    monkeypatch.setattr(prober, "probe_icmp", fake_icmp)
+    targets = [TargetConfig(id=f"t{i}", name=f"T{i}", address=f"192.0.2.{i + 1}", category="public") for i in range(64)]
+    t0 = loop.time()
+    samples = await prober.execute_probe_round(targets=targets, dns_probes=[], interval=1.0)
+
+    assert len(samples) == 64
+    # 25 ms apart the last would start 1.575 s in; fitted to the round, by 0.5 s (plus the event loop's slack)
+    assert started["t63"] - t0 < 0.7, started["t63"] - t0
+    assert started["t63"] - started["t0"] > 0.3  # still staggered, not fired at once
+
+
 @pytest.mark.skipif(sys.platform not in ("linux", "darwin", "win32"), reason="no ICMP backend for this OS")
 async def test_prober_sample_from_the_real_backend():
     import os

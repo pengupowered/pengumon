@@ -8,7 +8,8 @@ from collections import Counter
 from datetime import tzinfo
 from typing import Any, Dict, List, Optional
 
-from pengumon.windows import day_cells
+from pengumon.time_windows import day_cells
+from pengumon.reports.repository_views import SpikesRepository
 
 DEFAULT_AFTER_SECONDS = 120.0  # classifier.latency_incident_after_seconds' default, for a caller without a config
 # the stages in path order (taxonomy.CAUSE_CATEGORIES): a tie in the split is listed in this order
@@ -25,7 +26,7 @@ def incident_after_seconds(config) -> float:
     return float(getattr(getattr(config, "classifier", None), "latency_incident_after_seconds", DEFAULT_AFTER_SECONDS))
 
 
-async def spike_rows(repository, start: float, end: float) -> List[Dict[str, Any]]:
+async def spike_rows(repository: "SpikesRepository", start: float, end: float) -> List[Dict[str, Any]]:
     """The spikes that started in [start, end], oldest first; none from a repository that keeps none (a test's
     stand-in)."""
     if not hasattr(repository, "latency_spikes_between"):
@@ -66,7 +67,7 @@ def summarize_spikes(rows: List[Dict[str, Any]], start: float, end: float, tz: t
     }
 
 
-async def spike_summary(repository, config, start: float, end: float, tz: tzinfo) -> Dict[str, Any]:
+async def spike_summary(repository: "SpikesRepository", config, start: float, end: float, tz: tzinfo) -> Dict[str, Any]:
     """summarize_spikes over the stored spikes of [start, end], with the config's wait."""
     return summarize_spikes(await spike_rows(repository, start, end), start, end, tz, incident_after_seconds(config))
 

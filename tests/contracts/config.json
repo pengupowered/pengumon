@@ -1,0 +1,599 @@
+{
+  "access": {
+    "type": "section"
+  },
+  "access.allow_viewers": {
+    "type": "bool"
+  },
+  "alerts": {
+    "type": "section"
+  },
+  "alerts.delay_seconds": {
+    "type": "float"
+  },
+  "alerts.min_severity": {
+    "type": "one of critical, warning"
+  },
+  "alerts.new_devices": {
+    "type": "section"
+  },
+  "alerts.new_devices.enabled": {
+    "type": "bool"
+  },
+  "alerts.new_devices.follow_quiet_hours": {
+    "type": "bool"
+  },
+  "alerts.quiet_hours": {
+    "type": "section"
+  },
+  "alerts.quiet_hours.critical_still": {
+    "type": "bool"
+  },
+  "alerts.quiet_hours.enabled": {
+    "type": "bool"
+  },
+  "alerts.quiet_hours.end": {
+    "type": "str"
+  },
+  "alerts.quiet_hours.start": {
+    "type": "str"
+  },
+  "alerts.repeat_window_seconds": {
+    "type": "float"
+  },
+  "classifier": {
+    "type": "section"
+  },
+  "classifier.busy_load_pct": {
+    "type": "float"
+  },
+  "classifier.consecutive_failures_for_incident": {
+    "type": "int"
+  },
+  "classifier.consecutive_failures_for_latency_incident": {
+    "type": "int"
+  },
+  "classifier.consecutive_successes_for_recovery": {
+    "type": "int"
+  },
+  "classifier.degraded_loss_pct": {
+    "type": "float"
+  },
+  "classifier.dns_cooldown_seconds": {
+    "type": "float"
+  },
+  "classifier.dns_degraded_loss_pct": {
+    "type": "float"
+  },
+  "classifier.dns_timeout_threshold_ms": {
+    "type": "float"
+  },
+  "classifier.down_loss_pct": {
+    "type": "float"
+  },
+  "classifier.gateway_jitter_spike_threshold_ms": {
+    "type": "float"
+  },
+  "classifier.gateway_latency_spike_threshold_ms": {
+    "type": "float"
+  },
+  "classifier.isp_latency_spike_threshold_ms": {
+    "type": "float"
+  },
+  "classifier.latency_incident_after_seconds": {
+    "type": "float"
+  },
+  "classifier.local_jitter_spike_threshold_ms": {
+    "type": "float"
+  },
+  "classifier.local_latency_spike_threshold_ms": {
+    "type": "float"
+  },
+  "classifier.path_trace_target": {
+    "type": "str"
+  },
+  "classifier.public_jitter_spike_threshold_ms": {
+    "type": "float"
+  },
+  "classifier.public_latency_spike_threshold_ms": {
+    "type": "float"
+  },
+  "classifier.window_probes": {
+    "type": "int"
+  },
+  "dashboard": {
+    "type": "section"
+  },
+  "dashboard.colors": {
+    "type": "mapping"
+  },
+  "dashboard.hidden": {
+    "type": "list"
+  },
+  "dashboard.order": {
+    "type": "list"
+  },
+  "database": {
+    "type": "section"
+  },
+  "database.db_path": {
+    "type": "str"
+  },
+  "database.incident_retention_days": {
+    "type": "int"
+  },
+  "database.latency_retention_days": {
+    "type": "int"
+  },
+  "database.line_retention_days": {
+    "type": "int"
+  },
+  "database.mesh_retention_days": {
+    "type": "int"
+  },
+  "database.retention_days": {
+    "type": "int"
+  },
+  "database.rollup_retention_days": {
+    "type": "int"
+  },
+  "database.router_retention_days": {
+    "type": "int"
+  },
+  "database.slot_retention_days": {
+    "type": "int"
+  },
+  "database.speedtest_retention_days": {
+    "type": "int"
+  },
+  "database.traffic_retention_days": {
+    "type": "int"
+  },
+  "devices": {
+    "type": "list of sections"
+  },
+  "devices[].driver": {
+    "type": "str"
+  },
+  "devices[].enabled": {
+    "type": "bool"
+  },
+  "devices[].id": {
+    "type": "str"
+  },
+  "devices[].model": {
+    "type": "str"
+  },
+  "devices[].options": {
+    "type": "mapping"
+  },
+  "devices[].poll_interval_seconds": {
+    "type": "float"
+  },
+  "devices[].tls": {
+    "type": "section"
+  },
+  "devices[].tls.ca_file": {
+    "type": "str"
+  },
+  "devices[].tls.verify": {
+    "type": "bool"
+  },
+  "devices[].url": {
+    "type": "str"
+  },
+  "devices[].username": {
+    "type": "str"
+  },
+  "discovery": {
+    "type": "section"
+  },
+  "discovery.asn_lookup": {
+    "type": "bool"
+  },
+  "discovery.background": {
+    "type": "bool"
+  },
+  "discovery.daily_check_time": {
+    "type": "str"
+  },
+  "display": {
+    "type": "section"
+  },
+  "display.default_latency_range": {
+    "type": "one of 15m, 1h, 24h, 30d, 7d, live"
+  },
+  "display.effects": {
+    "type": "bool"
+  },
+  "display.grafana_url": {
+    "type": "str"
+  },
+  "display.theme": {
+    "type": "str"
+  },
+  "display.themes": {
+    "type": "list of sections"
+  },
+  "display.themes[].description": {
+    "type": "str"
+  },
+  "display.themes[].id": {
+    "type": "str"
+  },
+  "display.themes[].modes": {
+    "type": "list"
+  },
+  "display.themes[].name": {
+    "type": "str"
+  },
+  "display.themes[].tags": {
+    "type": "list"
+  },
+  "display.themes[].tokens": {
+    "type": "mapping"
+  },
+  "dns_probes": {
+    "type": "list of sections"
+  },
+  "dns_probes[].color": {
+    "type": "str"
+  },
+  "dns_probes[].domain": {
+    "type": "str"
+  },
+  "dns_probes[].enabled": {
+    "type": "bool"
+  },
+  "dns_probes[].id": {
+    "type": "str"
+  },
+  "dns_probes[].name": {
+    "type": "str"
+  },
+  "dns_probes[].nameserver": {
+    "type": "str"
+  },
+  "dns_probes[].record_type": {
+    "type": "str"
+  },
+  "general": {
+    "type": "section"
+  },
+  "general.timezone": {
+    "type": "str"
+  },
+  "incidents": {
+    "type": "section"
+  },
+  "incidents.group_gap_minutes": {
+    "type": "int"
+  },
+  "incidents.maintenance_end": {
+    "type": "str"
+  },
+  "incidents.maintenance_start": {
+    "type": "str"
+  },
+  "line": {
+    "type": "section"
+  },
+  "line.down_mbps": {
+    "type": "float"
+  },
+  "line.isp_name": {
+    "type": "str"
+  },
+  "line.up_mbps": {
+    "type": "float"
+  },
+  "line_signal": {
+    "type": "section"
+  },
+  "line_signal.ds_power_warning_abs_dbmv": {
+    "type": "float"
+  },
+  "line_signal.ds_snr_critical_db": {
+    "type": "float"
+  },
+  "line_signal.ds_snr_warning_db": {
+    "type": "float"
+  },
+  "line_signal.uncorrectable_critical_per_minute": {
+    "type": "float"
+  },
+  "line_signal.uncorrectable_ratio_critical": {
+    "type": "float"
+  },
+  "line_signal.uncorrectable_ratio_warning": {
+    "type": "float"
+  },
+  "line_signal.uncorrectable_warning_per_minute": {
+    "type": "float"
+  },
+  "line_signal.us_power_critical_dbmv": {
+    "type": "float"
+  },
+  "line_signal.us_power_low_critical_dbmv": {
+    "type": "float"
+  },
+  "line_signal.us_power_low_warning_dbmv": {
+    "type": "float"
+  },
+  "line_signal.us_power_warning_dbmv": {
+    "type": "float"
+  },
+  "mcp": {
+    "type": "section"
+  },
+  "mcp.enabled": {
+    "type": "bool"
+  },
+  "mcp.real_names": {
+    "type": "bool"
+  },
+  "notifications": {
+    "type": "section"
+  },
+  "notifications.public_url": {
+    "type": "str"
+  },
+  "notifications.webhooks": {
+    "type": "list of sections"
+  },
+  "notifications.webhooks[].format": {
+    "type": "one of discord, json, slack"
+  },
+  "notifications.webhooks[].headers": {
+    "type": "mapping"
+  },
+  "notifications.webhooks[].id": {
+    "type": "str"
+  },
+  "notifications.webhooks[].name": {
+    "type": "str"
+  },
+  "notifications.webhooks[].timeout_seconds": {
+    "type": "float"
+  },
+  "notifications.webhooks[].url": {
+    "type": "str"
+  },
+  "privacy": {
+    "type": "section"
+  },
+  "privacy.client_details": {
+    "type": "one of full, masked, token"
+  },
+  "prober": {
+    "type": "section"
+  },
+  "prober.dns_interval_seconds": {
+    "type": "one of 1, 10, 2, 30, 5, 60"
+  },
+  "prober.dns_timeout_seconds": {
+    "type": "float"
+  },
+  "prober.hop_status": {
+    "type": "section"
+  },
+  "prober.hop_status.degraded_loss_fraction": {
+    "type": "float"
+  },
+  "prober.hop_status.dns_jitter_ms": {
+    "type": "float"
+  },
+  "prober.hop_status.dns_latency_ms": {
+    "type": "float"
+  },
+  "prober.hop_status.down_loss_fraction": {
+    "type": "float"
+  },
+  "prober.hop_status.gateway_jitter_ms": {
+    "type": "float"
+  },
+  "prober.hop_status.gateway_latency_ms": {
+    "type": "float"
+  },
+  "prober.hop_status.local_jitter_ms": {
+    "type": "float"
+  },
+  "prober.hop_status.local_latency_ms": {
+    "type": "float"
+  },
+  "prober.hop_status.public_jitter_ms": {
+    "type": "float"
+  },
+  "prober.hop_status.public_latency_ms": {
+    "type": "float"
+  },
+  "prober.interval_seconds": {
+    "type": "one of 1, 10, 2, 30, 5, 60"
+  },
+  "prober.ping_count_per_probe": {
+    "type": "int"
+  },
+  "prober.timeout_seconds": {
+    "type": "float"
+  },
+  "reports": {
+    "type": "section"
+  },
+  "reports.material_loss_points": {
+    "type": "float"
+  },
+  "router_levels": {
+    "type": "section"
+  },
+  "router_levels.cpu_warning_pct": {
+    "type": "float"
+  },
+  "router_levels.mem_critical_pct": {
+    "type": "float"
+  },
+  "router_levels.mem_warning_pct": {
+    "type": "float"
+  },
+  "router_levels.wan_critical_pct": {
+    "type": "float"
+  },
+  "server": {
+    "type": "section"
+  },
+  "server.host": {
+    "type": "str"
+  },
+  "server.log_level": {
+    "type": "one of critical, debug, error, info, warning"
+  },
+  "server.log_levels": {
+    "type": "str"
+  },
+  "server.port": {
+    "type": "int"
+  },
+  "service_checks": {
+    "type": "section"
+  },
+  "service_checks.failures_for_incident": {
+    "type": "int"
+  },
+  "service_checks.interval_seconds": {
+    "type": "float"
+  },
+  "service_checks.notify_after_seconds": {
+    "type": "float"
+  },
+  "service_checks.services": {
+    "type": "list of sections"
+  },
+  "service_checks.services[].ca_file": {
+    "type": "str"
+  },
+  "service_checks.services[].description": {
+    "type": "str"
+  },
+  "service_checks.services[].enabled": {
+    "type": "bool"
+  },
+  "service_checks.services[].id": {
+    "type": "str"
+  },
+  "service_checks.services[].name": {
+    "type": "str"
+  },
+  "service_checks.services[].notify": {
+    "type": "bool"
+  },
+  "service_checks.services[].open_url": {
+    "type": "str"
+  },
+  "service_checks.services[].timeout_seconds": {
+    "type": "float"
+  },
+  "service_checks.services[].url": {
+    "type": "str"
+  },
+  "speedtest": {
+    "type": "section"
+  },
+  "speedtest.busy_load_pct": {
+    "type": "int"
+  },
+  "speedtest.download_mb": {
+    "type": "one of 10, 100, 1000, 25, 250, 50, 500"
+  },
+  "speedtest.enabled": {
+    "type": "bool"
+  },
+  "speedtest.interval_hours": {
+    "type": "int"
+  },
+  "speedtest.librespeed_url": {
+    "type": "str"
+  },
+  "speedtest.monthly_cap_mb": {
+    "type": "int"
+  },
+  "speedtest.provider": {
+    "type": "one of cloudflare, librespeed, mlab"
+  },
+  "speedtest.slow_alert_pct": {
+    "type": "int"
+  },
+  "speedtest.upload_mb": {
+    "type": "one of 10, 25, 5, 50"
+  },
+  "speedtest.window_end": {
+    "type": "str"
+  },
+  "speedtest.window_start": {
+    "type": "str"
+  },
+  "targets": {
+    "type": "list of sections"
+  },
+  "targets[].address": {
+    "type": "str"
+  },
+  "targets[].category": {
+    "type": "one of custom, dns, gateway, isp, local, public"
+  },
+  "targets[].color": {
+    "type": "str"
+  },
+  "targets[].device_id": {
+    "type": "str"
+  },
+  "targets[].device_unlinked": {
+    "type": "bool"
+  },
+  "targets[].enabled": {
+    "type": "bool"
+  },
+  "targets[].family": {
+    "type": "one of 4, 6"
+  },
+  "targets[].group": {
+    "type": "str"
+  },
+  "targets[].http_path": {
+    "type": "str"
+  },
+  "targets[].http_scheme": {
+    "type": "one of http, https"
+  },
+  "targets[].http_verb": {
+    "type": "one of GET, HEAD"
+  },
+  "targets[].id": {
+    "type": "str"
+  },
+  "targets[].name": {
+    "type": "str"
+  },
+  "targets[].nameserver": {
+    "type": "str"
+  },
+  "targets[].port": {
+    "type": "int"
+  },
+  "targets[].probe": {
+    "type": "one of http, icmp, tcp"
+  },
+  "targets[].record_type": {
+    "type": "str"
+  },
+  "targets[].warn_latency_ms": {
+    "type": "float"
+  },
+  "uptime": {
+    "type": "section"
+  },
+  "uptime.degraded_loss_pct": {
+    "type": "float"
+  },
+  "uptime.outage_dead_minutes": {
+    "type": "int"
+  }
+}

@@ -9,14 +9,14 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from pengumon.capabilities import Capability, DriverError, LineReading, PollResult, SystemReading, WanCounters
+from pengumon.capabilities import Capability, DriverError, Gap, LineReading, PollResult, SystemReading, WanCounters
 from pengumon.devices import device as device_module
 from pengumon.devices.device import Device, classify
 from pengumon.devices.monitors import LineMonitor, RouterMonitor, UnconfiguredMessages
 from pengumon.devices.samples import device_sample
 from pengumon.devices.wan import WanRates
 from pengumon.lines.docsis import line_sample
-from pengumon.lines.docsis_model import DocsisChannel
+from pengumon.capabilities.docsis import DocsisChannel
 
 from device_helpers import Clock
 
@@ -364,6 +364,29 @@ async def test_router_monitor_reports_unmeasured_rates_as_none():
     assert repo.router == [device_sample("router", s) for s in (first, second, no_counters)]
 
 
+async def test_the_router_snapshot_carries_each_gap_with_when_it_began_and_the_summary_shows_it():
+    """capabilities.Gap to the card: `since` stays while the same gap stands and starts again when it changes or comes
+    back; `since_start` says it has been there since the first reading. Not stored with the poll."""
+    from pengumon.devices.summary import summarize_snapshot
+    repo = Repo()
+    monitor = RouterMonitor(repo, messages=MESSAGES, device_id="router")
+    cpu = Gap("refused", "The router lets root sign in, but root's permissions leave out /proc/stat.", "Fix it.")
+    wired = Gap("approximate", "Every leased wired device counts.", "Fix it.")
+    system = {Capability.ROUTER_SYSTEM: SystemReading(None, 40.0)}
+    first = await monitor.on_result(100.0, PollResult(system, gaps={"cpu": cpu}))
+    assert first.gaps == {"cpu": {"kind": "refused", "why": cpu.why, "fix": "Fix it.", "since": 100.0, "since_start": True}}
+    second = await monitor.on_result(110.0, PollResult(system, gaps={"cpu": cpu, "wired": wired}))
+    assert (second.gaps["cpu"]["since"], second.gaps["cpu"]["since_start"]) == (100.0, True)
+    assert (second.gaps["wired"]["since"], second.gaps["wired"]["since_start"]) == (110.0, False)
+    gone = await monitor.on_result(120.0, PollResult(system, gaps={"wired": wired}))
+    assert set(gone.gaps) == {"wired"} and gone.gaps["wired"]["since"] == 110.0
+    back = await monitor.on_result(130.0, PollResult(system, gaps={"cpu": Gap("refused", "Other words.", None)}))
+    assert set(back.gaps) == {"cpu"} and back.gaps["cpu"]["since"] == 130.0 and not back.gaps["cpu"]["since_start"]
+    assert summarize_snapshot(back)["gaps"] == back.gaps
+    assert "gaps" not in summarize_snapshot(await monitor.on_result(140.0, PollResult(system)))
+    assert repo.router[0] == device_sample("router", first)
+
+
 async def test_router_monitor_error_message():
     monitor = RouterMonitor(None, messages=MESSAGES)
     snap = await monitor.on_error(5.0, DriverError("unreachable", "All connection attempts failed", transport=True))
@@ -474,6 +497,25 @@ async def test_the_credentials_test_skips_the_minimum_interval_but_not_a_minute(
     assert driver.polls == 2
 
 
+async def test_a_first_password_is_tested_at_once_inside_the_floor(telemetry):
+    """Review 3, F7: an owner who fixes a device's address and enters its password again at once gets a real test, not
+    the earlier reading's "not set up": a device without a password had no sign-in to space the test from. A second
+    test within the minute is still held back."""
+    clock = Clock()
+    driver = FakeDriver()
+    device = _device(driver, clock=clock, min_interval_seconds=600.0, password_hold="enter_again")
+    await device.poll(force=True)
+    assert driver.polls == 1
+    clock.now += 5
+    device.set_credentials("admin", "typed-again", source="secrets.json (set in the dashboard)")
+    await device.poll(force=True, bypass_gate=True)
+    assert driver.polls == 2
+    clock.now += 5
+    device.set_credentials("admin", "typed-once-more", source="secrets.json (set in the dashboard)")
+    await device.poll(force=True, bypass_gate=True)
+    assert driver.polls == 2  # it had a password now: a retry within the minute waits
+
+
 async def test_without_a_minimum_interval_forced_polls_all_go_through(telemetry):
     driver = FakeDriver()
     device = _device(driver)
@@ -514,11 +556,45 @@ async def test_the_wait_doubles_with_each_failure_up_to_an_hour_and_resets(telem
     assert device._wait() == 10.0
 
 
-async def test_a_device_without_a_minimum_interval_keeps_its_pace_after_failures(telemetry):
-    device = _device(FakeDriver([httpx.ConnectTimeout("t")] * 3))
+async def test_timeouts_and_failed_connections_back_off_to_two_minutes_and_the_first_success_resets(telemetry, caplog):
+    caplog.set_level("INFO")
+    outcomes = [httpx.ConnectTimeout("t"), httpx.ConnectError("refused")] + [httpx.ReadTimeout("t")] * 6 + [GOOD]
+    clock = Clock()
+    device = _device(FakeDriver(outcomes), clock=clock)
+    waits = []
+    for _ in range(8):
+        clock.now += 20
+        await device.poll(force=True)
+        waits.append((device._wait(), device.backoff_seconds, device.consecutive_failures))
+        device._last_attempt = 0.0
+    # 10, 10, 20, 40, 80, then the cap (120 s); the first failure alone does not slow it
+    assert [w[0] for w in waits] == [10.0, 20.0, 40.0, 80.0, 120.0, 120.0, 120.0, 120.0]
+    assert [w[1] for w in waits][-1] == 110.0 and waits[-1][2] == 8  # the failures are still counted, honestly
+    clock.now += 20
+    await device.poll(force=True)
+    assert device._wait() == 10.0 and device.backoff_seconds == 0.0 and device.consecutive_failures == 0
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("Polling router (fake) failing: timeout" in m for m in messages)
+    assert any("recovered" in m and "(8 failed attempts)" in m for m in messages), messages
+
+
+async def test_only_timeouts_and_failed_connections_back_off(telemetry):
+    for outcome in (DriverError("protocol", "bad answer"), DriverError("internal", "bug"), DriverError("auth", "no")):
+        device = _device(FakeDriver([outcome] * 4))
+        for _ in range(4):
+            await device.poll(force=True)
+        assert device._wait() == 10.0, outcome.kind
+    device = _device(FakeDriver([httpx.ReadTimeout("t")] * 3 + [DriverError("protocol", "bad")] * 2))
+    for _ in range(5):
+        await device.poll(force=True)
+    assert device._wait() == 10.0  # a different failure ends the run of timeouts
+
+
+async def test_a_long_interval_is_never_shortened_by_the_cap(telemetry):
+    device = Device("router", FakeDriver([httpx.ReadTimeout("t")] * 3), FakeMonitor(), interval_seconds=300.0)
     for _ in range(3):
         await device.poll(force=True)
-    assert device._wait() == 10.0
+    assert device._wait() == 300.0
 
 
 async def test_a_refused_login_stops_the_schedule_until_the_credentials_change(telemetry, caplog):

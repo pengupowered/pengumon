@@ -11,7 +11,7 @@ from pengumon.capabilities import (
     WanCounters,
 )
 from pengumon.devices.registry import DeviceRegistry
-from pengumon.lines.docsis_model import DocsisChannel
+from pengumon.capabilities.docsis import DocsisChannel
 from pengumon.observability.gauges import GAUGES
 from pengumon.observability.module_gauges import MODULE_GAUGES
 

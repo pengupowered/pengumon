@@ -7,19 +7,30 @@ import { LIST_EDITORS } from './lists/index.js';
 import { loadAccess } from './access.js';
 import { refreshRows } from './fields.js';
 import { afterPreviewChange, hasRules, previewHtml, shown as previewShown } from './preview.js';
-import { applySearch } from './search.js';
+import { applySearch, clearSearch } from './search.js';
 import { problemList, problemSummary } from './problems.js';
-import { resetEditing } from './secrets.js';
+import { fillOpenBoxes, resetEditing } from './secrets.js';
 import { aboutHtml, LIST_HEADING, sectionHtml } from './sections.js';
 import { S, changeCount, hasProblems, listItems, listState, load, setList } from './store.js';
 import { fetchStorage } from './storage.js';
 import { savedAgo } from './versions.js';
 import { $, U, editors } from './ui.js';
+import { request } from '../../js/api.js';
 
 export async function getJson(url) {
-  const res = await fetch(url, { cache: 'no-store' });
+  const res = await request(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(res.status === 503 ? 'Settings are not ready yet. Try again in a moment.' : `${url} answered ${res.status}.`);
-  return res.json();
+  return res.data;
+}
+
+// Scrolls to a section and opens it (the jump menu, a link to #settings/<section>, a note that points at one).
+export function gotoSection(id) {
+  clearSearch();
+  const target = $(`set-sec-${id}`);
+  if (!target) return;
+  if (target.tagName === 'DETAILS') target.open = true;
+  target.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  $('settingsJump').value = id;
 }
 
 export async function fetchState() {
@@ -29,11 +40,13 @@ export async function fetchState() {
 }
 
 // ---------- the page ----------
-export function renderAll() {
+// `keepOpen`: a redraw that is not the person's doing (a late answer about the sign-in) keeps the secret boxes that are
+// open, with what was typed in them; one after a Save or an opening starts with every box closed.
+export function renderAll({ keepOpen = false } = {}) {
   const body = $('settingsBody');
   const top = body.scrollTop;
   const sections = [...S.schema.sections].sort((a, b) => a.order - b.order);
-  resetEditing();
+  if (!keepOpen) resetEditing();
   $('settingsSections').innerHTML = sections.map(sectionHtml).join('') + aboutHtml();
   const nav = [...sections.map((s) => [s.id, s.title]), ['about', 'About this install']];
   $('settingsRail').innerHTML = nav.map(([id, title]) => `<button type="button" data-action="settingsGoto" data-arg="${escapeHtml(id)}">${escapeHtml(title)}</button>`).join('');
@@ -43,6 +56,7 @@ export function renderAll() {
   refreshRows();
   updateChrome();
   applySearch();
+  fillOpenBoxes();
   body.scrollTop = top;
 }
 

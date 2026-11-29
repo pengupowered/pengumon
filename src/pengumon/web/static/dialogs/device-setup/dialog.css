@@ -6,3 +6,9 @@
 .setup-src p { margin: var(--sp-2) 0 0; }
 #setupResult:empty { display: none; }
 #deviceSetupForm .input[readonly] { color: var(--ink-3); background: var(--surface-2); }
+
+/* after a move: the address is new to the password (dialog.js) */
+#deviceSetupModal .setup-new-address { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
+#deviceSetupModal .setup-warn { display: flex; gap: var(--sp-2); align-items: flex-start; color: var(--ink-1); background: var(--warn-bg); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); margin-top: var(--sp-1); }
+#deviceSetupModal .setup-warn svg.i { flex: none; margin-top: 2px; color: var(--warn); }
+#deviceSetupModal .setup-warn code { overflow-wrap: anywhere; }

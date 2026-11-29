@@ -83,5 +83,5 @@ async def serve_dashboard(request: Request):
     settings_revision = state.settings.revision if state.settings is not None else None
     display = config.display if config is not None else DisplayConfig()
     return templates.TemplateResponse(request=request, name="index.html", context={
-        "v": ASSET_VERSIONS, "grafana_links": grafana.links(), "layout": layout, "ui": discovered_ui(), "modules": page_modules(), "preload": preload_modules(),
+        "v": ASSET_VERSIONS, "grafana_links": grafana.links(), "layout": layout, "ui": discovered_ui(), "modules": page_modules(), "preload": preload_modules(), "sources": discovered_ui().sources,
         "settings_values": settings_values, "settings_revision": settings_revision, "theme": page_theme(display)})

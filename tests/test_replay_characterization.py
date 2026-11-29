@@ -8,7 +8,7 @@ import sqlite3
 
 import pytest
 
-from pengumon.db.migrations.v014_path_versions import BASELINE_SUMMARY
+from pengumon.db.path import BASELINE_SUMMARY
 from pengumon.engine.replay import replay
 
 from test_classifier_characterization import T0

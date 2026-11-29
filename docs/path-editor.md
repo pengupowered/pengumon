@@ -25,7 +25,7 @@ the editor is open:
 - "11.2 ms · 0% loss (last minute)": the median round trip and the loss over the last 60 probes, colored like Path
   health (gray, amber, red).
 - "Not answering": no reply, and nothing after it answers either. That is a real outage (red).
-- "No reply · ignores ping (not counted as an outage)": no reply, but the hops after it answer, so traffic passes
+- "No reply · doesn't answer ping — normal for some routers, not counted as an outage": no reply, but the hops after it answer, so traffic passes
   through it. Many provider routers do this. Pengumon works it out by itself ([diagnosis.md](diagnosis.md)); there is
   nothing to set.
 - "IPv6 unavailable on this host": an IPv6 hop while this computer has no IPv6 (gray, not an error).
@@ -150,8 +150,11 @@ always did), `port` (TCP: required; HTTP: optional, 443 or 80 by default) and, f
 
 On an install that has never stored a path, the default targets (the default gateway and two public resolvers) are
 probed, discovery starts by itself (without the operator lookup, so nothing about your path leaves your computer), and
-Path health shows "Pengumon found your network path · Review". **Review** opens the editor with the draft. Until you
-Apply, the defaults keep being probed.
+the first visit's dialog shows the draft as its second step, "Check your network path": your home, your provider
+(collapsed) and beyond, each with how sure discovery is. **Use this path** applies the draft as found (what **Apply**
+below does for an unedited draft), **Edit…** opens it in this editor, and **Decide later** leaves Path health's banner,
+"Pengumon found your network path · Review", as the reminder; **Review** opens the editor with the draft too. Until you
+Apply, the defaults keep being probed. A dashboard opened later, with no path applied yet, shows the banner only.
 
 ## Upgrading
 

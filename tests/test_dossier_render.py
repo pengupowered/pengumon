@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.lines.docsis import channel_finding
 from pengumon.reports.dossier import DossierFacts, hop_note, render_dossier_markdown
 from pengumon.reports.speed import summarize

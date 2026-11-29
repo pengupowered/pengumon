@@ -17,7 +17,7 @@ from pengumon.engine.line_load import line_status, live_part as line_part
 from pengumon.engine.loop import check_live_parts, probe_background_worker
 from pengumon.devices.snapshots import RouterMetricsSnapshot
 from pengumon.incidents.model import Incident, SystemDiagnosis
-from pengumon.lines.docsis_model import DocsisChannel
+from pengumon.capabilities.docsis import DocsisChannel
 
 from device_helpers import build_modem, build_router
 
@@ -53,9 +53,11 @@ def test_a_router_summary_carries_the_uptime_the_temperature_and_the_wan_link():
     blank them a second after the first full reading."""
     reg, modem, router = registry()
     router.monitor.latest_snapshot = RouterMetricsSnapshot(timestamp=101.0, status="healthy", uptime_s=7234, cpu_temp_c=64.1,
-                                                           wan_link_mbps=2500)
+                                                           wan_link_mbps=2500, wan_link_read_at=41.0)
     summary = LiveSummaries(reg).current()["wifi"]
     assert (summary["uptime_s"], summary["cpu_temp_c"], summary["wan_link_mbps"]) == (7234, 64.1, 2500)
+    assert summary["wan_link_read_at"] == 41.0  # read every 15 minutes: the card says how old it is
+    assert "wan_link_read_at" not in router.monitor.latest_snapshot.model_dump()  # live only, never in history rows
     router.monitor.latest_snapshot = RouterMetricsSnapshot(timestamp=111.0, status="healthy", wan_link_mbps=0)
     assert LiveSummaries(reg).current()["wifi"]["wan_link_mbps"] == 0  # 0 is "no link", not "not reported"
 
@@ -154,7 +156,7 @@ async def test_the_worker_publishes_devices_line_and_the_incidents_version(tmp_p
         def probing_problem(self):
             return None
 
-        async def execute_probe_round(self, targets, dns_probes):
+        async def execute_probe_round(self, targets, dns_probes, interval=None):
             return []
 
     class Classifier:
@@ -192,7 +194,7 @@ async def test_the_worker_does_not_classify_while_no_pings_can_be_sent(tmp_path)
         def probing_problem(self):
             return ("no ICMP", "echo fix")
 
-        async def execute_probe_round(self, targets, dns_probes):
+        async def execute_probe_round(self, targets, dns_probes, interval=None):
             return []
 
     class Classifier:

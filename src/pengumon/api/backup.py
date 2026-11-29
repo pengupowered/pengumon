@@ -2,7 +2,7 @@
 
 The database only, never secrets.json or the sessions file (`pengumon backup` copies those too). It holds the
 household's whole history, so only someone who may edit gets it (a viewer and the read token are refused twice: the
-path is in VIEWER_POLICY.deny, and the handler asks `can_edit`). Rate limited (2 per 10 minutes) and one at a time (429
+path is in VIEWER_POLICY.deny, and the handler asks `require_editor`). Rate limited (2 per 10 minutes) and one at a time (429
 while one is being made or sent).
 
 The copy is made with VACUUM INTO on a read-only connection in a worker thread (db/snapshot.py) into a private
@@ -24,12 +24,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.responses import StreamingResponse
 
 from pengumon import __version__
-from pengumon.api.common import StateDep
+from pengumon.api.common import StateDep, require_repository
 from pengumon.db.snapshot import snapshot_database
 from pengumon.db.backup_temp import BACKUP_TEMP_FOLDER, backup_temp_dir, remove_backup_leftovers
 from pengumon.observability import get_logger
 from pengumon.observability.telemetry import api_rate_limited, db_backup_duration, db_backup_size, db_backups
-from pengumon.security import can_edit, rate_limit
+from pengumon.security import rate_limit, require_editor
 
 router = APIRouter(prefix="/api")
 _log = get_logger(__name__)
@@ -117,10 +117,8 @@ async def get_backup(request: Request, state: StateDep):
     attachment). Only for someone who may edit (the middleware refuses a viewer with 401 and the read token with 403;
     this check is the second). 429 while another copy is being made or sent (and past 2 in 10 minutes), 507 when the
     disk has less free space than the database is large."""
-    if not can_edit(request):
-        raise HTTPException(status_code=403, detail="Sign in with the password to download a backup")
-    if not state.repository:
-        raise HTTPException(status_code=503, detail="Repository not initialized")
+    require_editor(request, "Sign in with the password to download a backup")
+    require_repository(state)
     db = Path(state.repository.db_path)
     if backup_running.locked():
         api_rate_limited.add(1, {"bucket": "backup_busy"})
@@ -148,6 +146,10 @@ async def get_backup(request: Request, state: StateDep):
                        f"{free // 1_000_000} MB is free in {folder}")
         target = folder / f"backup-{secrets.token_hex(8)}.db"
         started = time.perf_counter()
+        try:  # the probe samples still in memory (up to sample_flush_seconds) go into the copy too
+            await state.repository.flush_samples()
+        except Exception:
+            pass  # logged by flush_samples; the copy holds what is committed
         try:
             await asyncio.to_thread(snapshot_database, db, target)
             copied = (await asyncio.to_thread(target.stat)).st_size

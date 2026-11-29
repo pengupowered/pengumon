@@ -7,10 +7,10 @@ from fastapi import APIRouter, Request
 from pengumon.api.common import StateDep
 from pengumon.capabilities import Capability
 from pengumon.db.oldest import TABLES, oldest_stored
-from pengumon.preview import from_request, viewer_registry
+from pengumon.devices.preview import from_request, viewer_registry
 
 # The kinds of data a device brings, by the capabilities that store them: under a preview without that device
-# (pengumon.preview), null as on an installation that never had it.
+# (pengumon.devices.preview), null as on an installation that never had it.
 DEVICE_KINDS = {"router": (Capability.WAN_COUNTERS, Capability.ROUTER_SYSTEM), "mesh": (Capability.MESH,),
                 "line": (Capability.ACCESS_LINE,), "traffic": (Capability.TRAFFIC_USAGE,)}
 

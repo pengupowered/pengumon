@@ -13,6 +13,11 @@ from pengumon.db.schema import (
 from pengumon.db.samples import DEVICE_SAMPLE_COLUMNS, LINE_SAMPLE_COLUMNS, DeviceSample, LineSample
 
 
+# Polls waiting for the probe flush (buffer_device_sample): at most this many (a day of 10 s polls of ten devices); the
+# oldest go first when writes keep failing.
+DEVICE_BUFFER_MAX = 10_000
+
+
 class PackSamples:
     """The device polls of a window as one tuple per column (time order), for the AI pack: the columns its
     contributions read and nothing else (no device id, error message, model or client_count). A week of polls is 60k
@@ -57,9 +62,54 @@ class DeviceQueries:
             await db.execute(UPSERT_DEVICE_ROLLUP_15M_FROM_1M,
                              (minute // 15 * 15, (minute // 15 + 1) * 15, sample.device_id))
 
+    async def buffer_device_sample(self, sample: DeviceSample):
+        """What a monitor stores a poll with: like insert_device_sample, but the poll waits in memory and is written by
+        the next probe flush, in that transaction (`sample_flush_seconds`, 30 s: one commit for the probes and the router
+        instead of one more every poll; every read of the device's readings writes what waits first). Without that
+        setting (0) it is written at once, as insert_device_sample does. Differences: a repeated (device, time) is
+        ignored, not refused, and a poll is lost with the probes' samples on a power cut."""
+        if self.sample_flush_seconds <= 0:
+            return await self.insert_device_sample(sample)
+        now = time.monotonic()
+        if self._device_buffer and now - (self._device_buffered_at or now) >= 2 * self.sample_flush_seconds:
+            await self.flush_device_samples()  # (probing stopped, or its flush keeps failing: do not wait for it)
+        if not self._device_buffer:
+            self._device_buffered_at = now
+        self._device_buffer.append(sample)
+        if len(self._device_buffer) > DEVICE_BUFFER_MAX:  # (writes have been failing for hours)
+            del self._device_buffer[:len(self._device_buffer) - DEVICE_BUFFER_MAX]
+
+    async def flush_device_samples(self):
+        """Writes the polls that wait in memory, in a transaction of their own (the probe flush writes them in its own)."""
+        if not self._device_buffer:
+            return
+        batch, self._device_buffer = self._device_buffer, []
+        try:
+            async with self._db.write() as db:
+                await self._write_device_batch(db, batch)
+        except Exception:
+            self._device_buffer = batch + self._device_buffer
+            raise
+
+    async def _write_device_batch(self, db, batch: List[DeviceSample]) -> None:
+        """The polls and, per device, the rollup minutes and quarters they touch, as insert_device_sample does for one."""
+        await db.executemany(self._DEVICE_INSERT.replace("INSERT INTO", "INSERT OR IGNORE INTO", 1),
+                             [astuple(s) for s in batch])
+        spans: dict = {}
+        for s in batch:
+            lo, hi = spans.get(s.device_id, (s.ts, s.ts))
+            spans[s.device_id] = (min(lo, s.ts), max(hi, s.ts))
+        for device_id, (first, last) in spans.items():
+            first_minute, last_minute = int(first // 60), int(last // 60)
+            await db.execute(UPSERT_DEVICE_ROLLUP_1M_FROM_SAMPLES,
+                             (first_minute * 60, (last_minute + 1) * 60, device_id))
+            await db.execute(UPSERT_DEVICE_ROLLUP_15M_FROM_1M,
+                             (first_minute // 15 * 15, (last_minute // 15 + 1) * 15, device_id))
+
     async def get_device_samples(self, device_id: str, start_time: float, end_time: float,
                                  padding_seconds: float = 0.0) -> List[DeviceSample]:
         """The device's polls with start_time - padding_seconds <= ts <= end_time + padding_seconds, oldest first."""
+        await self.flush_device_samples()
         async with self._db.read() as db:
             async with db.execute(
                 f"{self._DEVICE_SELECT} WHERE device_id = ? AND ts >= ? AND ts <= ? ORDER BY ts",
@@ -70,6 +120,7 @@ class DeviceQueries:
     async def get_device_pack_samples(self, device_id: str, start_time: float, end_time: float,
                                       padding_seconds: float = 0.0) -> PackSamples:
         """get_device_samples for the AI pack: the same polls in the same order, only the PackSamples columns."""
+        await self.flush_device_samples()
         async with self._db.read() as db:
             async with db.execute(
                 f"SELECT {', '.join(PackSamples.COLUMNS)} FROM device_samples "
@@ -90,6 +141,7 @@ class DeviceQueries:
         Where the tiers are read, a bucket narrower than the tier (60 s, 900 s) is widened to it, and the start of the
         range is rounded out to the whole minute (quarter) it falls in."""
         b = max(1, int(bucket_seconds))
+        await self.flush_device_samples()
         async with self._db.read() as db:
             async with db.execute("SELECT MIN(minute) FROM device_rollup_1m WHERE device_id = ?", (device_id,)) as c:
                 floor = (await c.fetchone())[0]
@@ -157,6 +209,7 @@ class DeviceQueries:
         """The device ids that have rows in device_samples or line_samples, sorted. A loose index scan: one seek per
         distinct id on the (device_id, ts) primary key and index, never a scan of the rows."""
         ids = set()
+        await self.flush_device_samples()
         async with self._db.read() as db:
             for table in ("device_samples", "line_samples"):
                 async with db.execute(
@@ -171,6 +224,7 @@ class DeviceQueries:
                             end_time: float) -> List[Tuple[float, float, float]]:
         """(ts, rx_mbps, tx_mbps) of the device's polls with start_time <= ts <= end_time, oldest first. Polls without
         a measured rate (stored as NULL) are left out, not counted as an idle line."""
+        await self.flush_device_samples()
         async with self._db.read() as db:
             async with db.execute(
                 f"SELECT ts, wan_rx_mbps, wan_tx_mbps FROM device_samples WHERE {self._MEASURED} AND ts <= ? "
@@ -187,6 +241,7 @@ class DeviceQueries:
 
         The rank is read from whichever end is nearer: SQLite keeps only LIMIT + OFFSET rows while sorting, so the
         99.9th percentile of a week of 10 s polls sorts 60 rows instead of 60,000 (about 4x faster)."""
+        await self.flush_device_samples()
         async with self._db.read() as db:
             async with db.execute(f"SELECT COUNT(*) FROM device_samples WHERE {self._MEASURED}",
                                   (device_id, since)) as cursor:

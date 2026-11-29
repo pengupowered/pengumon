@@ -11,6 +11,8 @@ import { chartStyle, token } from './chart-theme.js';
 import { has } from './values.js';
 
 const barsWanted = () => chartStyle()?.spark === 'bars';
+// The theme's sparkline style ('bars' or 'line'): a caller that skips an unchanged sparkline draws again when it changes.
+export const sparkStyle = () => (barsWanted() ? 'bars' : 'line');
 
 let lossColor = ''; // the --crit token, read once per theme
 document.addEventListener('themechange', () => { lossColor = ''; });
@@ -101,6 +103,18 @@ export function sparkSvg(vals, level = 'good', { h = 30, w = 120, id: series = l
     }).join('');
     return `<svg class="spark bars" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>`;
   }
+  const g = lineGeometry(vals, w, h);
+  const id = `sg-${String(series).replace(/[^\w-]/g, '_')}`;
+  const ticks = vals.map((v, i) => (has(v) ? '' : `<rect x="${(g.X(i) - 0.8).toFixed(1)}" y="${h - 6}" width="1.6" height="6" fill="var(--crit)"/>`)).join('');
+  // data-line: the markup can be patched in place by patchSpark (no lost-probe ticks, so the shapes are only paths and the dot)
+  return `<svg class="spark"${ticks ? '' : ` data-line="${level}|${id}"`} viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".28"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>`
+    + `<path d="${g.d}L${g.lastX}Z" fill="url(#${id})"/><path d="${g.d}" fill="none" stroke="${c}" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${ticks}`
+    + `<circle cx="${g.cx}" cy="${g.cy}" r="2.2" fill="${c}"/></svg>`;
+}
+
+// The line sparkline's numbers: the path (`d`, pen up over a lost probe), the closing corner of its wash (`lastX`: the
+// bottom edge from the newest value back to the first) and the dot on the newest value.
+function lineGeometry(vals, w, h) {
   const n = Math.max(2, vals.length);
   const mx = Math.max(...vals.filter(has)) * 1.15 || 1;
   const X = (i) => (i / (n - 1)) * (w - 2) + 1;
@@ -112,12 +126,26 @@ export function sparkSvg(vals, level = 'good', { h = 30, w = 120, id: series = l
     d += `${pen ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`;
     pen = true;
   });
-  const id = `sg-${String(series).replace(/[^\w-]/g, '_')}`;
   const first = vals.findIndex(has);
   let last = vals.length - 1;
   while (!has(vals[last])) last--;
-  const ticks = vals.map((v, i) => (has(v) ? '' : `<rect x="${(X(i) - 0.8).toFixed(1)}" y="${h - 6}" width="1.6" height="6" fill="var(--crit)"/>`)).join('');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".28"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>`
-    + `<path d="${d}L${X(last).toFixed(1)} ${h}L${X(first).toFixed(1)} ${h}Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${c}" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${ticks}`
-    + `<circle cx="${X(last).toFixed(1)}" cy="${Y(vals[last]).toFixed(1)}" r="2.2" fill="${c}"/></svg>`;
+  return { X, d, lastX: `${X(last).toFixed(1)} ${h}L${X(first).toFixed(1)} ${h}`, cx: X(last).toFixed(1), cy: Y(vals[last]).toFixed(1) };
+}
+
+// Redraws a line sparkline that sparkSvg made, in place: the new samples set the paths and the dot, with no markup to
+// parse and no nodes to build (a path node's sparkline moves on every live message). False when the box does not hold
+// one that fits (first draw, another level or series, lost probes, bars, no data): then the caller writes sparkSvg's markup.
+export function patchSpark(box, vals, level, series, { h = 30, w = 120 } = {}) {
+  const svg = box.firstElementChild;
+  const id = `sg-${String(series).replace(/[^\w-]/g, '_')}`;
+  if (!svg || svg.dataset.line !== `${level}|${id}` || barsWanted() || !vals || vals.length < 2 || !vals.every(has)) return false;
+  const g = lineGeometry(vals, w, h);
+  const paths = svg.querySelectorAll('path');
+  const dot = svg.querySelector('circle');
+  if (paths.length !== 2 || !dot) return false;
+  paths[0].setAttribute('d', `${g.d}L${g.lastX}Z`);
+  paths[1].setAttribute('d', g.d);
+  dot.setAttribute('cx', g.cx);
+  dot.setAttribute('cy', g.cy);
+  return true;
 }

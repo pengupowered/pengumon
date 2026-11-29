@@ -7,7 +7,11 @@ changes until you press Apply there. It runs
 
 - **by itself on the first run**, when no path has ever been applied (once per server process: restarting Pengumon
   before you Apply runs it again): with the operator lookup off, so nothing about your path leaves your computer (see
-  below), and the result is offered as "Pengumon found your network path · Review";
+  below), and the result is offered as "Pengumon found your network path · Review" and, on the very first visit, as the
+  second step of the first-run dialog, "Check your network path", where **Use this path** applies the draft as found,
+  **Edit…** opens it in the path editor and **Decide later** keeps the banner. The dialog groups the draft by role
+  (your home, your provider, beyond) and shows how sure discovery is of each group and each stop; it uses what discovery
+  already knows (the role and the confidence of each hop) and starts nothing of its own: it shares the one first-run run;
 - **when you ask**, with **Rediscover** in the path editor, where the operator lookup is a box that is ticked by
   default;
 - **quietly in the background**, once a day and after an incident ends, to tell you when your network path

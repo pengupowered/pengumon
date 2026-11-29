@@ -77,6 +77,34 @@ export const steps = [
     eq("writes to the header over three messages that change nothing", writes.join("; "), "");
   }],
 
+  ["a node's sparkline moves with the samples in place (the same svg, its paths and dot set), and is written whole again when the samples start to have lost probes", async ({ eq, nextMessages, ok, page, showCard, waitCount }) => {
+    await showCard("diagnosis");
+    await waitCount("#pathChain .node[data-node]", 3);
+    await page.evaluate(() => {
+      let k = 0;
+      window.__smokeMutate = (d) => {
+        k++; // a new set of samples with every message
+        d.targets.forEach((t) => Object.assign(t, { recent_latencies: Array.from({ length: 60 }, (_, i) => 5 + ((i + k) % 7)), last_ms: 6, status: "up", loss_pct: 0, loss_recent_pct: 0 }));
+      };
+    });
+    await nextMessages(2);
+    const mark = (set) => page.evaluate((set) => {
+      const svg = document.querySelector("#pathChain .node[data-node] .node-spark svg");
+      if (set) svg.dataset.mark = "same"; // an attribute the page does not write: a new svg element does not have it
+      return { line: svg.querySelectorAll("path")[1].getAttribute("d"), dot: svg.querySelector("circle").getAttribute("cx") + "," + svg.querySelector("circle").getAttribute("cy"), mark: svg.dataset.mark };
+    }, set);
+    const before = await mark(true);
+    await nextMessages(3);
+    const after = await mark(false);
+    eq("the same svg element is kept (it was not rewritten)", after.mark, "same");
+    ok("the line moved with the samples", after.line !== before.line);
+    ok("the dot moved", after.dot !== before.dot);
+    await page.evaluate(() => { window.__smokeMutate = (d) => d.targets.forEach((t) => Object.assign(t, { recent_latencies: [5, 6, null, 7, 8, null, 9], last_ms: 9, status: "up", loss_pct: 0, loss_recent_pct: 0 })); });
+    await nextMessages(2);
+    eq("lost probes are drawn as ticks, in a new svg", await page.$eval("#pathChain .node[data-node] .node-spark svg", (e) => `${e.dataset.mark || "new"}|${e.querySelectorAll("rect").length}`), "new|2");
+    await page.evaluate(() => { window.__smokeMutate = null; });
+  }],
+
   ["while this host cannot send pings, the path's nodes say Not probed (not No reply) and are not drawn as down", async ({ eq, page, showCard, until, waitCount }) => {
     await showCard("diagnosis"); // Path health is not drawn while it is off screen
     await waitCount("#pathChain .node[data-node]", 3);
@@ -215,7 +243,7 @@ export const steps = [
     const long = await chain();
     eq("nine ISP hops fold into one node", long.kinds.join(">"), "Router>Gateway>ISP · 9>Internet");
     ok("nothing overflows or is cut", !long.overflow && !long.cut);
-    ok("the folded node says what it holds", /9 hops, 8 answer · 1 ignores ping/.test(await text('#pathChain .node[data-node="ISP:run"] .node-name')));
+    ok("the folded node says what it holds", /9 hops, 8 answer · 1 doesn't answer ping/.test(await text('#pathChain .node[data-node="ISP:run"] .node-name')));
     ok("the header pill counts no loss from the hop that ignores ping", !/loss/.test(await text("#statusPillMetrics")));
     eq("the custom target is under the chain", await page.$$eval("#pathExtra:not([hidden]) .pe", (els) => els.map((e) => e.textContent).join()), "Example NAS0.4 ms");
     await mutate(3);
@@ -226,7 +254,7 @@ export const steps = [
       const next = document.querySelector("#pathChain .link[data-link='ISP:x_isp2'] .delta");
       return { cls: node.className, word: node.querySelector(".node-st").title, broken: link.classList.contains("broken"), next: next.textContent };
     });
-    ok("a hop that ignores ping is neutral, not down", /st-unknown/.test(quiet.cls) && !/alert/.test(quiet.cls) && quiet.word === "Ignores ping" && !quiet.broken);
+    ok("a hop that ignores ping is neutral, not down", /st-unknown/.test(quiet.cls) && !/alert/.test(quiet.cls) && quiet.word === "No ping answer" && !quiet.broken);
     eq("the next link counts from the last hop that answered (5 ms to 7 ms)", quiet.next, "+2.0 ms");
     await showCard("matrix"); // not drawn while it is off screen
     await until(() => [...document.querySelectorAll("#hopMatrixBody tr")].some((r) => /no ping/.test(r.textContent)));
@@ -265,7 +293,7 @@ export const steps = [
       ok("no sideways scroll", wide <= 1);
     });
   }],
-  ["the always-on animations (flowing wire dashes, pulsing status dots) only animate transform and opacity, so they run on the compositor", async ({ eq, ok, page, showCard, until, waitCount }) => {
+  ["the always-on animations (flowing wire dashes, pulsing status dots) only animate transform and opacity, so they run on the compositor", async ({ eq, motion, ok, page, showCard, until, waitCount }) => motion(async () => {
     await showCard("diagnosis"); // Path health is not drawn while it is off screen
     await waitCount("#pathChain .node[data-node]", 3);
     await until(() => document.querySelector("#pathChain.is-live") !== null && document.querySelector("#pathChain .link:not(.broken) .wirebox") !== null);
@@ -279,7 +307,7 @@ export const steps = [
     // a broken link has no moving dashes
     const live = await page.$eval("#pathChain .link:not(.broken) .wirebox", (e) => getComputedStyle(e, "::after").animationName);
     eq("a live link's strip is animated", live, "flow");
-  }],
+  })],
 
   ["Path health: a failed route check leaves a standing line (when, why, which check the path is from), with or without unreviewed changes, and it goes when a check succeeds", async ({ eq, ok, page, stubFetch, text, until, waitText }) => {
     const at = Math.floor(Date.now() / 1000);

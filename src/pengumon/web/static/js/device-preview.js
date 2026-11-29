@@ -42,7 +42,7 @@ export function startPreview(modes, names = {}) {
 }
 
 // "without the Example modem (modem), with the Example router (router) as a basic UPnP router": what the bar says.
-export function previewWords(modes, names = labels()) {
+function previewWords(modes, names = labels()) {
   const name = (id) => (names[id] ? `the ${names[id]} (${id})` : id);
   const and = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]);
   const absent = Object.keys(modes).filter((id) => modes[id] === 'absent').map(name);

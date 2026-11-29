@@ -141,7 +141,8 @@ async def test_the_first_round_backfills_24_hours_a_few_requests_per_poll():
 
 
 async def test_a_poll_makes_at_most_a_few_extra_requests():
-    """The appGet request, then at most REQUESTS_PER_POLL statistics pages (status pages and traffic share them)."""
+    """The appGet request, then at most REQUESTS_PER_POLL statistics pages (status pages and traffic share them). The
+    first poll asks for both status pages (the link speed is due), the most a poll can ask."""
     clock = Clock(T0 + 19 * 60)
     device, fake = make(clock)
     extra = []
@@ -150,7 +151,7 @@ async def test_a_poll_makes_at_most_a_few_extra_requests():
         await device.driver.poll()
         extra.append(sum(1 for _, p, _ in fake.requests[before:] if p.endswith(".asp")))
         clock.now += 10
-    assert max(extra) == stats.REQUESTS_PER_POLL == 3 and sum(extra) == 2 * 5 + 3 + 2 * 7
+    assert max(extra) == stats.REQUESTS_PER_POLL == 3 and sum(extra) == 1 + 5 + 3 + 2 * 7  # ports once, temperature 5x
 
 
 async def test_a_round_whose_newest_hour_is_unchanged_stops_after_one_request():
@@ -298,8 +299,9 @@ async def test_uptime_link_and_temperature_come_with_the_client_list_not_every_p
     systems = [r.readings[Capability.ROUTER_SYSTEM] for r in results]
     assert (systems[0].uptime_s, systems[0].wan_link_mbps, systems[0].cpu_temp_c) == (UPTIME_S, 2500, 64.1)
     assert all(s.uptime_s is None and s.wan_link_mbps is None for s in systems[1:6])
-    assert systems[6].uptime_s == UPTIME_S  # the next client-list read, a minute later
-    assert fake.count("ajax_ethernet_ports.asp") == 2 and fake.count("ajax_coretmp.asp") == 2
+    assert systems[6].uptime_s == UPTIME_S and systems[6].cpu_temp_c == 64.1  # the next client-list read, a minute later
+    assert systems[6].wan_link_mbps is None  # the link speed waits its 15 minutes
+    assert fake.count("ajax_ethernet_ports.asp") == 1 and fake.count("ajax_coretmp.asp") == 2
     # a page is given up after PAGE_TIMEOUT_SECONDS (the polls' own request keeps the client's timeout)
     assert fake.timeouts["ajax_coretmp.asp"] == stats.PAGE_TIMEOUT_SECONDS == 2.0 and fake.timeouts["appGet.cgi"] == 5.0
 
@@ -308,21 +310,68 @@ async def test_a_status_page_the_router_lacks_is_a_quiet_none_asked_again_a_day_
     clock = Clock(T0)
     fake = FakeAsus(Clock(T0), pages={"ajax_coretmp.asp": None})
     fake.clock = clock
-    device, _ = make(clock, fake, traffic_usage=False)
+    device, _ = make(clock, fake, traffic_usage=False, wan_link_interval_seconds=300)
     results = await run_polls(device, clock, 600)
     assert all(r.readings[Capability.ROUTER_SYSTEM].cpu_temp_c is None for r in results)
     assert not any(Capability.ROUTER_SYSTEM in r.missing for r in results)
-    assert fake.count("ajax_coretmp.asp") == 1 and fake.count("ajax_ethernet_ports.asp") == 10
+    assert fake.count("ajax_coretmp.asp") == 1 and fake.count("ajax_ethernet_ports.asp") == 2
     assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
+
+
+async def test_the_ports_page_is_read_every_15_minutes_not_with_every_client_list():
+    """ajax_ethernet_ports.asp hung a real router's web server for about 7 minutes now and then (the 0.27 regression,
+    when it was read with every client list): it is read every wan_link_interval_seconds (900 by default, 300 at the
+    least, 0 never), and the polls in between have no link speed of their own (the snapshot keeps the last one)."""
+    clock = Clock(T0 + 10 * 60)
+    device, fake = make(clock)
+    results = await run_polls(device, clock, 2 * HOUR)
+    assert fake.count("ajax_ethernet_ports.asp") == 8 and fake.count("ajax_coretmp.asp") == 120
+    links = [i for i, r in enumerate(results) if r.readings[Capability.ROUTER_SYSTEM].wan_link_mbps == 2500]
+    assert links == list(range(0, 720, 90))  # polls 0, 90, 180, ...: every 900 s
+    model = AsusWrtDriver.options_model
+    assert model.model_validate({}).wan_link_interval_seconds == 900
+    assert model.model_validate({"wan_link_interval_seconds": 300}).wan_link_interval_seconds == 300
+    for bad in (299, 10, -1):
+        with pytest.raises(ValueError, match="0 \\(never\\) or at least 300"):
+            model.model_validate({"wan_link_interval_seconds": bad})
+    clock = Clock(T0 + 10 * 60)
+    device, fake = make(clock, wan_link_interval_seconds=0)
+    results = await run_polls(device, clock, HOUR)
+    assert fake.count("ajax_ethernet_ports.asp") == 0 and fake.count("ajax_coretmp.asp") == 60
+    assert all(r.readings[Capability.ROUTER_SYSTEM].wan_link_mbps is None for r in results)
+
+
+@pytest.mark.parametrize("stuck", ["ajax_ethernet_ports.asp", "ajax_coretmp.asp"])
+async def test_a_status_page_that_does_not_answer_in_time_ends_the_polls_statistics_and_waits_a_day(stuck, caplog):
+    """A router whose web server is stuck on a page answers nothing else: after the timeout that poll asks for no other
+    page (neither status nor traffic), and the page is not asked for again for a day (said once, as a warning). The
+    poll itself keeps what the appGet request read."""
+    clock = Clock(T0 + 19 * 60)  # a traffic round is due at once
+    fake = FakeAsus(clock, pages={stuck: httpx.ReadTimeout("timed out")})
+    device, _ = make(clock, fake)
+    first = await device.driver.poll()
+    pages = ["ajax_ethernet_ports.asp", "ajax_coretmp.asp"]
+    assert fake.paths() == ["appGet.cgi"] + pages[:pages.index(stuck) + 1]  # nothing after the page that timed out
+    assert Capability.WAN_COUNTERS in first.readings and Capability.CLIENT_INVENTORY in first.readings
+    clock.now += 10
+    await run_polls(device, clock, stats.UNSUPPORTED_RECHECK_SECONDS - 60, step=60.0)
+    assert fake.count(stuck) == 1 and fake.count("getWanTraffic.asp") > 0  # the traffic round goes on later
+    other = ({"ajax_ethernet_ports.asp", "ajax_coretmp.asp"} - {stuck}).pop()
+    assert fake.count(other) > (1000 if other == "ajax_coretmp.asp" else 90)  # the other page is still read at its pace
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings == [f"The router did not answer {stuck} in time; not asking for it again for a day"]
+    clock.now += 120
+    await run_polls(device, clock, 120)
+    assert fake.count(stuck) == 2  # a day later it is asked for again
 
 
 # --- the request budget ---------------------------------------------------------------------------------------------
 
-async def budget(interval: float, changing):
+async def budget(interval: float, changing, **options):
     """Requests per hour of steady polling (10 s polls, client list every 60 s): the hour after the first round."""
     clock = Clock(T0 + 30 * 60)
     fake = FakeAsus(clock, changing=changing)
-    device, _ = make(clock, fake, traffic_interval_seconds=interval)
+    device, _ = make(clock, fake, traffic_interval_seconds=interval, **options)
     await run_polls(device, clock, 30 * 60)  # the first round and its backfill are done
     fake.requests.clear()
     await run_polls(device, clock, HOUR)
@@ -336,13 +385,17 @@ async def test_the_request_budget_per_hour(capsys):
     quiet = await budget(3600, ())
     busy = await budget(3600, tuple(MACS))
     minute = await budget(60, tuple(MACS))
+    off = await budget(3600, (), wan_link_interval_seconds=0)
     with capsys.disabled():
-        print(f"\nper hour: default, no client changed {quiet}; default, all changed {busy}; 60 s, all changed {minute}")
-    assert quiet == {"appGet": 360, "status pages": 120, "traffic": 3}
-    assert busy == {"appGet": 360, "status pages": 120, "traffic": 3 + 2 * 7}
+        print(f"\nper hour: default, no client changed {quiet}; default, all changed {busy}; 60 s, all changed {minute}; "
+              f"link speed off, no client changed {off}")
+    # status pages: the temperature with every client list (60), the link speed every 15 minutes (4)
+    assert quiet == {"appGet": 360, "status pages": 64, "traffic": 3}
+    assert busy == {"appGet": 360, "status pages": 64, "traffic": 3 + 2 * 7}
     # at 60 s: one request a minute; when the hour turns, the totals and the apps twice (the router's newest slot is
     # empty for a minute, then published), and every changed client once
-    assert minute == {"appGet": 360, "status pages": 120, "traffic": 60 + 2 + 2 + 2 * 7}
+    assert minute == {"appGet": 360, "status pages": 64, "traffic": 60 + 2 + 2 + 2 * 7}
+    assert off == {"appGet": 360, "status pages": 60, "traffic": 3}
 
 
 # --- hostile answers (0.27 security review) -------------------------------------------------------------------------
@@ -465,7 +518,8 @@ async def test_a_page_longer_than_the_cap_is_not_read_past_it_and_says_so_once(c
         return fake(request)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(router))
-    device = build_router(username="u", password="p", client=client, clock=clock, wall_clock=clock, options={})
+    device = build_router(username="u", password="p", client=client, clock=clock, wall_clock=clock,
+                          options={})
     device.driver._token = "tok"
     with caplog.at_level(logging.INFO, logger="pengumon.drivers.asuswrt"):
         results = await run_polls(device, clock, 3 * HOUR)

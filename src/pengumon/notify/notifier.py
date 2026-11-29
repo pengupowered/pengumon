@@ -38,6 +38,8 @@ from pengumon.secrets import SECRETS_DIR, SecretStore
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pengumon.clients.alert_queue import DeviceAlertQueue
+
 logger = logging.getLogger("pengumon.notify")
 
 MIN_INTERVAL_SECONDS = 300.0  # the default of alerts.repeat_window_seconds: one start message per cause in this time
@@ -100,11 +102,13 @@ class Notifier:
     def build(cls, settings: Optional[NotificationsConfig] = None, store: Optional[SecretStore] = None,
               env: Optional[Mapping[str, str]] = None, secrets_dir: "Optional[Path]" = SECRETS_DIR,
               policy: Optional[AlertPolicy] = None, secret_value: Optional[Callable[[str], Optional[str]]] = None,
+              token_for: Optional[Callable[[Optional[str]], Optional[str]]] = None,
+              header_for: Optional[Callable[[str, Optional[str], str], Optional[str]]] = None,
               **kw) -> "Notifier":
         """A Notifier for the current settings, with or without a channel (a channel added later arrives through
-        `reconfigure`)."""
+        `reconfigure`). `token_for` and `header_for`: build_channels'."""
         settings = settings or NotificationsConfig()
-        channels = build_channels(settings, store, env, secrets_dir, secret_value)
+        channels = build_channels(settings, store, env, secrets_dir, secret_value, token_for, header_for)
         return cls(channels.url, channels.token, webhooks=channels.senders, public_url=settings.public_url,
                    policy=policy, **kw)
 
@@ -359,6 +363,44 @@ class Notifier:
         alert = messages.speed_slow(down_mbps, up_mbps, plan_down, plan_up, alert_pct, measured_by, note, created)
         self._timers.schedule("speed_slow", lambda: self.policy.quiet_time(created, "info"),
                        lambda timing: self._dispatch(alert))
+
+    def schedule_devices_new(self, queue: "DeviceAlertQueue") -> None:
+        """Arms the timer for the new devices waiting in `queue` (clients/alert_queue.py, which the tracker owns and
+        fills): they are sent at once, or with the other waiting ones in one message at the end of quiet hours
+        (`alerts.new_devices.follow_quiet_hours`). The queue is told when they were sent or dropped, and says whether the
+        text carries the details. Called again for each device added: the one timer takes whatever waits."""
+
+        def due() -> Optional[Timing]:
+            oldest = queue.oldest_seen_at()
+            if oldest is None:
+                return None
+            if not self.policy.new_devices.enabled:  # switched off while they waited
+                waiting = queue.keys()
+                queue.take()
+                queue.report_dropped(waiting)
+                return None
+            if self.policy.new_devices.follow_quiet_hours:
+                # (not after now: a clock that stepped back must not hold the digest for the size of the step)
+                return self.policy.quiet_time(min(oldest, self._wall()), "info")
+            return Timing(self._wall())
+
+        def emit(timing: Timing) -> None:
+            batch = queue.take()
+            if not batch:
+                return
+            if not self.channels():  # every channel was removed while they waited: nothing is sent, so nothing is stamped
+                queue.report_dropped([s.key for s in batch])
+                return
+            alert = messages.devices_new(self.policy, batch, queue.details_full(), queue.given_names(), timing,
+                                         self._wall())
+            self._dispatch(alert)
+            queue.report_sent([s.key for s in batch], self._wall())
+
+        self._timers.schedule("device_new", due, emit)
+
+    def cancel_devices_new(self) -> None:
+        """The queue emptied (the last waiting device was marked known): nothing is left to wait for."""
+        self._timers.drop("device_new")
 
     def pending_count(self) -> int:
         return self._timers.count()

@@ -9,8 +9,9 @@ GET  /api/settings/values         {revision, values}: the effective values only
 POST /api/settings/validate       a change {values, lists} -> {ok, errors, warnings, summary}; nothing is applied
 PUT  /api/settings                {base_revision, values, lists, secrets, current_password?} -> the new revision
                                   (?source=restore for a version loaded with GET /versions/{n}, ?source=yaml_import for
-                                  an Import draft); turning access.allow_viewers on needs current_password while a
-                                  password is in force (api/access.py says why)
+                                  an Import draft); turning access.allow_viewers on, moving a device that has a
+                                  password, and adding or re-pointing an alert destination (a webhook or ntfy URL) need
+                                  current_password while a password is in force (api/access.py says why)
 GET  /api/settings/versions       the kept versions, newest first (a viewer's without the header secrets' names)
 GET  /api/settings/versions/{n}   that version as a draft (saving it restores it)
 GET  /api/settings/export         the stored values and lists as YAML, no secrets (needs the token: VIEWER_POLICY)
@@ -30,8 +31,9 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from pengumon import __version__, paths
-from pengumon.api.access import NEED_CURRENT_VIEWERS, unconfirmed
-from pengumon.api.common import StateDep
+from pengumon.api.access import NEED_CURRENT_PLACES, NEED_CURRENT_VIEWERS, unconfirmed
+from pengumon.api.common import StateDep, require_config, require_settings
+from pengumon.clients.privacy import token_set
 from pengumon.api.settings_models import (
     About, ConfigYamlState, ConflictError, ImportDraft, ListState, ProbingCost, PutResponse, SecretState, SettingsValidate,
     SettingsError, SettingsPut, SettingsSchema, SettingsState, SettingsValues, ValidateResponse, ValueState,
@@ -41,7 +43,7 @@ from pengumon.probe_interval import probing_cost
 from pengumon.state import AppState
 from pengumon.db.settings import SettingsConflict
 from pengumon.observability import grafana
-from pengumon.security import can_edit, rate_limit
+from pengumon.security import can_edit, rate_limit, require_editor
 from pengumon.settings.env import env_value
 from pengumon.settings.manager import SecretsWriteFailed, SettingsInvalid, SettingsManager, _host
 from pengumon.settings.schema import build_schema
@@ -58,9 +60,7 @@ class SettingsPutBody(SettingsPut):
 
 
 def _manager(state: AppState) -> SettingsManager:
-    if state.settings is None:
-        raise HTTPException(status_code=503, detail="Settings not initialized")
-    return state.settings
+    return require_settings(state)
 
 
 def url_origin(url: object) -> str:
@@ -111,13 +111,13 @@ def _learned(state: AppState) -> Dict[str, Optional[float]]:
 
 def _about(request: Request, manager: SettingsManager, state: AppState) -> About:
     host, port, _, _ = paths.listen_address(manager.config.server)
-    security = getattr(request.app.state, "security_config", None)
+    security = getattr(request.app.state, "security_config", None)  # (view_without_token below)
     return About(
         listen=f"{host}:{port}",
         data_dir=str(paths.data_dir()),
         config_path=str(paths.config_path()),
         db_path=getattr(state.repository, "db_path", None),
-        token_set=bool(getattr(security, "token_set", False)),
+        token_set=token_set(security),
         view_without_token=bool(getattr(security, "view_without_token", False)),
         otlp_host=_host(env_value("OTEL_EXPORTER_OTLP_ENDPOINT")),
         config_yaml=ConfigYamlState(**manager.config_yaml_state()),
@@ -137,8 +137,7 @@ def _etag() -> str:
 @router.get("/settings/schema", response_model=SettingsSchema)
 async def get_settings_schema(request: Request, response: Response, state: StateDep):
     """The registry as the page needs it. Static per build: ETag of the version, revalidated on every use."""
-    if state.config is None:
-        raise HTTPException(status_code=503, detail="Settings not initialized")
+    require_config(state)
     headers = {"ETag": _etag(), "Cache-Control": "no-cache"}
     if request.headers.get("if-none-match") == _etag():
         return Response(status_code=304, headers=headers)
@@ -154,12 +153,14 @@ async def get_settings(request: Request, state: StateDep):
     editor = can_edit(request)
     lists = manager.list_states()
     errors = getattr(state.devices, "errors", None)
-    if isinstance(errors, dict):
+    if editor and isinstance(errors, dict):  # a build error can name a file path (a CA file): the owner's only
         lists["devices"]["errors"] = {str(k): str(v) for k, v in errors.items()}
     secrets = manager.secret_states()
     if not editor:  # a viewer sees whether a secret is set, not which host it points at, and no header secret (its name names the header)
         lists = {k: {**v, "items": [_for_viewer(k, i) for i in v["items"]]} for k, v in lists.items()}
-        secrets = {k: {**v, "host": None} for k, v in secrets.items() if not k.startswith("webhook_header.")}
+        # (nor where a secret was last sent, nor the tags, which tell when an address changes: review 6, N2)
+        secrets = {k: {**v, "host": None, "last_used": None, "tag": None} for k, v in secrets.items()
+                   if not k.startswith("webhook_header.")}
     return SettingsState(
         revision=manager.revision, probing=ProbingCost(**probing_cost(manager.config.targets)),
         values={k: ValueState(**v) for k, v in manager.value_states().items()},
@@ -185,7 +186,8 @@ async def get_settings_values(state: StateDep):
              dependencies=[Depends(rate_limit("settings_validate", 60, 60))])
 async def validate_settings(body: SettingsValidate, state: StateDep):
     """Checks a change against the current state; nothing is applied. `warnings` are not refusals."""
-    checked = await _manager(state).validate(body.values, body.lists, body.secrets)
+    checked = await _manager(state).validate(body.values, body.lists, body.secrets, body.secret_targets,
+                                             shown=body.secret_shown)
     return ValidateResponse(ok=checked.ok, errors=checked.errors, warnings=checked.warnings, summary=checked.summary)
 
 
@@ -197,16 +199,44 @@ async def put_settings(body: SettingsPutBody, request: Request, state: StateDep,
     """Saves a change as the next revision and applies it. values[key] = null resets a key, lists[name] = null a
     list, secrets[slot] = "" clears a slot. A save (a restore, an import) that turns viewing without the password on
     needs the current password while one is in force: a browser left signed in must not open the dashboard to everyone
-    (403 without it or with a wrong one, which counts as a failed sign-in)."""
+    (403 without it or with a wrong one, which counts as a failed sign-in). So does one that moves a device with a
+    password or adds or re-points an alert destination (the manager's Validation.moves; 403 at "current_password"): it
+    must not send a stored secret, or the alerts, somewhere that outlives a password change."""
     manager = _manager(state)
+    password_set = request.app.state.security_config.token_set
+    checked: Dict[str, Optional[str]] = {}
+
+    async def current(need: str) -> Optional[str]:
+        """unconfirmed(), with a given current password checked (and a wrong one counted) once for the whole request,
+        and only by the checks that need it (review 6, N3)."""
+        if not body.current_password or not password_set:
+            return await unconfirmed(request, body.current_password, need)
+        if "why" not in checked:
+            checked["why"] = await unconfirmed(request, body.current_password, need)
+        return checked["why"]
+
     if _turns_viewers_on(manager, body.values):
-        why = await unconfirmed(request, body.current_password, NEED_CURRENT_VIEWERS)
+        why = await current(NEED_CURRENT_VIEWERS)
         if why is not None:
             return _error(403, why, [{"where": f"values.{VIEWERS_KEY}", "message": why}])
+
+    async def confirm():
+        return await current(NEED_CURRENT_PLACES)
+
+    async def owner() -> bool:
+        # the right current password lets a confirmation through that wrong guesses of someone else have locked (only
+        # while a password is set: in open mode there is nothing to tell the owner by)
+        return bool(password_set and body.current_password and await current(NEED_CURRENT_PLACES) is None)
+
     try:
-        applied = await manager.apply(body.base_revision, body.values, body.lists, body.secrets, source=source)
+        applied = await manager.apply(body.base_revision, body.values, body.lists, body.secrets, source=source,
+                                      confirm=confirm, targets=body.secret_targets, shown=body.secret_shown,
+                                      owner=owner)
     except SettingsInvalid as e:
-        return _error(e.status, e.detail, e.errors)
+        errors = list(e.errors)
+        if e.status == 429 and password_set:  # the lock: the page asks for the current password (or says it was wrong)
+            errors.append({"where": "current_password", "message": checked.get("why") or e.detail})
+        return _error(e.status, e.detail, errors)
     except SettingsConflict as e:
         return JSONResponse(status_code=409, content=ConflictError(
             detail="Changed elsewhere since you loaded the settings", revision=e.current,
@@ -214,7 +244,7 @@ async def put_settings(body: SettingsPutBody, request: Request, state: StateDep,
     except SecretsWriteFailed as e:
         return _error(500, e.detail)
     return PutResponse(revision=applied.revision, summary=applied.summary, applied=applied.applied,
-                       restart_needed=applied.restart_needed, live_failed=applied.live_failed)
+                       restart_needed=applied.restart_needed, live_failed=applied.live_failed, tags=applied.tags)
 
 
 # "secret webhook_header.<name> changed" in a version line (settings/describe.py): the name names a header secret
@@ -239,8 +269,7 @@ async def get_settings_versions(request: Request, state: StateDep):
 
 @router.get("/settings/versions/{revision}", response_model=VersionDraft)
 async def get_settings_version(revision: int, request: Request, state: StateDep):
-    if not can_edit(request):  # a kept version is a whole document, as the export is
-        raise HTTPException(status_code=401, detail="Sign in to read a kept version")
+    require_editor(request, "Sign in to read a kept version")  # a kept version is a whole document, as the export is
     draft = await _manager(state).version_draft(revision)
     if draft is None:
         raise HTTPException(status_code=404, detail="That version is no longer kept")

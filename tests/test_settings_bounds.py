@@ -239,7 +239,9 @@ async def test_a_commit_that_fails_puts_back_a_replaced_secret_in_memory_and_on_
     on_disk = manager.secrets.path.read_text()
     await _failing_save(manager, monkeypatch)
     with pytest.raises(OSError):
-        await manager.apply(1, {}, {}, {"webhook.Home.url": "https://hooks.example.com/replacement"})
+        # (a new URL: the header secret its import moved is typed again, and goes back too)
+        await manager.apply(1, {}, {}, {"webhook.Home.url": "https://hooks.example.com/replacement",
+                                        "webhook_header.Home_X-Plain": "typed-again"})
     assert manager.secret_value("webhook.Home.url") == old
     assert json.loads(manager.secrets.path.read_text()) == json.loads(on_disk)
 
@@ -264,6 +266,7 @@ async def test_a_saved_replacement_is_written_before_the_commit_and_stays(tmp_pa
         seen.append(manager.secret_value("webhook.Home.url"))  # a crash here must find the new secret on disk
         return await real(*args, **kwargs)
     manager.repository.save_settings = watching
-    await manager.apply(1, {}, {}, {"webhook.Home.url": "https://hooks.example.com/replacement"})
+    await manager.apply(1, {}, {}, {"webhook.Home.url": "https://hooks.example.com/replacement",
+                                    "webhook_header.Home_X-Plain": "typed-again"})
     assert seen == ["https://hooks.example.com/replacement"]
     assert manager.secret_value("webhook.Home.url") == "https://hooks.example.com/replacement"

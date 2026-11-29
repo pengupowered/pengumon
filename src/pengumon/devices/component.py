@@ -25,7 +25,9 @@ from pengumon.devices.settings import DeviceConfig, unique_device_ids
 from pengumon.devices.summary import LiveSummaries
 from pengumon.observability import get_logger
 from pengumon.observability.telemetry import device_rebuilds
+from pengumon.secret_binding import url_origin
 from pengumon.secrets import CredentialSources, SecretStore
+from pengumon.devices.repository_views import DevicesComponentRepository
 
 __all__ = ["DEVICES_REBUILT", "ApplyResult", "DeviceSupervisor", "live_part", "register", "unlink_hops"]
 
@@ -39,7 +41,7 @@ def live_part(devices: DeviceRegistry, summaries: Optional[LiveSummaries] = None
     return LivePart("devices", lambda diagnosis: summaries.current())
 
 
-async def warn_unconfigured_history(repository, devices) -> None:
+async def warn_unconfigured_history(repository: "DevicesComponentRepository", devices) -> None:
     """One warning naming the device ids that have stored readings but are not in the config: their history is kept
     until retention removes it, but nothing shows it."""
     try:
@@ -68,7 +70,7 @@ class ApplyResult:
 class DeviceSupervisor:
     """Builds the devices of a config list into `registry` and keeps one polling task per device id."""
 
-    def __init__(self, registry: DeviceRegistry, repository=None, credentials: Optional[CredentialSources] = None, *,
+    def __init__(self, registry: DeviceRegistry, repository: "DevicesComponentRepository | None" = None, credentials: Optional[CredentialSources] = None, *,
                  build=build_device, spawn=None, config=None):
         """`config`: the live config, whose line and router levels every built device's monitor grades by (read at
         each poll, so a saved level applies with no applier)."""
@@ -177,8 +179,10 @@ class DeviceSupervisor:
             for device in fresh.values():
                 previous = old.get(device.id)
                 if (previous is not None and previous.driver.name == device.driver.name
-                        and previous.driver.host == device.driver.host):
-                    device.inherit_gate(previous)  # (a changed driver or address is another device to the gate)
+                        and _same_address(previous, device)):
+                    # (a changed driver or address, a port or scheme too, is another device to the gate: the owner
+                    # fixing one gets a test of the password at once)
+                    device.inherit_gate(previous)
                 log_device(device)
                 self._spawn(device)
             for reason in ("added", "changed", "removed"):
@@ -194,6 +198,13 @@ class DeviceSupervisor:
         for device_id in list(self._tasks):
             await self._cancel(device_id)
         await self.registry.aclose()
+
+
+def _same_address(previous: Device, device: Device) -> bool:
+    """The same scheme, host and port (a device built without a config: the same host)."""
+    if previous.config is not None and device.config is not None:
+        return url_origin(previous.config.url) == url_origin(device.config.url)
+    return previous.driver.host == device.driver.host
 
 
 async def unlink_hops(manager, removed: Iterable[str]) -> Optional[int]:
@@ -220,6 +231,9 @@ async def register(ctx: Context) -> Component:
 
     secret_store = ctx.state.secret_store or SecretStore()  # the settings component's; one instance per app
     credentials = CredentialSources(store=secret_store)
+    # a password from the environment or a secret file goes only to the places on record for it (pengumon.secret_binding)
+    manager = getattr(ctx.state, "settings", None)  # (the settings component's: it knows whether this is the first start)
+    credentials.start(ctx.config.devices, first=getattr(manager, "binding_first_start", True))
     registry = DeviceRegistry()
     supervisor = DeviceSupervisor(registry, ctx.state.repository, credentials, spawn=ctx.spawn, config=ctx.config)
     supervisor.build_all(ctx.config.devices)

@@ -17,6 +17,7 @@ import { allStoredWords, fillRangeSelect } from '../../js/ranges.js';
 import { hoursChart, legendOf } from './chart.js';
 import { appRow } from './view.js';
 import { has } from '../../js/values.js';
+import { ApiError, request } from '../../js/api.js';
 
 const $ = (id) => document.getElementById(id);
 const modal = () => $('trafficClientModal');
@@ -133,10 +134,10 @@ async function load() {
   try {
     let missing = false;
     const body = await loadTraffic(chosen(), async (hours) => {
-      const res = await fetch(`/api/devices/${encodeURIComponent(deviceId)}/traffic/clients/${encodeURIComponent(key)}?hours=${hours}`);
-      if (res.status === 404) { missing = true; return null; }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      const r = await request(`/api/devices/${encodeURIComponent(deviceId)}/traffic/clients/${encodeURIComponent(key)}?hours=${hours}`);
+      if (r.status === 404) { missing = true; return null; }
+      if (!r.ok) throw new ApiError(r.status, r.detail);
+      return r.data;
     }, () => mine === seq);
     if (mine !== seq) return;
     if (missing) return problem('The router has no traffic stored for this device.');
@@ -181,12 +182,9 @@ async function saveName(clear) {
   if (!shown) return;
   const name = clear ? null : $('trafficClientNameInput').value.trim() || null;
   try {
-    const res = await fetch(`/api/devices/${encodeURIComponent(shown.deviceId)}/clients/${encodeURIComponent(shown.key)}/name`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name })
-    });
-    if (!res.ok) {
-      const detail = await res.json().then((b) => (typeof b.detail === 'string' ? b.detail : null)).catch(() => null);
-      return nameError(detail || `Could not save the name (HTTP ${res.status}).`);
+    const r = await request(`/api/devices/${encodeURIComponent(shown.deviceId)}/clients/${encodeURIComponent(shown.key)}/name`, { method: 'PUT', json: { name }, parse: false });
+    if (!r.ok) {
+      return nameError((typeof r.detail === 'string' && r.detail) || `Could not save the name (HTTP ${r.status}).`);
     }
     endRename();
     refreshTraffic();

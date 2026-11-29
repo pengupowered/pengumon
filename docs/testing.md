@@ -12,6 +12,29 @@ Tests must be safe to run side by side: no fixed ports (bind port 0), no shared 
 `scripts/test.sh` tags its test image per work tree and removes that work tree's previous image after each build, so
 runs leave no dangling images (`scripts/lib-test-image.sh`).
 
+### Test images and containers clean up after themselves
+
+Every script that builds an image with podman goes through `scripts/lib-test-image.sh` and removes what it made; nothing
+needs a global prune (never run `podman image prune` on a host where other work trees build too).
+
+- **One image per work tree and name.** `build_test_image` tags `localhost/<name>:<key>` (key: a hash of the work tree's
+  path), labels it `pengumon.test-tree`, `pengumon.test-image` and `pengumon.test-root` (the work tree's path), and after
+  a successful build removes that tree's older images of the same name. The names are `pengumon-test`,
+  `pengumon-ui-test`, `pengumon-ctest` (test-container.sh), `pengumon-upgrade` (test-upgrade.sh) and `pengumon-lab-app`
+  (the device lab).
+- **Deleted work trees.** Each build also removes the test images whose `pengumon.test-root` is a path under `$HOME`
+  that no longer exists. Images built before that label cannot be attributed and are left alone.
+- **Builder stages.** A multi-stage build leaves each builder stage's last image untagged and unlabelled, which nothing
+  removes. `build_test_stages` builds each of them first (`--target`) through `build_test_image`, so they are tagged and
+  labelled per work tree, the main build takes them from the cache, and the next build removes the old ones.
+  `scripts/test-container.sh`, `scripts/test-upgrade.sh` and `scripts/deploy.sh` call it before the build (podman only;
+  `--prebuilt` skips the `build` stage). The `wheel` stage of the Dockerfile has one `LABEL` instruction for this: a
+  stage with no instruction is committed as a new image on every build.
+- **CPU weight.** Test containers run with `--cpu-shares 256` (cgroup `cpu.weight` about 10, against 100 for the live
+  apps), so tests give way to the apps when the host is busy; `PENGUMON_TEST_CPU_SHARES` changes it.
+- **Containers.** Test containers are `--rm`, have podman's own `--timeout` as the backstop for a killed script, and the
+  scripts that make names, networks or volumes remove them in a trap and sweep those of dead processes at the next run.
+
 On GitHub, `.github/workflows/ci.yml` runs both `scripts/test.sh` and `scripts/test-ui.sh` on every pull request and on
 every push to a `ci/<name>` branch, not on `main`. A release commit is pushed to a `ci/` branch, tested there once, and
 then fast-forwarded to `main` and tagged; `release.yml` does not test again but finds that CI run and publishes the files
@@ -46,6 +69,34 @@ its fake `sleep` raised an error the code swallowed. Three limits now stop that:
 
 When a fake clock or a fake `sleep` drives a loop in a test, make the fake end the loop. Have it raise, or count its
 calls and fail after a bound. Then make sure the code under test lets that error through.
+
+## The contract snapshots
+
+`tests/test_contracts.py` guards the [compatibility promise](compatibility.md). It reads the public surfaces from the live
+code (`tests/contract_surfaces.py`) and compares each with a snapshot in `tests/contracts/`, readable JSON with sorted keys:
+
+| Snapshot | What it holds | Read from |
+|---|---|---|
+| `api.json` | every route (`GET /api/...`, `WS /ws`, `POST /mcp`) with its path and query parameters: name, type, required; `dashboard_only` on the routes api.md says are the dashboard's own (`DASHBOARD_ONLY` in `tests/contract_surfaces.py`) | the app's OpenAPI schema |
+| `responses.json` | for the public routes that answer on a seeded app (`tests/response_fields.py`): every key path of the answer that docs/api.md names, with its JSON types | `GET` on the app of `tests/mcp_helpers.py`'s seeded state |
+| `mcp.json` | every MCP tool with its input schema (no help texts) | `mcp.tools.TOOLS` |
+| `metrics.json` | every metric name, its type and label keys | `observability.gauges.GAUGES` and the instruments in `observability/telemetry.py`; the label keys of an instrument come from the attribute dicts at its call sites |
+| `env.json` | every `PENGUMON_*` variable the code reads (a family such as `PENGUMON_DEVICE_*` once) | a scan of `src/` |
+| `cli.json` | the commands and options of `pengumon` | `cli.build_parser()` |
+| `config.json` | every `config.yaml` key with its type | the `AppConfig` model |
+| `alerts.json` | the alert `event` values, the severities, the public and the internal `cause` codes, the `json` payload's fields with their types, the ntfy request's headers | the `event=` of `notify/`, `incidents.taxonomy` (`ALERT_CAUSES`), `notify.webhook.json_payload` on a full alert, and a real `send_ntfy` into a stub |
+
+Response bodies are in `responses.json` only for the keys api.md names, on the routes the seeded app answers. A **removed or changed** item fails the test
+with a message that it breaks the compatibility promise: deprecate instead. An **added** item fails too, so that every
+addition is seen in review; accept it on purpose with one command and commit the changed file:
+
+```bash
+PENGUMON_UPDATE_CONTRACTS=1 scripts/test.sh tests/test_contracts.py
+```
+
+`scripts/test.sh` passes the variable into the container and mounts `tests/contracts/` writable for that run only (the
+container then runs as the root of your rootless user namespace, so the files come back owned by you). A second test checks
+that README.md or docs/ mentions every `PENGUMON_*` variable.
 
 ## Tests at other clock times (`scripts/test-clock.sh`)
 
@@ -83,14 +134,22 @@ timeouts) then fail, so every instant runs at speed 1. The price: a window of a 
 hour, is only seen by the tests that run in the first minute. To aim at it, run the suspect file alone (`scripts/test-clock.sh quarter -- tests/test_storage.py`
 starts that file within seconds of the instant) and sweep the start (`PENGUMON_FAKE_TIME` a few seconds apart).
 
-**The browser suite** runs the same way, with limits: `scripts/test-clock.sh --ui [words] [-- pytest args]` calls
-`scripts/test-ui.sh` with the same variables (libfaketime is in `Dockerfile.ui` too, and is preloaded in the whole container, so
-the test process, the app, Node and Chromium read one clock: the page's `Date` and the server agree; a fixed offset from the
-real clock is used here, because "start at" would start each of Chromium's processes at the instant on its own). By default it
-runs three variants (`bare`, `full-1of4`, `longhistory-1of3`) one at a time at three instants (UTC midnight, New York
-midnight, the US fall-back edge); name other instants, or pytest arguments after `--`. It does **not** run all 23 variants
-four at a time: on a loaded machine that lost page loads (30 s navigation timeouts) where the same suite without the clock
-passed, because libfaketime slows Chromium down. Unit runs use a 3 GB memory cap (with the default 2 GB a worker died now and
+**The browser suite** runs the same way: `scripts/test-clock.sh --ui [words] [-- pytest args]` calls `scripts/test-ui.sh`
+with the same variables and runs the whole suite (all 23 variants, 4 at a time) at three instants by default (UTC midnight,
+New York midnight, the US fall-back edge); name other instants, or pytest arguments after `--`. libfaketime (in
+`Dockerfile.ui` too) is preloaded only for the test process and the apps it starts, with a fixed offset from the real clock
+(not "start at", which would start each process at the instant on its own). Node and the browser are not preloaded:
+that made Chromium about four times slower, and full runs lost page loads at random. They move `Date` by the same offset
+in JavaScript instead (`tests/ui/clock.mjs`, `PENGUMON_FAKE_OFFSET_S`): `new Date()`, `Date()` and `Date.now()` in Node and in
+every page; `performance.now()` and timers stay real, as the monotonic clock does under libfaketime. Each run checks that
+the page's clock agrees with the app's (the first response's `Date` header) and fails otherwise. What the browser does with
+its own clock stays real: cookie expiry (the app's session cookie has a `Max-Age`, which counts from when it was set, so
+that is fine) and HTTP cache ages. A step that depends on the server's zone reads it from `TZ`, as the app does (UTC in
+the test image), and counts hours on the clock (`clockHours` in `lib.mjs`: a window that holds a clock change has one hour
+more or fewer). A run that begins seconds before the top of an hour is past it when the app is up, so the stand-in router publishes the hours the
+seed is behind as soon as it starts (`tests/ui/router_publish.py`), as well as at each top of the hour. The month of the speed card's data use starts at midnight in the server's zone, not UTC's. The
+range controls (`chooseRange`, `rangeState`) wait for the control, which a card draws when its answer has come, and `youngData`
+waits for the controls that re-read the retention, so the requests a step counts are its own. Unit runs use a 3 GB memory cap (with the default 2 GB a worker died now and
 then in the wheel and device-tier tests, once with exit 137: most likely the memory cap; it passed on a rerun and alone).
 
 A failure at one instant is either a test that assumed the clock (fix the test so it holds at any time, as 7c88427 did) or a
@@ -107,9 +166,12 @@ through the drivers and the API the dashboard uses:
 scripts/device-lab.sh up       # start the lab devices (pulls and builds their images the first time)
 scripts/device-lab.sh check    # run Pengumon against them, check every device; exit 1 on a difference
 LAB_KEEP=1 scripts/device-lab.sh check   # ... and leave that Pengumon at http://127.0.0.1:18000 to look at
-scripts/device-lab.sh down     # remove the lab's containers and network
+scripts/device-lab.sh down     # remove the lab's containers, network and this work tree's Pengumon image
 ```
 
+- `check` removes its Pengumon container, config and image when it ends, also after a failure or an interrupt (not with
+  `LAB_KEEP=1`: `down` does); the devices stay up for the next `check` until `down`. Building the SNMP agent's image
+  removes its older `pengumon-lab-snmpd:*` tags that no container uses.
 - **OpenWrt 24.10.4** (the official `openwrt/rootfs` image: procd, rpcd, uhttpd with ubus, LuCI), twice: a fresh
   router (root without a password) and a set-up one (root with a password, and the read-only `pengumon` login of
   [devices.md](devices.md#openwrt), its ACL read from that page, so the lab checks the docs too). Read as root without
@@ -120,8 +182,27 @@ scripts/device-lab.sh down     # remove the lab's containers and network
 
 `tests/lab/check.py` lists what each device must show (its status, or the error kind; WAN counters, memory, CPU %).
 The lab devices answer only on 127.0.0.1 and on a private podman network, `pengumon-lab` (10.89.77.0/24); their
-passwords are lab-only. The lab is not part of CI: it needs podman, the images, and (for UPnP) a LAN router. Run it
-after a change to a driver, the device registry or credentials.
+passwords are lab-only, and nothing in the lab comes from the network it runs on (the UPnP router aside, which
+`LAB_UPNP=0` leaves out). CI runs `LAB_UPNP=0 scripts/device-lab.sh check` on every run (the "Device lab" job), and a
+failure blocks the release like any other job. Run it locally after a change to a driver, the device registry or
+credentials.
+
+It is kept quick (about 15 s with the images built; about 30 s on a runner that has to pull and build them):
+
+- Pengumon runs from `tests/lab/app.Containerfile`: this work tree's source on the locked runtime dependencies, on
+  the production Dockerfile's base image, with no OS upgrade and no test tools.
+- The routers get their settings as files before they boot, in one copy each, and boot with the "press f for failsafe"
+  wait at its least (1 s instead of 4) and an empty wireless config (without one the boot waits a second). Settings
+  changed during the first boot were sometimes overwritten by the router's defaults, and the router stopped answering.
+- The routers boot while Pengumon's image builds; Pengumon reads the lab devices every second (CPU % needs two
+  readings at least 2 s apart, so it shows from about 2 s on), and `check.py` asks every half second and stops as soon as every device shows what it should,
+  printing how long each one took.
+- Pulls and builds are tried three times, so a registry that fails once does not fail the run.
+- Every lab container has a memory cap and no swap (OpenWrt 64 MB, the SNMP agent 32 MB, Pengumon 256 MB: a few times
+  what each was measured to use).
+- The SNMP agent runs without net-snmp's disk module (`-I -disk_hw`; Pengumon reads no `dskTable`): net-snmp 5.9.4's
+  shutdown writes into a disk entry it has already freed, and once the agent had been read, stopping it ended in a
+  segfault and a core dump on the host every time.
 
 ## The container image
 
@@ -150,9 +231,39 @@ makes one, and the `WHEEL_STAGE=wheel-prebuilt` build argument puts it in the im
 It removes the container, network, volume and (if it built one) the image. It needs unprivileged ping for your user, as
 the deployment does (`net.ipv4.ping_group_range`).
 
+## Upgrades (`scripts/test-upgrade.sh`)
+
+`scripts/test-upgrade.sh` tests the container upgrade as a user does it. A published older image
+(`ghcr.io/pengupowered/pengumon:<version>`) runs with the compose file's flags (read-only root, only `NET_RAW`, 512 MB
+memory without swap, 256 processes) on a private network and a fresh data volume, with a config whose targets are on
+loopback, until it has stored probe samples and its first settings revision. Then it is stopped and this build's image
+starts on the same volume. The script checks that the new container answers `/api/health` with this version, that the
+schema is the newest one (`pengumon.db.migrations.LATEST_VERSION`), that the old release's samples (the count and the
+oldest one) and settings revisions are still there, and that its log has no `ERROR`, `CRITICAL` or traceback line.
+
+```
+scripts/test-upgrade.sh                       # from the previous release and from the oldest supported one
+scripts/test-upgrade.sh --from 0.25.2         # from one release (a version, or the words previous and oldest)
+scripts/test-upgrade.sh --prebuilt            # this build's image from the wheel in dist/ (what CI does)
+scripts/test-upgrade.sh --image NAME          # an image that exists already
+```
+
+It builds this build's image from source like `scripts/test-container.sh` (or `--prebuilt`), pulls the old images from
+ghcr.io, and removes its containers, network, volume and the image it built when it ends, also after a failure; a run
+that was killed outright is swept up by the next one. `CONTAINER=docker` uses Docker. The oldest supported release is the
+single line in `scripts/oldest-supported-release`; the previous one is the newest published release other than this
+version (`gh`, else the newest other tag). The same two starting points are used by CI's `upgrade` job (the image) and
+`install` job (the install scripts, natively).
+
+The same upgrade is also tested without containers, on every run of the unit suite: `tests/test_migration_frozen.py`
+migrates the schema of the oldest supported release (`tests/fixtures/schema/v17.sql`, replaced when
+`scripts/oldest-supported-release` moves up) and compares it with a new database and with the snapshot
+`tests/contracts/internal/schema.json`, and `tests/test_migration_settings.py` runs the settings migrations (v18, v23) on
+stored settings as that release wrote them.
+
 ## CI jobs (`.github/workflows/ci.yml`)
 
-`unit` and `ui` run the two scripts above (both in parallel with pytest-xdist, 4 workers: a hosted runner has 4 vCPUs). `runner-image` builds the browser runner image once per change of its
+`unit-python` runs the unit suite on Python 3.11 and 3.13 on the runner. `unit` and `ui` run the two scripts above (both in parallel with pytest-xdist, 4 workers: a hosted runner has 4 vCPUs). `runner-image` builds the browser runner image once per change of its
 files and saves it in the Actions cache; `ui` and `container` restore it (only that job saves, so two jobs never race
 for one cache key). `package` builds the wheel and sdist once, in the Dockerfile's build stage (the hash-locked build
 backend, `pip wheel --no-deps --no-build-isolation`), lists their contents in the job summary, checks the wheel has the
@@ -191,7 +302,14 @@ tooling and never enter the production image (see `docs/supply-chain.md`).
 (`smoke.mjs`'s SHARD argument; the files that run last stay together because they build on one another), the other
 variants (`longhistory`, 200 days of made-up history for every chart at every range in every theme, desktop and phone, as three slices) and the two Firefox slices (listed in `RUNS` in `tests/test_ui_smoke.py`), 4 at a time
 (`PENGUMON_UI_WORKERS`, `-n <N>` wins). The memory cap is 1 GB plus 800 MB per worker (`PENGUMON_TEST_MEMORY`), as each
-run is an app, Node and Chromium.
+run is an app, Node and Chromium. The CPU cap is two cores per worker (`PENGUMON_TEST_CPUS`, `0` for none), so the suite
+never takes a whole machine (one core per worker made the runs nearly twice as long and used more CPU in all: a page
+open longer keeps drawing its live charts).
+The browsers run with reduced motion (`lib.mjs`; Firefox through its `ui.prefersReducedMotion` preference): the page's
+endless animations (pulsing status dots, flowing wire dashes, loading shimmers) would otherwise repaint every frame for
+the whole run, and with no GPU in the container that was about 40% of the suite's CPU. A step that tests motion runs
+inside `motion(async () => ...)`, and a `page.emulateMediaFeatures()` call keeps reduced motion unless it names
+`prefers-reduced-motion` itself.
 `PENGUMON_STEP_ONLY=<text>` (set in the container: `scripts/test-ui.sh --command env PENGUMON_STEP_ONLY=... python -m pytest ...`) runs only the steps whose label holds the text; each step logs its progress to stderr, which a run cut off by its time limit prints.
 Tests wait on conditions, not on a fixed time, where there is one (`lib.mjs`: `layoutSettled`, `positionSettled`,
 `nextMessages`, `frames`); a few fixed waits are left on purpose: the sign-out step's 3 s "nothing happens" check, the
@@ -228,7 +346,9 @@ allows storage (an error page, a blank document) it goes back to the app first a
   from the OS, reduced motion) is marked `{ chromiumOnly: "<reason>" }` and skipped there, with the reason in the run's
   `skipped` list; Firefox also does not report canceled requests (`NS_BINDING_ABORTED`) as problems.
   Firefox's own sandbox cannot start in the locked-down container, so the image sets `MOZ_DISABLE_*_SANDBOX` (as
-  Chromium gets `--no-sandbox`); the container is the sandbox.
+  Chromium gets `--no-sandbox`); the container is the sandbox. That includes the utility process's sandbox
+  (`MOZ_DISABLE_UTILITY_SANDBOX`): without it Firefox crashed that process on every exit and each run left two core
+  dumps on the host.
 - `tests/test_ui_steps.py` runs the guards on the step files (below); it needs node only.
 - `tests/test_ui_lint.py` runs ESLint (`tests/ui/eslint.config.mjs`: `no-undef`, module source type, `Chart` global)
   over the modules and over the browser test itself (`tests/ui/*.mjs`). Module scripts are strict, so an undeclared variable is a runtime error.

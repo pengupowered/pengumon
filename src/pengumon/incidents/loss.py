@@ -15,7 +15,7 @@ from typing import Iterable, Optional, Tuple
 
 # The window the probes are read from, around the detected incident: the lead-in that holds the drops which triggered it
 # (the classifier needs a few failed rounds before it opens one), and a short tail after its last failed round. The
-# inspector's per-hop table (analysis.incident) covers the same episode.
+# inspector's per-hop table (incidents.inspector) covers the same episode.
 LEAD_SECONDS = 10.0
 TAIL_SECONDS = 2.0
 DEFAULT_INTERVAL_SECONDS = 1.0  # the prober's default, for a target with a single probe in the window

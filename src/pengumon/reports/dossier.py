@@ -15,21 +15,21 @@ from typing import Any, Collection, Dict, Iterable, List, Optional, Tuple
 from pengumon.lines import docsis
 from pengumon.models.probes import probe_words
 from pengumon.lines.docsis import channel_finding, is_degraded as _is_degraded, uncorrectable_increase as _uncorrectable_increase
-from pengumon.analysis.incident import UNREACHABLE_KINDS
+from pengumon.incidents.inspector import UNREACHABLE_KINDS
 from pengumon.devices.events import DeviceEvent, event_text, events_between
 from pengumon.devices.traffic import NOT_YET, hours_explained
 from pengumon.incidents.taxonomy import is_service_kind
-from pengumon.timeofday import viewer_zone
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.lines.levels import LineSignalConfig
 from pengumon.reports.common import (
-    _canonical_order, _hop_label, _split_incidents, _targets, cause_totals, find_primary_failing_hop, lasted,
-    material_loss_points,
+    canonical_order, hop_label, split_incidents, config_targets, cause_totals, find_primary_failing_hop, lasted,
+    material_loss_points, ReportWindow,
 )
 from pengumon.reports.outages import outage_line, outage_totals, outages_of
 from pengumon.reports.speed import (SpeedSummary, counts_text, direction_text, latency_text, method_text, summarize,
                                     under_text)
 from pengumon.reports.spikes import after_words, spike_summary, stage_words
+from pengumon.reports.repository_views import DossierRepository
 
 
 @dataclass(frozen=True)
@@ -121,14 +121,14 @@ def hop_note(h: Dict[str, Any], primary: Optional[Dict[str, Any]], ignoring=froz
     return f"{note}; probed by {probe}" if probe else note
 
 
-async def _hop_findings(repository, cfg_targets, categories: Dict[str, Optional[str]], start_time: float, now: float,
+async def _hop_findings(repository: "DossierRepository", cfg_targets, categories: Dict[str, Optional[str]], start_time: float, now: float,
                         open_ended: bool, ignoring: frozenset, material: float):
     """The per-hop totals in path order, the first hop with elevated loss, the later hops that also lose, each hop's
     label and the worst loss on the local and gateway hops. `open_ended`: the window has no `start` of its own, so
     the totals are not cut off at `now`."""
     names = {t.id: t.name for t in cfg_targets}
     addresses = {t.id: getattr(t, "address", "") or "" for t in cfg_targets}
-    order = _canonical_order(cfg_targets)
+    order = canonical_order(cfg_targets)
     # end_time is passed only with `start`: a repository that takes none (the characterization fake) is called as before
     hop_stats = await (repository.get_hop_stats(start_time) if open_ended
                        else repository.get_hop_stats(start_time, now))
@@ -138,7 +138,7 @@ async def _hop_findings(repository, cfg_targets, categories: Dict[str, Optional[
     if primary:
         later_lossy = [h for h in hop_stats[hop_stats.index(primary) + 1:]
                        if h["sent"] and h["loss_pct"] >= material and h["target_id"] not in ignoring]
-    labels = {h["target_id"]: _hop_label(h["target_id"], names, addresses) for h in hop_stats}
+    labels = {h["target_id"]: hop_label(h["target_id"], names, addresses) for h in hop_stats}
 
     local_hops = [h for h in hop_stats if categories.get(h["target_id"]) in ("local", "gateway") and h["sent"]
                   and h["target_id"] not in ignoring]
@@ -170,22 +170,22 @@ async def _modem_evidence(line, config, start_time: float, now: float):
     return docsis_snapshot, window_snaps, unc_increase, snap_ok, line_levels, degraded_channels, rf_evidence
 
 
-async def collect_dossier_facts(repository, config, hours: int, now: float, line=None,
-                                ignoring: Iterable[str] = (), *, start: Optional[float] = None,
-                                zone: tzinfo = timezone.utc, traffic=None,
+async def collect_dossier_facts(repository: "DossierRepository", config, window: ReportWindow, line=None, *, hours: int,
+                                zone: Optional[tzinfo] = None, traffic=None,
                                 event_devices: Optional[Collection[str]] = None) -> DossierFacts:
-    """`line` is the line device's DocsisHistory (pengumon.lines.docsis); without one the dossier has no modem
-    readings. `ignoring`: the hops that ignore ping now (engine.path_rules); their loss counts in no finding.
-    `start`: the window begins here instead of `hours` before `now`, and its hop totals stop at `now` (the AI pack's
-    windows end at their own end time). `traffic`: (device id, devices.traffic.Namer in "generic" mode) of the router
+    """`window` (reports.common.ReportWindow): the dossier covers [start, now]; `rolling` for "the last `hours`" (the
+    dossier's own), else a window with a start of its own and hop totals that stop at `now` (the AI pack's windows end at
+    their own end time). `window.ignoring`: the hops that ignore ping now (engine.path_rules); their loss counts in no
+    finding. `zone`: the clock "Generated" and the busy hours are shown on (default: the window's). `line` is the line
+    device's DocsisHistory (pengumon.lines.docsis); without one the dossier has no modem readings. `traffic`: (device id, devices.traffic.Namer in "generic" mode) of the router
     that reports traffic per client: the busy-line incidents' hours name the top downloader by its kind.
     `event_devices`: only these devices' stored events are listed (a browser previewing without a device,
-    pengumon.preview.event_devices); None: every device's."""
-    ignoring = frozenset(ignoring)
-    start_time = now - hours * 3600 if start is None else start
+    pengumon.devices.preview.event_devices); None: every device's."""
+    ignoring, now, start_time = window.ignoring, window.now, window.start
+    zone = window.tz if zone is None else zone
 
     rows = await repository.get_incidents_since(start_time)
-    incidents, excluded = _split_incidents(rows)
+    incidents, excluded = split_incidents(rows)
     total_incidents = len(incidents)
     outages = outages_of(incidents, config, now)
     total_dur_sec = sum(lasted(r, now) for r in incidents)
@@ -194,13 +194,13 @@ async def collect_dossier_facts(repository, config, hours: int, now: float, line
     under_load = sum(1 for r in incidents if (r.get("load_pct") or 0) >= busy_pct)
     causes = [(c, n, m) for c, (n, m) in sorted(cause_totals(incidents, now).items(), key=lambda kv: -kv[1][0])]
 
-    cfg_targets = _targets(config)
+    cfg_targets = config_targets(config)
     names = {t.id: t.name for t in cfg_targets}
     categories = {t.id: getattr(t, "category", None) for t in cfg_targets}
     probes = {t.id: probe_words(t) for t in cfg_targets if getattr(t, "probe", "icmp") != "icmp"}
     material = material_loss_points(config)
     hop_stats, primary, later_lossy, labels, max_lan_loss = await _hop_findings(
-        repository, cfg_targets, categories, start_time, now, start is None, ignoring, material)
+        repository, cfg_targets, categories, start_time, now, window.rolling, ignoring, material)
 
     (docsis_snapshot, window_snaps, unc_increase, snap_ok, line_levels, degraded_channels,
      rf_evidence) = await _modem_evidence(line, config, start_time, now)
@@ -257,7 +257,7 @@ async def collect_dossier_facts(repository, config, hours: int, now: float, line
 BUSY_TRAFFIC_HOURS = 3  # busy hours the dossier names
 
 
-async def _busy_traffic(repository, rows, busy_pct: float, traffic, now: float, zone: tzinfo) -> List[Dict[str, Any]]:
+async def _busy_traffic(repository: "DossierRepository", rows, busy_pct: float, traffic, now: float, zone: tzinfo) -> List[Dict[str, Any]]:
     """The hours of the window's busy-line incidents with the router's traffic in them, the busiest first (at most
     BUSY_TRAFFIC_HOURS, and the hours not published yet after them)."""
     if traffic is None:
@@ -278,7 +278,7 @@ async def _busy_traffic(repository, rows, busy_pct: float, traffic, now: float, 
     return ready[:BUSY_TRAFFIC_HOURS] + pending[:1]
 
 
-async def _speed_summary(repository, config, start_time: float, end_time: float) -> Optional[SpeedSummary]:
+async def _speed_summary(repository: "DossierRepository", config, start_time: float, end_time: float) -> Optional[SpeedSummary]:
     """The speed tests that started in the window against the plan speed (Settings > Your line); None without any."""
     rows = await repository.get_speed_tests(start_time, end_time, limit=10_000)
     line = getattr(config, "line", None)
@@ -576,14 +576,15 @@ def render_dossier_markdown(f: DossierFacts) -> str:
     return "\n".join(L)
 
 
-async def build_dossier(repository, config, hours: int, now: Optional[float] = None, line=None,
+async def build_dossier(repository: "DossierRepository", config, hours: int, now: Optional[float] = None, line=None,
                         ignoring: Iterable[str] = (), tz_name: Optional[str] = None,
                         tz_offset_minutes: int = 0, traffic=None,
                         event_devices: Optional[Collection[str]] = None) -> Dict[str, Any]:
     """`tz_name` / `tz_offset_minutes`: the viewer's zone, the fallbacks of timeofday.viewer_zone (Settings wins)."""
     now = now or time.time()
-    facts = await collect_dossier_facts(repository, config, hours, now, line, ignoring,
-                                        zone=viewer_zone(config, tz_name, tz_offset_minutes)[0], traffic=traffic,
+    window = ReportWindow.for_viewer(config, now - hours * 3600, now, now, tz_name=tz_name,
+                                     tz_offset_minutes=tz_offset_minutes, ignoring=ignoring, rolling=True)
+    facts = await collect_dossier_facts(repository, config, window, line, hours=hours, traffic=traffic,
                                         event_devices=event_devices)
     return {
         "observation_hours": hours,

@@ -6,6 +6,11 @@
   padding: var(--sp-3) var(--sp-5); background: var(--warn-bg); border-top: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); font-size: var(--fs-sm);
 }
 .set-confirm[hidden] { display: none; }
+#settingsModal .set-current { display: flex; margin: 0; } /* (a form: style.css shows a modal's forms as display: contents) */
+#settingsModal .set-current[hidden] { display: none; }
+#settingsModal .set-current .set-confirm-b { align-items: center; }
+.set-current > span:first-child { flex: 1 1 260px; min-width: 0; }
+.set-current .input { width: 200px; max-width: 100%; }
 .set-problems {
   display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center;
   padding: var(--sp-2) var(--sp-5); background: var(--crit-bg); border-top: 1px solid color-mix(in srgb, var(--crit) 45%, transparent); font-size: var(--fs-sm);

@@ -13,6 +13,7 @@ setting go into the app's SecurityConfig here, before the app answers its first 
 
 from pengumon import paths
 from pengumon.access.manager import AccessManager
+from pengumon.clients.privacy import token_set
 from pengumon.components import Component, Context, LivePart
 from pengumon.db.core import KIND_SETTINGS, RETENTION_SETTINGS
 from pengumon.observability import get_logger, grafana
@@ -63,7 +64,7 @@ async def register(ctx: Context) -> Component:
     secret_store = SecretStore()  # data/secrets.json, read once and shared by everything that reads or writes it
     hub = SettingsHub()
     manager = SettingsManager(ctx.config, ctx.state.repository, secret_store, hub, config_path=paths.config_path(),
-                              token_set=lambda: bool(getattr(security, "token_set", False)))
+                              token_set=lambda: token_set(security))
     await manager.load()
     _apply_retention(ctx.config, ctx.state.repository)  # before the retention component's start-up prune
     apply_levels(ctx.config.server.log_level, ctx.config.server.log_levels)

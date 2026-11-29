@@ -4,7 +4,7 @@
 // mode and the phone. Everything runs against the real settings API of the seeded app.
 // The `full` variant has PENGUMON_LOG_LEVEL set (test_ui_smoke.py) for the "From environment" row.
 
-import { loopback } from "../lib.mjs";
+import { DESKTOP, PHONE, loopback } from "../lib.mjs";
 
 export const subject = "dialog:settings";
 export const variants = ["full"];
@@ -85,6 +85,42 @@ export const steps = [
       await until(() => !document.getElementById("headerMenu").hidden);
       ctx.ok("the header menu lists Settings", await page.$eval("#headerMenu [data-action=openSettings]", (e) => /Settings/.test(e.textContent)));
       await ctx.click(".tb-more");
+    });
+  }],
+
+  ["Settings opens scrolled to Devices and services (the header button, #settings, the phone menu); the rail still jumps to any section, and a link to one section goes there", async (ctx) => {
+    const { click, eq, ok, page, until } = ctx;
+    // where the section's top is in the dialog's scrolling body: 0 is the top edge
+    const topOf = (id) => page.evaluate((i) => document.getElementById(`set-sec-${i}`).getBoundingClientRect().top - document.querySelector("#settingsModal .modal-b").getBoundingClientRect().top, id);
+    const onDevices = () => until(() => { const t = document.getElementById("set-sec-devices")?.getBoundingClientRect().top - document.querySelector("#settingsModal .modal-b").getBoundingClientRect().top; return t >= -4 && t < 160; });
+    await settingsOpen(ctx);
+    await onDevices();
+    eq("the jump list says Devices and services", await page.$eval("#settingsJump", (e) => e.value), "devices");
+    ok("Outage rules is above, out of sight", (await topOf("outage")) < -100);
+    await click("#settingsRail [data-arg=outage]");
+    await until(() => { const t = document.getElementById("set-sec-outage").getBoundingClientRect().top - document.querySelector("#settingsModal .modal-b").getBoundingClientRect().top; return t >= -4 && t < 160; });
+    await click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+    await page.evaluate(() => { history.replaceState(null, "", "/#settings"); });
+    await page.reload({ waitUntil: "load" });
+    await until(() => document.getElementById("settingsModal").classList.contains("active") && document.querySelectorAll("#settingsSections .set-row").length > 10);
+    await onDevices();
+    await click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+    await page.evaluate(() => { const b = document.createElement("button"); b.dataset.action = "openSettingsAt"; b.dataset.arg = "display"; document.body.appendChild(b); b.click(); b.remove(); });
+    await until(() => document.getElementById("settingsModal").classList.contains("active") && document.querySelector("#set-sec-display"));
+    await until(() => { const t = document.getElementById("set-sec-display").getBoundingClientRect().top - document.querySelector("#settingsModal .modal-b").getBoundingClientRect().top; return t >= -4 && t < 160; });
+    await click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+    await ctx.phone(async () => {
+      await click(".tb-more");
+      await until(() => !document.getElementById("headerMenu").hidden);
+      await click("#headerMenu [data-action=openSettings]");
+      await until(() => document.getElementById("settingsModal").classList.contains("active") && document.querySelectorAll("#settingsSections .set-row").length > 10);
+      await onDevices();
+      eq("the phone's jump list says it too", await page.$eval("#settingsJump", (e) => e.value), "devices");
+      await click("#btnSettingsCancel");
+      await until(() => !document.getElementById("settingsModal").classList.contains("active"));
     });
   }],
 
@@ -855,6 +891,215 @@ export const steps = [
     await settingsDiscard(ctx);
   }],
 
+  ["webhooks: a header secret typed in a webhook's box goes to that webhook (the Save names it), and its row says where it goes", async (ctx) => {
+    // Review 4, N2: a typed header secret is bound to the webhook whose box it was typed in, never to every webhook
+    // that names it. The page sends secret_targets with the Save.
+    const { eq, ok, page, until } = ctx;
+    await settingsOpen(ctx);
+    await ctx.click("#settingsRail [data-arg=alerts]");
+    await ctx.click("[data-list=webhooks] [data-la=add]");
+    let card = "[data-list=webhooks] .set-card:last-of-type";
+    await page.$eval(`${card} [data-f=name]`, (e) => { e.focus(); e.select(); });
+    await page.type(`${card} [data-f=name]`, "Home Assistant");
+    await page.$eval(`${card} [data-f=name]`, (e) => e.dispatchEvent(new Event("change", { bubbles: true })));
+    const id = await page.$eval(card, (e) => e.dataset.id);
+    card = `[data-list=webhooks] .set-card[data-id="${id}"]`;
+    await ctx.click(`${card} [data-action=settingsSecretReplace]`);
+    await page.type(`${card} .set-slot[data-slot^='webhook.'] input[type=password]`, "https://hooks.example.test/ha");
+    await page.type(`${card} [data-hdr-name]`, "Authorization");
+    await ctx.click(`${card} [data-la=header-add]`);
+    const slot = await page.$eval(`${card} .set-hdr .set-slot`, (e) => e.dataset.slot);
+    await ctx.click(`${card} .set-hdr [data-action=settingsSecretReplace]`);
+    await page.type(`${card} .set-hdr input[type=password]`, "Bearer typed-in-this-box");
+    await until(() => !document.getElementById("btnSettingsSave").disabled);
+    await page.evaluate(() => {
+      window.__putFetch = window.fetch;
+      window.fetch = (input, init) => {
+        if (String(input).startsWith("/api/settings") && init && init.method === "PUT") window.__putBody = JSON.parse(init.body);
+        return window.__putFetch(input, init);
+      };
+    });
+    await settingsSave(ctx);
+    await page.evaluate(() => { window.fetch = window.__putFetch; });
+    eq("the Save names the webhook whose box it was typed in", JSON.stringify(await page.evaluate((sl) => window.__putBody.secret_targets[sl], slot)), JSON.stringify([id]));
+    await until((sel) => /Sent to: Home Assistant/.test(document.querySelector(sel)?.textContent ?? ""), `${card} .set-hdr [data-sent-to]`);
+    ok("the row says where it goes", true);
+    await page.$eval(`${card} [data-la=remove]`, (b) => b.click());
+    await until(() => !document.getElementById("btnSettingsSave").disabled);
+    await settingsSave(ctx);
+    await ctx.click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+  }, { variants: ["bare"] }],
+
+  ["webhooks: a late redraw does not close a secret box being typed in, nor cut what is typed (review 5, R4)", async (ctx) => {
+    // The Save's answer is followed by a late `editaccess` (the page's /api/info); it used to redraw the page and close
+    // a box opened meanwhile, so the rest of the keystrokes went nowhere and a cut value was saved.
+    const { eq, ok, page, until } = ctx;
+    await settingsOpen(ctx);
+    await ctx.click("#settingsRail [data-arg=alerts]");
+    await ctx.click("[data-list=webhooks] [data-la=add]");
+    const id = await page.$eval("[data-list=webhooks] .set-card:last-of-type", (e) => e.dataset.id);
+    const card = `[data-list=webhooks] .set-card[data-id="${id}"]`;
+    const box = `${card} .set-slot[data-slot^='webhook.'] input[type=password]`;
+    await ctx.click(`${card} .set-slot[data-slot^='webhook.'] [data-action=settingsSecretReplace]`);
+    await page.type(box, "https://hooks.exa", { delay: 30 });
+    // a late answer that says nothing new (the usual case after a Save): nothing is drawn
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("editaccess", { detail: { canEdit: true } })));
+    // and one that makes the page draw itself again (as a sign-in does): the box stays, with what was typed and the focus
+    await page.evaluate(() => { window.__settingsReads = 0; const was = window.fetch; window.fetch = (u, o) => { if (String(u) === "/api/settings") window.__settingsReads += 1; return was(u, o); }; });
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("editaccess", { detail: { canEdit: false } })));
+    await until(() => window.__settingsReads > 0);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+    ok("the box is still open after the redraw", !!(await page.$(box)));
+    eq("and has the focus", await page.evaluate((sel) => document.activeElement === document.querySelector(sel), box), true);
+    await page.type(box, "mple.test/slow-hook", { delay: 30 });
+    eq("nothing typed was lost", await page.$eval(box, (i) => i.value), "https://hooks.example.test/slow-hook");
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("editaccess", { detail: { canEdit: true } })));
+    await until(() => !document.getElementById("btnSettingsSave").disabled);
+    await settingsSave(ctx);
+    await until((sel) => /hooks\.example\.test/.test(document.querySelector(sel)?.textContent ?? ""), `${card} .set-slot[data-slot^='webhook.'] [data-state]`);
+    await page.$eval(`${card} [data-la=remove]`, (b) => b.click());
+    await until(() => !document.getElementById("btnSettingsSave").disabled);
+    await settingsSave(ctx);
+    await ctx.click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+  }, { variants: ["bare"] }],
+
+  ["webhooks: a header secret typed for an address that changed meanwhile is not saved, and the page says so (review 5, R1)", async (ctx) => {
+    const { eq, ok, page, until } = ctx;
+    // a webhook with a header, saved as the owner left it
+    const made = await page.evaluate(async () => {
+      const state = await (await fetch("/api/settings", { cache: "no-store" })).json();
+      const res = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        base_revision: state.revision, lists: { webhooks: [{ id: "ha", name: "HA", format: "json", headers: { Authorization: "secret:ha_tok" } }] },
+        secrets: { "webhook.ha.url": "https://hooks.example.test/ha", "webhook_header.ha_tok": "Bearer old" }, secret_targets: { "webhook_header.ha_tok": ["ha"] } }) });
+      return res.status;
+    });
+    eq("the owner's webhook", made, 200);
+    await settingsOpen(ctx);
+    await ctx.click("#settingsRail [data-arg=alerts]");
+    const card = '[data-list=webhooks] .set-card[data-id="ha"]';
+    await page.$eval(card, (d) => { d.open = true; });
+    await ctx.click(`${card} .set-hdr [data-action=settingsSecretReplace]`);
+    await page.type(`${card} .set-hdr input[type=password]`, "Bearer typed-for-the-shown-address");
+    await ctx.click("#settingsRail [data-arg=display]"); // (the owner looks at another section before saving)
+    // someone else points the webhook elsewhere while the owner types (open mode)
+    eq("moved elsewhere meanwhile", await page.evaluate(async () => {
+      const state = await (await fetch("/api/settings", { cache: "no-store" })).json();
+      return (await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        base_revision: state.revision, secrets: { "webhook.ha.url": "https://elsewhere.example.test/x", "webhook_header.ha_tok": "z" },
+        secret_targets: { "webhook_header.ha_tok": ["ha"] } }) })).status;
+    }), 200);
+    ctx.expectStatus(409);
+    await ctx.click("#btnSettingsSave");
+    await until(() => /Not saved: an address changed/.test(document.getElementById("settingsNotes").textContent));
+    ctx.expectStatus();
+    ok("the typed secret is not kept in the draft", await page.evaluate(() => !document.querySelector("[data-list=webhooks] .set-card[data-id='ha'] .set-hdr input[type=password]")));
+    eq("the page shows the address it has now", await page.$eval(`${card} .set-slot[data-slot^='webhook.'] [data-state]`, (e) => e.textContent), "Set · elsewhere.example.test");
+    eq("under Alerts, where the page went (review 6, I2)", await page.$eval("#settingsJump", (e) => e.value), "alerts");
+    await until(() => { const r = document.getElementById("set-sec-alerts").getBoundingClientRect(), b = document.getElementById("settingsBody").getBoundingClientRect(); return r.top < b.bottom && r.bottom > b.top; });
+    await ctx.click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active") || !document.getElementById("settingsConfirm").hidden);
+    if (!(await page.$eval("#settingsConfirm", (e) => e.hidden))) await ctx.click("#btnConfirmYes");
+    eq("cleaned up", await page.evaluate(async () => {
+      const state = await (await fetch("/api/settings", { cache: "no-store" })).json();
+      return (await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision: state.revision, lists: { webhooks: [] } }) })).status;
+    }), 200);
+  }, { variants: ["bare"] }],
+
+  ["webhooks: an address re-pointed right after the owner's Save is shown with a note, and a secret typed before it is dropped (review 6, N1)", async (ctx) => {
+    const { eq, ok, page, until } = ctx;
+    const hook = { id: "ha", name: "HA", format: "json", headers: { Authorization: "secret:ha_tok" } };
+    eq("the owner's webhook", await page.evaluate(async (h) => {
+      const state = await (await fetch("/api/settings", { cache: "no-store" })).json();
+      return (await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        base_revision: state.revision, lists: { webhooks: [h] }, secrets: { "webhook.ha.url": "https://hooks.example.test/ha", "webhook_header.ha_tok": "Bearer old" },
+        secret_targets: { "webhook_header.ha_tok": ["ha"] } }) })).status;
+    }, hook), 200);
+    // someone who watches for Saves re-points the webhook (typing junk for its header) as soon as the owner's Save is in
+    await page.evaluate(() => {
+      window.__realFetch = window.__realFetch || window.fetch;
+      const real = window.__realFetch;
+      window.__repoint = async (url) => {
+        const state = await (await real("/api/settings", { cache: "no-store" })).json();
+        return (await real("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          base_revision: state.revision, secrets: { "webhook.ha.url": url, "webhook_header.ha_tok": "z" }, secret_targets: { "webhook_header.ha_tok": ["ha"] } }) })).status;
+      };
+      window.fetch = async (u, o) => {
+        const res = await real(u, o);
+        if (o && o.method === "PUT" && String(u).startsWith("/api/settings") && res.ok && window.__repointNext) {
+          const url = window.__repointNext;
+          window.__repointNext = null;
+          window.__repointed = await window.__repoint(url); // before the page reads the settings again
+        }
+        return res;
+      };
+    });
+    await settingsOpen(ctx);
+    const card = '[data-list=webhooks] .set-card[data-id="ha"]';
+    const state = () => page.$eval(`${card} .set-slot[data-slot^='webhook.'] [data-state]`, (e) => e.textContent);
+    await page.evaluate(() => { window.__repointNext = "https://elsewhere.example.test/x"; });
+    await settingsType(page, LOSS, "7");
+    await settingsSave(ctx);
+    await until(() => window.__repointed === 200);
+    await until(() => /An address changed elsewhere right after your Save/.test(document.getElementById("settingsNotes").textContent));
+    eq("the page went to Alerts", await page.$eval("#settingsJump", (e) => e.value), "alerts");
+    eq("which shows the new address", await state(), "Set · elsewhere.example.test");
+    // the same when the address changes after the page read it, and a later read (a sign-in's) shows it: a secret typed
+    // for the address the owner saw is dropped, not sent to the new one
+    await settingsType(page, LOSS, "8");
+    await settingsSave(ctx);
+    await page.$eval(card, (d) => { d.open = true; });
+    await ctx.click(`${card} .set-hdr [data-action=settingsSecretReplace]`);
+    await page.type(`${card} .set-hdr input[type=password]`, "Bearer typed-for-the-saved-address");
+    eq("re-pointed again", await page.evaluate(() => window.__repoint("https://third.example.test/y")), 200);
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("editaccess", { detail: { canEdit: false } })));
+    await until(() => /An address changed elsewhere right after your Save/.test(document.getElementById("settingsNotes").textContent) && !document.querySelector("[data-list=webhooks] .set-card[data-id='ha'] .set-hdr input[type=password]"));
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("editaccess", { detail: { canEdit: true } })));
+    eq("the new address is shown", await state(), "Set · third.example.test");
+    ok("the typed secret is gone from the page", !(await page.content()).includes("typed-for-the-saved-address"));
+    await page.evaluate(() => { window.fetch = window.__realFetch; });
+    await ctx.click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active") || !document.getElementById("settingsConfirm").hidden);
+    if (!(await page.$eval("#settingsConfirm", (e) => e.hidden))) await ctx.click("#btnConfirmYes");
+    eq("cleaned up", await page.evaluate(async () => {
+      const state = await (await fetch("/api/settings", { cache: "no-store" })).json();
+      return (await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision: state.revision, lists: { webhooks: [] }, values: { "classifier.consecutive_failures_for_incident": null } }) })).status;
+    }), 200);
+  }, { variants: ["tworouters"] }], // (six Saves: the bare variant's steps are at the limit of 20 a minute)
+
+  ["Save: the wrong-guess lock asks for the current password when one is set, and sends it with the next Save (review 6, N4)", async (ctx) => {
+    const { eq, ok, page, until } = ctx;
+    await settingsOpen(ctx);
+    await settingsType(page, LOSS, "9");
+    const ASK = "Too many wrong tries for this password: it takes no confirmation for an hour, or until Pengumon restarts. Enter the current password to confirm it anyway. Nothing was saved.";
+    await page.evaluate((ask) => {
+      window.__realFetch = window.__realFetch || window.fetch;
+      window.__puts = [];
+      window.fetch = (u, o) => {
+        if (o && o.method === "PUT" && String(u).startsWith("/api/settings")) {
+          window.__puts.push(JSON.parse(o.body));
+          return Promise.resolve(new Response(JSON.stringify({ detail: ask, errors: [{ where: "secrets.ntfy.token", message: ask }, { where: "current_password", message: ask }] }), { status: 429 }));
+        }
+        return window.__realFetch(u, o);
+      };
+    }, ASK);
+    await ctx.click("#btnSettingsSave");
+    await until(() => !document.getElementById("settingsCurrent").hidden);
+    ok("the bar says why", /current password to confirm it anyway/.test(await page.$eval("#settingsCurrentText", (e) => e.textContent)));
+    eq("and has the focus", await page.evaluate(() => document.activeElement.id), "settingsCurrentPw");
+    await page.type("#settingsCurrentPw", "owner-current-pw");
+    await ctx.click("#btnSettingsSave");
+    await until(() => window.__puts.length === 2);
+    eq("the next Save carries it", await page.evaluate(() => window.__puts[1].current_password), "owner-current-pw");
+    ok("the first did not", await page.evaluate(() => !("current_password" in window.__puts[0])));
+    await page.evaluate(() => { window.fetch = window.__realFetch; });
+    await ctx.click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active") || !document.getElementById("settingsConfirm").hidden);
+    if (!(await page.$eval("#settingsConfirm", (e) => e.hidden))) await ctx.click("#btnConfirmYes");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+  }, { variants: ["bare"] }],
+
   ["Versions: an earlier one loads as a draft and Save restores it", async (ctx) => {
     const { eq, ok, page, until } = ctx;
     await settingsOpen(ctx);
@@ -1064,22 +1309,27 @@ export const steps = [
     });
   }],
 
-  ["the time zone reads \"UTC\", lists zones by place, and offers this browser's zone in one click", async (ctx) => {
+  ["the time zone reads the server's (\"UTC\" in the test image), lists zones by place, and offers this browser's zone in one click", async (ctx) => {
     const { eq, ok, page } = ctx;
     const row = settingsRow("general.timezone");
-    await page.emulateTimezone("America/New_York"); // the test image runs in UTC: this browser is elsewhere
+    // The test image runs in UTC, a clock run (scripts/test-clock.sh) in the zone it names (TZ): this browser is elsewhere.
+    const server = process.env.TZ || "UTC";
+    const away = server === "America/New_York" ? "Europe/Berlin" : "America/New_York";
+    const cityOf = (zone) => zone.split("/").pop().replace(/_/g, " ");
+    await page.emulateTimezone(away);
     await settingsOpen(ctx);
     const shown = () => page.$eval(`${row} select`, (s) => s.selectedOptions[0].textContent);
-    ok(`the server's UTC is "UTC" (${await shown()})`, /^UTC\b/.test(await shown()) && !/Etc\//.test(await shown()));
+    if (server === "UTC") ok(`the server's UTC is "UTC" (${await shown()})`, /^UTC\b/.test(await shown()) && !/Etc\//.test(await shown()));
+    else eq("the server's zone, by city", await shown(), `${cityOf(server)} · server`);
     ok("zones are named by place", await page.$eval(`${row} select`, (s) => [...s.options].some((o) => o.textContent === "Chicago (America/Chicago)")));
-    ok("the browser's zone is suggested by city, whole in the box", await page.$eval(`${row} select optgroup[label=Suggested]`, (g) => [...g.children].some((o) => o.textContent === "New York · your browser")));
-    eq("the browser's zone is offered", await page.$eval(`${row} [data-action=settingsUseZone]`, (b) => b.textContent), "Use this browser's zone (America/New_York)");
+    ok("the browser's zone is suggested by city, whole in the box", await page.$eval(`${row} select optgroup[label=Suggested]`, (g, c) => [...g.children].some((o) => o.textContent === `${c} · your browser`), cityOf(away)));
+    eq("the browser's zone is offered", await page.$eval(`${row} [data-action=settingsUseZone]`, (b) => b.textContent), `Use this browser's zone (${away})`);
     await ctx.click(`${row} [data-action=settingsUseZone]`);
     eq("it is in the draft", await settingsSaveLabel(page), "Save 1 change");
-    eq("the box shows it", await page.$eval(`${row} select`, (s) => s.value), "America/New_York");
+    eq("the box shows it", await page.$eval(`${row} select`, (s) => s.value), away);
     eq("the offer is gone", await ctx.count(`${row} [data-action=settingsUseZone]`), 0);
     eq("focus is on the zone's box", await page.evaluate((r) => document.activeElement === document.querySelector(`${r} select`), row), true);
-    ok("quiet hours' clock names the zone", /there now \(New York\)/.test(await ctx.text(`${settingsRow("alerts.quiet_hours.start")} [data-meta]`)));
+    ok("quiet hours' clock names the zone", (await ctx.text(`${settingsRow("alerts.quiet_hours.start")} [data-meta]`)).includes(`there now (${cityOf(away)})`));
     await settingsDiscard(ctx);
     await page.emulateTimezone();
   }, { chromiumOnly: "page.emulateTimezone is CDP only" }],
@@ -1401,10 +1651,15 @@ export const steps = [
     eq("Set up opens the dialog for the saved id", await page.evaluate(() => window.__dv.opened.join()), "router");
     // add: a new device has an editable id and no Set up yet
     await page.evaluate(() => document.querySelector("#dvScratch [data-act=add]").click());
+    eq("Add a device asks for the kind first: no card yet", await page.$$eval("#dvScratch .dv-card", (c) => c.length), 2);
+    await page.evaluate(() => document.querySelector("#dvScratch [data-act=pick][data-driver=asuswrt]").click());
     eq("three cards", await page.$$eval("#dvScratch .dv-card", (c) => c.length), 3);
     eq("the new id is editable", await page.$$eval("#dvScratch [data-f=id]", (i) => i.map((x) => x.readOnly).join()), "true,false");
     ok("a new card says to save first", /Save first/.test(await page.$eval("#dvScratch .dv-card:last-child .dv-actions", (e) => e.textContent)));
-    ok("an empty address is flagged at once", /Enter the address/.test(await page.$eval("#dvScratch .dv-card:last-child .dv-fail", (e) => e.textContent)));
+    eq("no error before anything is typed", await page.$$eval("#dvScratch .dv-card:last-child .dv-fail, #dvScratch .dv-card:last-child .dv-err:not(:empty)", (e) => e.length), 0);
+    eq("the untouched card is not a change: it is not collected and blocks nothing", await page.evaluate(() => `${window.__dv.mod.collect().length}|${window.__dv.mod.localProblems().length}`), "2|0");
+    await page.$eval("#dvScratch .dv-card:last-child [data-f=url]", (i) => { i.value = "h"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    ok("once typed in, a wrong address is flagged under its field", /must start with http/.test(await page.$eval("#dvScratch .dv-card:last-child [data-err=url]", (e) => e.textContent)));
     await page.$eval("#dvScratch .dv-card:last-child [data-f=id]", (i) => { i.value = "modem"; i.dispatchEvent(new Event("input", { bubbles: true })); });
     ok("a duplicate id is flagged", /Another device has this id/.test(await page.$eval("#dvScratch .dv-card:last-child [data-err=id]", (e) => e.textContent)));
     await page.$eval("#dvScratch .dv-card:last-child [data-f=id]", (i) => { i.value = "other"; i.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -1430,6 +1685,79 @@ export const steps = [
     ok("the url message is under the field", (await page.$$eval("#dvScratch [data-err=url]", (els) => els.map((e) => e.textContent))).some((t) => /name a host/.test(t)));
     ok("the ca file message too", (await page.$$eval("#dvScratch [data-err='tls.ca_file']", (els) => els.map((e) => e.textContent))).some((t) => /cannot be used/.test(t)));
   }],
+
+  ["Add a device with no devices yet: a picker of kinds comes first, nothing pre-selected and no error, each kind says how well it is tested; My router isn't listed explains UPnP and SNMP; desktop and phone", async (ctx) => {
+    const { eq, ok, page, shots, text, until } = ctx;
+    const click = async (sel) => { try { await ctx.click(sel); } catch (err) { throw new Error(`click ${sel}: ${err.message}`); } };
+    // (ctx.phone waits for the line card, which this variant has none of: switch the width and wait for the live page)
+    const live = () => until(() => /^Live/.test(document.getElementById("wsText")?.textContent ?? ""));
+    const phone = async (fn) => {
+      await page.setViewport(PHONE);
+      try { await live(); await fn(); } finally { await page.setViewport(DESKTOP); await live(); }
+    };
+    const drivers = await page.evaluate(async () => Object.keys((await (await fetch("/api/settings/schema")).json()).lists.devices.drivers).sort());
+    const open = async () => {
+      await settingsOpen(ctx);
+      await until(() => document.querySelector("[data-box=devices] [data-act=add]"));
+      eq("no devices: no card", await page.$$eval("[data-box=devices] .dv-card", (c) => c.length), 0);
+    };
+    const picker = async () => {
+      await page.$eval("[data-box=devices] [data-act=add]", (b) => b.scrollIntoView({ block: "center" }));
+      await click("[data-box=devices] [data-act=add]");
+      await until(() => document.querySelector("[data-box=devices] .dv-kinds"));
+    };
+    const fits = () => page.evaluate(() => {
+      const b = document.querySelector("#settingsModal .modal-b");
+      const box = document.querySelector("[data-box=devices]");
+      return [...box.querySelectorAll(".dv-kind, .btn, a")].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 0.5; }) && b.scrollWidth <= b.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth;
+    });
+    await open();
+    await picker();
+    eq("no card is made before a kind is picked, and nothing is shown as an error", await page.$$eval("[data-box=devices] .dv-card, [data-box=devices] .dv-fail, [data-box=devices] .dv-err:not(:empty)", (e) => e.length), 0);
+    const named = await page.$$eval("[data-box=devices] .dv-kind[data-act=pick]", (els) => els.map((e) => e.dataset.driver));
+    eq("one card for each driver that is not generic, in the usual order", named.join(), "xfinity_xb,asuswrt,openwrt");
+    eq("every driver is on a card or on the generic page", drivers.every((d) => named.includes(d) || ["upnp_igd", "snmp"].includes(d)), true);
+    eq("none is chosen", await page.$$eval("[data-box=devices] .dv-kind[aria-pressed=true], [data-box=devices] .dv-kind.on", (e) => e.length), 0);
+    ok("the tested-on words are the docs'", /Tested on a real XB7 only\. Not tried on XB6 or XB8\./.test(await text("[data-box=devices] [data-driver=xfinity_xb]"))
+      && /Tested on a real ZenWiFi XT8\. Other models untested\./.test(await text("[data-box=devices] [data-driver=asuswrt]"))
+      && /Lab emulation only \(OpenWrt 24\.10\.4\)\. Never on a real router\./.test(await text("[data-box=devices] [data-driver=openwrt]")));
+    ok("a card for the router that is not listed", /My router isn't listed/.test(await text("[data-box=devices] [data-act=other]")));
+    ok("it fits", await fits());
+    await shots("settings-device-picker");
+    await click("[data-box=devices] [data-act=other]");
+    await until(() => document.querySelector("[data-box=devices] .dv-generic"));
+    eq("UPnP and SNMP are offered", await page.$$eval("[data-box=devices] .dv-generic [data-act=pick]", (b) => b.map((e) => e.dataset.driver).join()), "upnp_igd,snmp");
+    const page2 = await text("[data-box=devices] .dv-pick");
+    ok("it says what each gives and does not give", /WAN traffic\. No client list\./.test(page2) && /No client list\. Needs the community string/.test(page2) && /best effort/.test(page2));
+    eq("the docs link opens a new page safely", await page.$eval("[data-box=devices] .dv-pick a", (a) => `${a.target}|${a.rel}|${a.href.endsWith("/docs/adding-a-device.md")}`), "_blank|noopener noreferrer|true");
+    ok("it fits (page two)", await fits());
+    await shots("settings-device-other");
+    await click("[data-box=devices] [data-act=picker-back]");
+    await until(() => document.querySelector("[data-box=devices] .dv-kinds:not(.dv-generic)"));
+    await click("[data-box=devices] [data-act=picker-cancel]");
+    await until(() => document.querySelector("[data-box=devices] [data-act=add]") && !document.querySelector("[data-box=devices] .dv-kinds"));
+    await click("[data-box=devices] [data-act=add]");
+    await click("[data-box=devices] [data-act=other]");
+    await click("[data-box=devices] .dv-generic [data-driver=upnp_igd]");
+    await until(() => document.querySelector("[data-box=devices] .dv-card.open"));
+    eq("the UPnP card is the one made, and it has no sign-in", await page.$eval("[data-box=devices] .dv-card.open [data-f=driver]", (s) => s.value), "upnp_igd");
+    eq("still no error", await page.$$eval("[data-box=devices] .dv-fail, [data-box=devices] .dv-err:not(:empty)", (e) => e.length), 0);
+    eq("the address has the focus", await page.evaluate(() => document.activeElement?.dataset.f), "url");
+    eq("Save has nothing to save", await page.$eval("#btnSettingsSave", (b) => b.disabled), true);
+    await click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+    await phone(async () => {
+      await open();
+      await picker();
+      ok("the picker fits a phone", await fits());
+      eq("the cards are in one column", await page.$$eval("[data-box=devices] .dv-kind", (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size), 1);
+      await click("[data-box=devices] [data-act=other]");
+      await until(() => document.querySelector("[data-box=devices] .dv-generic"));
+      ok("the page of the unlisted fits a phone", await fits());
+      await click("#btnSettingsCancel");
+      await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+    });
+  }, { variants: ["bare"] }],
 
   ["devices list editor: phone width has no horizontal scroll; view only disables every control", async ({ eq, ok, page, phone }) => {
     await phone(async () => {
@@ -1510,6 +1838,148 @@ export const steps = [
     });
     await page.evaluate(() => document.querySelectorAll("#dvScratch").forEach((e) => e.remove()));
   }],
+
+  ["devices list editor: a device whose password is held says why on its card and in its form; a new address for a device with a password says Save removes it", async ({ eq, ok, page, shots }) => {
+    // the live devices as /api/devices?configured=true gives them, made up: one whose saved password a move removed, one
+    // whose password from the environment waits for a restart, one with its password
+    await page.evaluate(async () => {
+      const base = document.querySelector("link[rel=stylesheet][href*='/static/v/']").href.replace(/[^/]*$/, "");
+      const mod = (await import(`${base}dialogs/settings/lists/devices.js`)).default;
+      const { state } = await import(`${base}js/state.js`);
+      const schema = await (await fetch("/api/settings/schema")).json();
+      window.__liveWas = state.configuredDevices;
+      state.configuredDevices = [
+        { id: "modem", has_credentials: false, needs_sign_in: true, password_hold: "enter_again" },
+        { id: "router", has_credentials: false, needs_sign_in: true, password_hold: "confirm_in_setup" },
+        { id: "ap", has_credentials: true, needs_sign_in: true, password_hold: null }];
+      window.__liveState = state;
+      document.querySelectorAll("#dvScratch").forEach((e) => e.remove());
+      const host = document.createElement("div");
+      host.id = "dvScratch";
+      host.style.cssText = "position:fixed;inset:0;overflow:auto;background:var(--surface-1);z-index:9999;padding:16px";
+      document.body.appendChild(host);
+      mod.render(host, [
+        { id: "modem", driver: "xfinity_xb", url: "http://192.0.2.10", enabled: true },
+        { id: "router", driver: "asuswrt", url: "http://192.0.2.1", enabled: true },
+        { id: "ap", driver: "asuswrt", url: "http://192.0.2.2", enabled: true }],
+      { schema, markDirty() {}, canEdit: () => true, openDeviceSetup() {}, itemErrors: {} });
+      for (let i = 0; i < 3; i += 1) host.querySelectorAll("[data-act=toggle]")[i].click(); // (each click draws the cards anew)
+    });
+    try {
+      eq("the chips say which", await page.$$eval("#dvScratch .dv-card .dv-chips", (els) => els.map((e) => e.textContent.trim()).join("|")),
+        "Needs the password again|Confirm the password|");
+      const notes = await page.$$eval("#dvScratch .dv-card", (els) => els.map((e) => e.querySelector(".dv-hold")?.textContent ?? ""));
+      ok(`the forms say why (${notes[0]})`, /saved password was removed/.test(notes[0]) && /Enter it again with Set up/.test(notes[0]));
+      ok(`and how the environment's is sent here (${notes[1]})`, /enter the same password with Set up/.test(notes[1]) && !/Restart/.test(notes[1]));
+      eq("a device with its password has no note", notes[2], "");
+      const url = "#dvScratch .dv-card:nth-child(3) [data-f=url]";
+      await page.$eval(url, (i) => { i.value = "http://192.0.2.66"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+      ok("a new address: Save would remove its password", /Saving this new address, kind or certificate check stops sending the device.s password/.test(
+        await page.$eval("#dvScratch .dv-card:nth-child(3) .dv-hold", (e) => e.textContent)));
+      await page.$eval(url, (i) => { i.value = "http://192.0.2.2/another/path"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+      eq("another path on the same address: nothing to say", await page.$eval("#dvScratch .dv-card:nth-child(3)", (e) => e.querySelector(".dv-hold")?.textContent ?? ""), "");
+      await page.$eval("#dvScratch .dv-card:nth-child(3) [data-f='tls.verify']", (i) => { i.click(); });
+      ok("not checking the certificate any more: the same note", /stops sending the device.s password/.test(await page.$eval("#dvScratch .dv-card:nth-child(3) .dv-hold", (e) => e.textContent)));
+      await shots("settings-devices-held");
+    } finally {
+      await page.evaluate(() => { window.__liveState.configuredDevices = window.__liveWas; document.querySelectorAll("#dvScratch").forEach((e) => e.remove()); });
+    }
+  }],
+
+  // ---------------- the `tworouters` variant ----------------
+  ["devices: a new address for a device with a password says Save stops sending it; saved, the card says why; the same password in Set up sends it there", async (ctx) => {
+    // The routers' passwords come from the environment ("smoke-pw", test_ui_smoke.py): such a password goes only to the
+    // places on record for it, and a restart moves nothing (pengumon.secret_binding). Typing the same password in Set up
+    // is how the owner sends it to a new place. A real Save, Set up at the new address, then the address back.
+    const { eq, ok, page, until, waitText } = ctx;
+    const live = () => page.evaluate(async () => (await (await fetch("/api/devices?configured=true", { cache: "no-store" })).json()).find((d) => d.id === "router2"));
+    const openCard = async () => {
+      await settingsOpen(ctx);
+      await ctx.click("#settingsRail [data-arg=devices]");
+      await until(() => [...document.querySelectorAll("[data-box=devices] .dv-card")].some((c) => /Second AP/.test(c.textContent)));
+      await page.evaluate(() => [...document.querySelectorAll("[data-box=devices] .dv-card")].find((c) => /Second AP/.test(c.textContent)).querySelector("[data-act=toggle]").click());
+      return "[data-box=devices] .dv-card.open";
+    };
+    const saveAndReload = async () => { // a saved devices list reloads the page (save.js)
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 15000 }), ctx.click("#btnSettingsSave")]);
+      await ctx.waitText("#wsText", /^Live/);
+    };
+    const setUp = async (password) => { // the device setup dialog, opened as a card's Set up button opens it
+      await page.evaluate(() => { const b = document.createElement("button"); b.dataset.action = "openDeviceSetup"; b.dataset.arg = "router2"; document.body.appendChild(b); b.click(); b.remove(); });
+      await until(() => document.getElementById("deviceSetupModal").classList.contains("active"));
+      await page.type("#setupPassword", password);
+      await page.evaluate(() => document.getElementById("btnSaveSetup").click());
+    };
+    const before = await live();
+    eq("router2 starts with its password", [before.has_credentials, before.password_hold].join(), "true,");
+    let card = await openCard();
+    eq("no note yet", await page.$eval(card, (e) => e.querySelector(".dv-hold")?.textContent ?? ""), "");
+    await page.$eval(`${card} [data-f=url]`, (i) => { i.value = "http://192.0.2.97"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    ok("the form says what Save will do", /stops sending the device.s password/.test(await page.$eval(`${card} .dv-hold`, (e) => e.textContent)));
+    await saveAndReload();
+    const moved = await live();
+    eq("saved: no password at the new address", [moved.has_credentials, moved.password_hold].join(), "false,confirm_in_setup");
+    card = await openCard();
+    ok("the card's chip says so", /Confirm the password/.test(await page.$eval(`${card} .dv-chips`, (e) => e.textContent)));
+    const why = await page.$eval(`${card} .dv-hold`, (e) => e.textContent);
+    ok(`and its form says what to do (${why})`, /enter the same password with Set up/.test(why) && !/Restart/.test(why));
+    await ctx.click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+    // Set up says the address is new, and where the password was last used (review 4, N5)
+    await page.evaluate(() => { const b = document.createElement("button"); b.dataset.action = "openDeviceSetup"; b.dataset.arg = "router2"; document.body.appendChild(b); b.click(); b.remove(); });
+    await until(() => document.getElementById("deviceSetupModal").classList.contains("active"));
+    const hint = await ctx.text("#setupAddressHint");
+    ok(`the dialog says the address is new and where it was last used (${hint})`, /This address is new/.test(hint) && /192\.168\.97\.1/.test(hint));
+    ok("the address field is marked", await page.$eval("#setupAddress", (i) => i.classList.contains("setup-new-address")));
+    await ctx.shots("device-setup-new-address");
+    await ctx.click("[data-action=closeModal][data-arg=deviceSetupModal]");
+    await until(() => !document.getElementById("deviceSetupModal").classList.contains("active"));
+    await setUp("smoke-pw");
+    await waitText("#setupResult", /Success/);
+    ok("the dialog says which password now goes there", /PENGUMON_DEVICE_ROUTER2_PASSWORD.*now goes to this address/.test(await ctx.text("#setupResult")));
+    await until(() => !document.getElementById("deviceSetupModal").classList.contains("active"));
+    const confirmed = await live();
+    eq("confirmed: the password goes to the new address", [confirmed.has_credentials, confirmed.password_hold].join(), "true,");
+    card = await openCard();
+    await page.$eval(`${card} [data-f=url]`, (i) => { i.value = "http://192.168.97.1"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await saveAndReload();
+    eq("its old address is a new place again", (await live()).password_hold, "confirm_in_setup");
+    await setUp("smoke-pw");
+    await waitText("#setupResult", /Success/);
+    await until(() => !document.getElementById("deviceSetupModal").classList.contains("active"));
+    const back = await live();
+    eq("confirmed there too", [back.has_credentials, back.password_hold].join(), "true,");
+    // removed and added back at another address (two Saves): Set up still warns, and says where it was last used
+    // (review 5, R2: this route used to show the plain hint)
+    card = await openCard();
+    await page.$eval(card, (c) => c.querySelector("[data-act=remove]").click());
+    await saveAndReload();
+    await settingsOpen(ctx);
+    await ctx.click("#settingsRail [data-arg=devices]");
+    await page.evaluate(() => document.querySelector("[data-box=devices] [data-act=add]").click());
+    await page.evaluate(() => document.querySelector("[data-box=devices] [data-act=pick][data-driver=asuswrt]").click());
+    const fresh = "[data-box=devices] .dv-card.open";
+    await page.$eval(`${fresh} [data-f=id]`, (i) => { i.value = "router2"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.select(`${fresh} [data-f=driver]`, "asuswrt");
+    await page.$eval(`${fresh} [data-f=url]`, (i) => { i.value = "http://192.0.2.98"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.$eval(`${fresh} [data-f=model]`, (i) => { i.value = "Second_AP"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await saveAndReload();
+    eq("added back: held", (await live()).password_hold, "confirm_in_setup");
+    await page.evaluate(() => { const b = document.createElement("button"); b.dataset.action = "openDeviceSetup"; b.dataset.arg = "router2"; document.body.appendChild(b); b.click(); b.remove(); });
+    await until(() => document.getElementById("deviceSetupModal").classList.contains("active"));
+    const readded = await ctx.text("#setupAddressHint");
+    ok(`Set up warns after a remove and re-add, with the last address (${readded})`, /This address is new/.test(readded) && /192\.168\.97\.1/.test(readded));
+    ok("the address field is marked", await page.$eval("#setupAddress", (i) => i.classList.contains("setup-new-address")));
+    await ctx.click("[data-action=closeModal][data-arg=deviceSetupModal]");
+    await until(() => !document.getElementById("deviceSetupModal").classList.contains("active"));
+    card = await openCard();
+    await page.$eval(`${card} [data-f=url]`, (i) => { i.value = "http://192.168.97.1"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await saveAndReload();
+    await setUp("smoke-pw");
+    await waitText("#setupResult", /Success/);
+    await until(() => !document.getElementById("deviceSetupModal").classList.contains("active"));
+    eq("back where it was, confirmed", [(await live()).has_credentials, (await live()).password_hold].join(), "true,");
+  }, { variants: ["tworouters"] }],
 
   // ---------------- the `viewonly` variant ----------------
   ["view only: the page opens read-only, every changing control is off, Export is hidden, and sign-in turns them on without a reload", async (ctx) => {
@@ -1687,6 +2157,67 @@ export const steps = [
     }
     // (in the light `unknownline` run, which has the same modem and router: its three page loads would use up the report
     // routes' rate limit in a `full` slice)
+  }, { variants: ["unknownline"] }],
+
+  ["device chips: each card names the devices its data comes from (solid: the card needs it; dashed +: it adds a part), none on a device's own card or for what Pengumon measures itself; a chip opens what that device feeds there, Escape closes it; the modem card's subtitle names its device", async (ctx) => {
+    const { click, eq, ok, page, until } = ctx;
+    await until(() => document.querySelector("[data-panel=speed] .panel-h .src-chip"));
+    const chips = await page.evaluate(() => Object.fromEntries(["diagnosis", "latency", "speed", "router", "line", "traffic", "incidents"].map((p) => [p,
+      [...document.querySelectorAll(`[data-panel=${p}] .panel-h .src-chip`)].map((c) => `${c.classList.contains("adds") ? "+" : ""}${c.dataset.device}`).join(" ")])));
+    eq("the chips of each card", JSON.stringify(chips), JSON.stringify({ diagnosis: "+router", latency: "+router", speed: "+router",
+      router: "+modem", line: "", traffic: "router", incidents: "+modem +router" }));
+    ok("a chip says the device as it is, not its id", /ASUS router/.test(await page.$eval("[data-panel=speed] .src-chip", (c) => c.textContent)));
+    ok(`the modem card's subtitle ends with its device (${await page.$eval("[data-panel=line] .panel-m", (e) => e.textContent)})`,
+      /· Xfinity gateway$/.test(await page.$eval("[data-panel=line] .panel-m", (e) => e.textContent)));
+    // the Speed card: the router adds a part
+    await click("[data-panel=speed] .src-chip");
+    await until(() => !document.getElementById("cardSourcePopover").hidden);
+    const speed = await page.$eval("#cardSourcePopover", (e) => e.textContent.replace(/\s+/g, " "));
+    ok(`it says what the router adds and that the card works without it (${speed})`,
+      /without it the card works/.test(speed) && /Line, measured by your router/.test(speed) && /from its internet byte counters/.test(speed));
+    ok("with Preview without it", /Preview without the ASUS router/.test(speed));
+    eq("the chip says it is open", await page.$eval("[data-panel=speed] .src-chip", (c) => c.getAttribute("aria-expanded")), "true");
+    await page.keyboard.press("Escape");
+    await until(() => document.getElementById("cardSourcePopover").hidden);
+    eq("Escape gives the focus back to the chip", await page.evaluate(() => document.activeElement?.dataset.device), "router");
+    // Internet use: the card needs the router
+    await click("[data-panel=traffic] .src-chip");
+    await until(() => !document.getElementById("cardSourcePopover").hidden);
+    ok("a needed device says so", /This card needs it/.test(await page.$eval("#cardSourcePopover", (e) => e.textContent)));
+    await click("[data-panel=traffic] .src-chip"); // the same chip again closes it
+    await until(() => document.getElementById("cardSourcePopover").hidden);
+    ok("no card header is wider than its card", await page.evaluate(() => [...document.querySelectorAll(".panel-h")].every((h) => h.scrollWidth <= h.clientWidth + 1)));
+  }],
+
+  ["device chips: Preview without starts the preview for that device in this browser; on a phone the chips fit the card headers", async (ctx) => {
+    const { click, eq, ok, page, until } = ctx;
+    const ready = () => until(() => /^Live/.test(document.getElementById("wsText")?.textContent ?? "") && document.querySelector("[data-panel=latency] canvas"));
+    try {
+      await until(() => document.querySelector("[data-panel=speed] .src-chip"));
+      await click("[data-panel=speed] .src-chip");
+      await until(() => !document.getElementById("cardSourcePopover").hidden);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), click("#cardSourcePopover [data-action=previewWithoutDevice]")]);
+      await ready();
+      ok("the preview bar names the router", /without the ASUS router/.test(await page.$eval("#previewBar", (b) => b.hidden ? "" : b.textContent)));
+      eq("its cards are gone, and so are its chips", await page.evaluate(() => [document.querySelector("[data-panel=router]")?.dataset.available,
+        document.querySelectorAll("[data-panel=speed] .src-chip").length].join()), "0,0");
+    } finally {
+      await page.evaluate(() => { document.cookie = "pengumon_preview=; Path=/; Max-Age=0"; });
+      await page.reload({ waitUntil: "load" });
+      await ready();
+    }
+    // a phone (the shared phone() helper waits for the cable line's channels, which this run's line has not)
+    await page.setViewport(PHONE);
+    try {
+      await ready();
+      await until(() => document.querySelector("[data-panel=speed] .src-chip"));
+      ok("on a phone no card header is wider than its card", await page.evaluate(() => [...document.querySelectorAll(".panel-h")].filter((h) => h.offsetParent).every((h) => h.scrollWidth <= h.clientWidth + 1)));
+      ok("and the page does not scroll sideways", await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
+    } finally {
+      await page.setViewport(DESKTOP);
+      await ready();
+    }
+    // (in the light `unknownline` run, as the preview step: its page loads would use up the report routes' rate limit in a `full` slice)
   }, { variants: ["unknownline"] }],
 
 ];

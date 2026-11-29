@@ -3,6 +3,8 @@
 // and after every theme change (chrome.js), and every chart is redrawn; a module gives its charts series colors
 // only, never text, grid or tooltip colors.
 
+import { Chart } from './chart.js';
+
 // Reading a token resolves it through getComputedStyle (a style recalculation when anything is dirty), and the charts
 // and sparklines read the same few tokens on every message, so the values are kept until the theme changes
 // (applyChartTheme, below, empties the cache; it runs at start and after every theme change). An empty result
@@ -82,14 +84,14 @@ const stylePlugin = {
     });
   }
 };
-if (typeof Chart !== 'undefined') Chart.register(stylePlugin);
+if (Chart) Chart.register(stylePlugin);
 
 // Chart.js defaults from the tokens: text, grid, font, tooltip; and the theme's chart style. Called at start and after
 // every theme change.
 export function applyChartTheme() {
   clearTokenCache();
   style = readStyle();
-  if (typeof Chart === 'undefined') return;
+  if (!Chart) return;
   const d = Chart.defaults;
   // Chart.js copies the scale defaults into each chart's own options when the chart is made, so a chart made in the other
   // theme keeps the old text, grid and axis colors however the defaults change; remember what they were to swap them below.

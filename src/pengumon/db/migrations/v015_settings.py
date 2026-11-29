@@ -2,7 +2,7 @@
 
 import aiosqlite
 
-from pengumon.db.schema import (
+from pengumon.db.migrations.frozen_ddl import (
     CREATE_SETTINGS_ITEMS_TABLE,
     CREATE_SETTINGS_VALUES_TABLE,
     CREATE_SETTINGS_VERSIONS_TABLE,

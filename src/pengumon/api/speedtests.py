@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, Response
 
 from pengumon.api.common import StateDep, json_response
-from pengumon.preview import from_request, viewer_registry
+from pengumon.devices.preview import from_request, viewer_registry
 from pengumon.security import rate_limit
 from pengumon.speedtest.quality import confidence, headline
 from pengumon.speedtest.runner import MB, grade_of
@@ -46,7 +46,7 @@ async def get_speedtests(state: StateDep, request: Request, hours: int = Query(7
     now = time.time()
     tests = await repository.get_speed_tests(now - hours * 3600.0, now, limit) if repository is not None else []
     if from_request(request).active and state.devices is not None and viewer_registry(state, request).wan_rates_device() is None:
-        # previewed without the router that measured the line during the tests (pengumon.preview): the tests' own speeds
+        # previewed without the router that measured the line during the tests (pengumon.devices.preview): the tests' own speeds
         tests = [{**t, "wan_down_mbps": None, "wan_up_mbps": None} for t in tests]
     return json_response({
         "enabled": bool(cfg and cfg.enabled),

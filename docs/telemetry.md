@@ -2,21 +2,28 @@
 
 ## Telemetry budget (what it stores, sends and writes)
 
-- Raw probe samples, router and mesh readings (`samples`, `device_samples`, `mesh_samples`): Kept for `database.retention_days` (7). The cable line's readings (`line_samples`) are kept for `database.line_retention_days` (180). Pruned at startup and hourly; the log line says how many rows went, and an incremental vacuum then hands the space back to the OS Where: `cleanup_old_samples`
+- Raw probe samples, router and mesh readings (`samples`, `device_samples`, `mesh_samples`): Kept for `database.retention_days` (7). The cable line's readings (`line_samples`) are kept for `database.line_retention_days` (180). Pruned at startup and hourly; the log line says how many rows went, and when 5,000 pages (20 MB) or more are free an incremental vacuum hands the space back to the OS (less than that stays in the file for the next hour's rows: moving the newest pages into the holes cost 45 % of a run's writes) Where: `cleanup_old_samples`
 - 10-second rollups (`rollup_10s`): One row per target and 10 seconds (the columns of `rollup_1m`, with that slot's exact 10th and 90th percentile), recomputed from the raw samples on every flush. Kept for `database.slot_retention_days` (7). They answer the latency chart's 10 s buckets (with the band) up to a day Where: `cleanup_old_samples`
 - Per-minute rollups (`rollup_1m`): One row per target and minute (count, ok, latency sum/min/max, jitter, p10/p90), upserted on every flush. Kept for `database.rollup_retention_days` (30). They feed the history charts, the dossier and the incident inspector (its hop table and charts, at minute resolution) beyond the raw window, and the edges of the quarter-hour reads Where: `cleanup_old_samples`
 - Quarter-hour rollups (`rollup_15m`): One row per target and quarter hour, summed from `rollup_1m` on every flush (the band as weighted sums, the dead minutes the uptime strips count). Kept for `database.latency_retention_days` (180). They answer the report, the loss grid, the uptime strips, the hop totals of long windows and history buckets of whole quarters, and every range older than the per-minute rollups Where: `cleanup_old_samples`
 - Speed tests (`speed_tests`, off unless the speed test is on): One row per test, a few a day at most with the default interval (24 hours; one an hour at the shortest). Kept for `database.speedtest_retention_days` (180; at least 32 days), so this month's data use stays whole ([speedtest.md](speedtest.md)) Where: `cleanup_old_samples`
 - Router traffic and events (`traffic_hourly`, `traffic_apps`, `device_events`; an ASUS router with its Traffic Analyzer on): bytes per client (by MAC) and hour, the apps per 24-hour window, and a few restart and WAN link rows a month; about 30 bytes a row, 10 active clients about 8 MB a year. Traffic kept for `database.traffic_retention_days` (180), events for `database.speedtest_retention_days` (180). Only the dashboard and the API name a client; the dossier, the AI pack and MCP give its kind and maker ([storage.md](storage.md#router-readings-device-events-and-traffic-schema-v19)) Where: `cleanup_old_samples`
 - Device names (`client_names`): one row per device given a name in Pengumon (at most 1000, 40 characters each), never pruned; read once and kept in memory, so listing clients costs no database read.
+- Seen devices (`seen_devices`, for the new-device alerts): one row per device the alerts know, by an opaque key, with the maker and the last four digits of the MAC, never a MAC, an address or a name ([clients.md](clients.md#new-devices)). At most 4096 rows; New ones unseen for 90 days are deleted.
 - Incidents: Kept (hundreds of rows, a few hundred KB) for `database.incident_retention_days` (180 days by default; 0 keeps them forever; resolved ones older than that are deleted hourly with their evidence, an open one never). They are the outage record, including the ones classified as expected (busy line)
-- Dashboard live stream: The incident list is not in the stream: an `incidents_version` number changes when an incident does, and the dashboard then reads its range in one request (`/api/incidents?since=`, at most 5000); each second's message is ~12 KB (a dashboard on `/ws?delta=1` is sent only the probes since its last message, so less). With no dashboard open nothing is built or queried Where: `live/ws.py`
-- Disk writes: Probe samples (and their rollup upserts) are committed in one transaction every 10 s (`sample_flush_seconds`); shutdown flushes first, and so does a read whose window reaches the unflushed samples (a window of 6 hours or more, or one that ends before them, does not). A crash can lose at most 10 s of samples. One idle connection stays open so SQLite does not checkpoint and delete the WAL after every write; every connection uses `synchronous=NORMAL` Where: `db/probes.py`
+- Dashboard live stream: The incident list is not in the stream: an `incidents_version` number changes when an incident does, and the dashboard then reads its range in one request (`/api/incidents?since=`, at most 5000); each second's message is ~12 KB (a dashboard on `/ws?delta=1&slim=1` is sent only the probes since its last message and a target's fixed fields only when they change: 3.7 KB at 14 targets). With no dashboard open nothing is built or queried Where: `live/ws.py`
+- Disk writes: Probe samples (and their rollup upserts) are committed in one transaction every 30 s (`sample_flush_seconds`, `SAMPLE_FLUSH_SECONDS`); shutdown flushes first, and so does a read whose window reaches the unflushed samples (a window of 6 hours or more, or one that ends before them, does not). A crash or power cut can lose at most 30 s of samples (a flush every 30 s rather than 10 s writes about 40 % less on the probe path, which matters for an SD card). The router's polls (one every 10 s) wait for that flush and are written in its transaction (`db/devices.py` `buffer_device_sample`): one commit for both instead of one more every poll, and a power cut can lose up to 30 s of them as well; a read of the router's readings writes them first. One idle connection stays open so SQLite does not checkpoint and delete the WAL after every write; every connection uses `synchronous=NORMAL` and an 8 MB page cache. Where: `db/probes.py`, `db/devices.py`
 
 Measured 2026-10-10 on the live container (before 0.2.0): disk writes 93 → 16 KB/s (~8 GB/day → ~1.4 GB/day), network out
 ~55 → ~5 KB/s with no dashboard open and ~537 → ~12 KB/s per open dashboard, CPU 1.9% → 0.6%.
-Diagnostics: `scripts/diagnostics/pengumon-db-report.py` (table sizes, ages, free pages, schema version) and
-`pengumon-ws-size.py` (live message size), both run inside the container: `... | podman exec -i pengumon python -`.
+The disk figures there are the process's write counter (`/proc/<pid>/io`, `write_bytes`). On a recent kernel (7.0 here, ext4) it
+overstates the checkpoints: the page cache holds the database file in large folios and the counter charges the whole folio for each
+4 KB page the checkpoint writes into it. 600 random 4 KB writes into a copy of the database (2.4 MB) counted 36 MB while the disk
+received 2.75 MB (measured on an otherwise idle disk, the device's own counter). The counter is right for the write-ahead log, which
+is written in order. Measure what reaches the disk with `strace -f -e trace=pwrite64,write -y` on a test instance, or with the
+device's counter (`/sys/block/<device>/stat`) on an idle disk; the live figures in this file and in the reviews were the process counter.
+Diagnostics: `scripts/diagnostics/pengumon-db-report.py` (table sizes, ages, free pages, schema version), run inside the
+container: `... | podman exec -i pengumon python -`.
 
 ## 🪵 Logging and tracing
 
@@ -26,9 +33,13 @@ device=router driver=asuswrt failures=1`. A device that keeps failing logs when 
 changes, every 15 minutes while it lasts, and when it recovers (with the outage length), not on every poll.
 
 - `PENGUMON_LOG_LEVEL`: Root level (otherwise `server.log_level` in the settings, default `info`). Some libraries' loggers
-  stay quieter unless `PENGUMON_LOG_LEVELS` names them: `httpx` and `httpcore` at `warning` (a line per request),
+  stay quieter unless `PENGUMON_LOG_LEVELS` names them: `uvicorn.access` at `warning` (the line per HTTP request to
+  Pengumon, with the caller's address and the full URL: off by default since 1.0; `uvicorn.access=info` turns it on, and
+  the request spans below cover requests without it), `httpx` and `httpcore` at `warning` (a line per request),
   `websockets.client` at `info` (its debug lines repeat the M-Lab test's URL, access token included, so name it in
-  `PENGUMON_LOG_LEVELS` at `debug` only while diagnosing, and keep that log private).
+  `PENGUMON_LOG_LEVELS` at `debug` only while diagnosing, and keep that log private), `aiosqlite` at `warning` (at
+  `debug` it logs every database statement; named at `debug` on purpose, its lines keep the SQL and say
+  `[values hidden]` instead of the values, which are your clients, addresses and settings).
   The handshake lines `websockets` logs at `debug` (on `uvicorn.error` for the dashboard's `/ws`) never carry a
   `Cookie`, `Set-Cookie`, `Authorization` or `Proxy-Authorization` value: it is replaced by `[redacted]` at any level.
 - `PENGUMON_LOG_LEVELS`: Per-logger levels, e.g. `pengumon.drivers=debug` (every request to the modem and router: method, path, status, duration, size; never bodies or query strings)
@@ -44,7 +55,7 @@ exported and every span and measurement costs a function call. The standard vari
 bounded to 5 s each.
 
 * **Traces**: device polls with their HTTP requests to the modem and router, incident path traces, migrations,
-  retention, and FastAPI's request and WebSocket spans.
+  retention, discovery runs and route-change checks, alert deliveries, settings previews, and FastAPI's request and WebSocket spans.
 * **Metrics** (every 30 s): per-probe latency (`pengumon.probe.latency`, histogram) and probes by result
   (`pengumon.probes`, answered / lost) per target, both with a `probe` attribute (`icmp`, `tcp`, `http` or `dns`: how
   the target is probed); device poll duration and outcome (ok, partial, error with its
@@ -105,7 +116,7 @@ id. Nothing on the 1 s probe path costs more than a few microseconds a round (me
 | `pengumon_db_file_size_bytes` | g | `file` main, wal | Size of the SQLite file and its write-ahead log |
 | `pengumon_db_retention_rows_total` | c | `table` | Rows the hourly retention removed |
 | `pengumon_db_retention_duration_seconds` | h | | Time one retention run took, vacuum included |
-| `pengumon_db_vacuum_pages_total` | c | | Free pages the incremental vacuum returned to the file system |
+| `pengumon_db_vacuum_pages_total` | c | | Free pages the incremental vacuum returned to the file system (it runs from 5,000 free pages up) |
 
 Already there: `pengumon_db_flush_duration_seconds`, `pengumon_db_flush_rows_total`.
 
@@ -115,7 +126,7 @@ Already there: `pengumon_db_flush_duration_seconds`, `pengumon_db_flush_rows_tot
 |---|---|---|---|
 | `pengumon_api_answer_rows` | h | `endpoint` history, device_history, device_history_bucketed | Rows in a history answer |
 | `pengumon_api_answer_size_bytes` | h | `endpoint` | Body bytes of a history answer (not recorded for the bucketed device answer, which FastAPI encodes) |
-| `pengumon_api_answer_capped_total` | c | `endpoint`, `cap` rows, range | Answers that reached the 50 000-row cap, or whose unbucketed range was bucketed (`history`) or cut to 48 h (`device_history`) |
+| `pengumon_api_answer_capped_total` | c | `endpoint`, `cap` rows, range | Answers that reached the 50 000-row cap, or whose unbucketed range was bucketed (`history`) or cut to 48 h (`device_history`), or a channel history cut to 7 days or widened to 1,000 buckets (`channel_history`) |
 | `pengumon_api_rate_limited_total` | c | `bucket` | Requests answered 429 by a rate limit |
 | `pengumon_db_backups_total` | c | `outcome` ok, no_space, failed | Database backups asked for through `GET /api/backup` |
 | `pengumon_db_backup_size_bytes` | h | | Bytes of a backup made through `GET /api/backup` |
@@ -133,7 +144,7 @@ Already there: `pengumon_db_flush_duration_seconds`, `pengumon_db_flush_rows_tot
 |---|---|---|---|
 | `pengumon_device_polls_skipped_total` | c | `device_id`, `reason` min_interval, credentials_floor, gate_wait, auth_stopped | Polls a device's gate held back: a caller got the latest reading, a credentials test came too soon, the schedule waited for the gate, a refused login stopped the schedule |
 | `pengumon_device_failures` | g | `device` | Consecutive failed polls |
-| `pengumon_device_backoff_seconds` | g | `device` | How much longer than its interval a device with a minimum interval is waited for after failures |
+| `pengumon_device_backoff_seconds` | g | `device` | How much longer than its interval a device is waited for after failures (a device with a minimum interval after any failure; any other after its second timeout or failed connection in a row) |
 | `pengumon_device_rebuilds_total` | c | `device_id`, `reason` added, changed, removed, failed | Devices the supervisor built or dropped after a saved change |
 | `pengumon_device_gate_handovers_total` | c | `device_id` | Rebuilt devices that took over the previous one's gate (`Device.inherit_gate`) |
 | `pengumon_task_exits_total` | c | `kind` the coroutine's name, `error` type | Background tasks that died of an exception (any is a bug; the ERROR log has the traceback) |

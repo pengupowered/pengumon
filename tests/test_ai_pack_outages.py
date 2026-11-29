@@ -8,7 +8,9 @@ from ai_pack_helpers import canary_facts, ts
 from ai_pack_seed import DAY, add_incident, make_config, seed, week_end
 from pengumon.db.repository import DatabaseRepository
 from pengumon.reports.ai_findings import collect_pack_facts
-from pengumon.reports.ai_pack import OutageFact, render_pack, view_of
+from pengumon.reports.common import ReportWindow
+from pengumon.reports.ai_pack import OutageFact, render_pack
+from pengumon.reports.ai_pack_view import view_of
 from datetime import timezone
 
 JOINED = OutageFact(1, ts(10, 30, 21, 14, 3), 1500.0, 840.0, 2, 2, ("line", "isp"), True, (1, 2))
@@ -68,13 +70,13 @@ async def test_the_core_groups_the_stored_incidents_into_outages(tmp_path):
     first = await add_incident(repo, config, ids, end - 7200, 30, "isp1", kind="isp_loss")
     second = await add_incident(repo, config, ids, end - 7200 + 200, 30, "isp1", kind="isp_loss")
     lone = await add_incident(repo, config, ids, end - 3 * 3600, 30, "isp1", kind="isp_loss")
-    f = await collect_pack_facts(repo, config, start=end - DAY, end=end, now=end)
+    f = await collect_pack_facts(repo, config, ReportWindow.of(end - DAY, end, end))
     assert [(o["id"], o["incident_ids"]) for o in f.outages] == [(lone, [lone]), (first, [first, second])]
     assert f.outage_gap_minutes == 10
     view = view_of(f, {t.id: t for t in list(config.targets) + list(config.dns_probes)}, [], "Example-ISP",
                    timezone.utc, "Past 24 hours", "0.22.0")
     assert [(o.id, o.drops) for o in view.outages] == [(lone, 1), (first, 2)]
     config.incidents = SimpleNamespace(group_gap_minutes=0, maintenance_start=None, maintenance_end=None)
-    off = await collect_pack_facts(repo, config, start=end - DAY, end=end, now=end)
+    off = await collect_pack_facts(repo, config, ReportWindow.of(end - DAY, end, end))
     assert off.outage_gap_minutes == 0 and [o["drops"] for o in off.outages] == [1, 1, 1]
     await repo.close()

@@ -14,7 +14,7 @@ Left to right:
   title follow it. Until the first message it is gray and says "Connecting"; the page never shows green before data.
 - **Live indicator**: "Live · 1 s" while the socket is open, "Reconnecting" when it is not.
 - **LAN address chip** (when the server knows its LAN URL) with a copy button.
-- **Tools**: Trace (route trace), Dossier (ISP outage dossier), **Ask AI** (an icon: the troubleshooting pack, below), Alerts (browser notifications on or off), Target (add a
+- **Tools**: Trace (route trace), Dossier (ISP outage dossier), **Ask AI** (an icon: the troubleshooting pack, below), Alerts (browser notifications on or off, the list of alert channels with Send test, and the new-device switches), Target (add a
   probe target), **Settings** (every setting of Pengumon), **Layout** (panel arrangement and card colors), the **theme menu** (theme, light or dark, animated effects; docs/themes.md), and a **Grafana** menu with links to the dashboards
   when `PENGUMON_GRAFANA_URL` is set (partial `templates/features/grafana.html`; without it the button is not rendered).
   On a phone the tools collapse into a "more" menu that copies them.
@@ -158,15 +158,18 @@ without relying on color.
 **Edit** in the card's header opens the path editor (`dialogs/path-editor`): the hops as cards, a draft that goes live
 only on Apply (configuration.md, "The probe path"). While no path was ever applied (a fresh install probing the default
 targets) the card starts discovery by itself and shows a banner, "Pengumon found your network path · Review", that
-opens the editor with discovery's draft. After Apply the page reloads, so every panel draws the new path.
+opens the editor with discovery's draft. On the very first visit the first-run dialog shows that draft too, as its second
+step (see [The first-run dialog](#the-first-run-dialog)); **Decide later** there leaves the banner as the reminder. After
+Apply the page reloads, so every panel draws the new path.
 
 A hop that never answers ping while a later hop does is up (the probes pass through it; many provider routers ignore
-ping): it reads "Ignores ping" in gray, its loss counts nowhere, and the next link measures from the last hop that
+ping): it reads "No ping answer" in gray ("doesn't answer ping — normal for some routers, not counted as an outage" where
+there is room for a line), its loss counts nowhere, and the next link measures from the last hop that
 answered. The server decides it, once (`engine/path_rules.py`, from every target's status after each probe round), and
 flags the target with `ignores_ping` in the live message and `/api/targets`; the page only reads the flag
 (`static/js/path.js` `ignoringPing`, `quietTargets`). Every view follows it: Hop details says "no ping", Uptime and the target history give
 it no outage blocks and no availability (its blocks open no incidents), the report's Every hop table lists it as
-"Ignores ping", "When it breaks" (`/api/report/loss-grid`) leaves its probes out, the dossier never names it as the
+"No ping answer", "When it breaks" (`/api/report/loss-grid`) leaves its probes out, the dossier never names it as the
 failing hop, and an incident does not list it among its affected targets. The flag never decides whether an incident
 opens. It describes the hop as it is now, so the longer views apply the current verdict to their whole window. Custom targets are chips under the chain ("Also watched"); with no path target at all the chain says so.
 
@@ -230,6 +233,23 @@ neither. "Partly" means the part shows what that setup gives (the Router card wi
 without CPU, memory or devices). Each card declares the capabilities its parts use (`uses` in its `panel.json`); the table
 is made from those declarations, and a test fails when a card asks for a capability it does not declare.
 
+**On the dashboard, each card names its devices** in its header, from the same declarations and the devices you have
+(`js/card-sources.js`). A solid chip (**ASUS router**) means the card needs that device: without it the card is not on the
+dashboard. A dashed chip with a plus (**+ ASUS router**) means the device adds a part and the card works without it (the
+Speed card's "Line, measured by your router", the load under the Latency chart). There is no chip for what Pengumon
+measures itself (the probes, the speed tests), and none on a device's own card: the Router card's title and the Cable
+modem card's subtitle name their device. A chip opens what that device feeds on the card, in plain words, with **Preview
+without** it (the preview below, for this browser only). In a preview the chips follow the devices the preview leaves.
+
+**Why a reading is missing.** Where the Router card has no figure for a reading the device would not give, a chip takes
+its place: **Not read** (the router refuses it to Pengumon's login, e.g. CPU on OpenWrt as root: the fix is a login with
+the read ACL, [devices.md](devices.md#openwrt)), **Not given** (the device does not report it at all, e.g. an SNMP agent
+without HOST-RESOURCES-MIB), or **≈ About** after a figure that is only a guess (OpenWrt's wired count without the ARP
+table counts every wired device with a lease). The chip opens why, what to change and since when, with **Change the
+sign-in** for an editor. The device's card in Settings > Devices lists the same gaps. The words are Pengumon's own (the
+driver's fixed sentences, never what the device answered), so a viewer sees them too. The reasons come with each poll
+(the snapshot's `gaps`: reading -> `{kind, why, fix, since, since_start}`); a reading with no reason known stays "–".
+
 <!-- capability-table:start (made by python -m pengumon.web.capability_table; do not edit by hand) -->
 | Card | Part | Needs | No router | No modem | Basic UPnP router | Neither |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -276,8 +296,9 @@ Cards fill a 12-column grid (`data-size` 4, 8 or 12); the last card of a row tha
 
 ## Settings
 
-The **Settings** button (or `#settings` at the end of the address) opens one full-height dialog (`dialogs/settings/`)
-with the sections in this order: Outage rules, Alerts, Your line, Speed test, Devices and services, Probing, Retention, Sign-in,
+The **Settings** button (or `#settings` at the end of the address) opens one full-height dialog (`dialogs/settings/`),
+scrolled to **Devices and services**, the first thing worth doing on a new install (Outage rules and the rest are one scroll
+up, or one click on the rail), with the sections in this order: Outage rules, Alerts, Your line, Speed test, Devices and services, Probing, Retention, Sign-in,
 Privacy, Discovery, Display, a collapsed Advanced area ("Change these only if you know why") and "About this install". A rail
 on the left jumps between them; at 720 px and below it is a "Jump to section" list and the dialog is full screen.
 
@@ -308,6 +329,13 @@ on the left jumps between them; at 720 px and below it is a "Jump to section" li
 - **Lists:** webhooks (Alerts), host app checks (Devices and services) and DNS lookups (Probing) are cards with Add,
   Remove and, where order matters, Move up/down. A saved item's id is fixed. They apply without a restart. A device
   card is named by its display name, else by what it is and its address ("Xfinity gateway · 192.0.2.1").
+- **Add a device** (Devices and services) asks what kind of device it is before it shows a form: one card per driver Pengumon
+  has (Xfinity / Comcast gateway, ASUS router, OpenWrt router), each with what it reads and how it was tested, in the
+  words of [devices.md](devices.md#supported-devices), sent by the server with each driver (the dashboard names no vendor). Nothing is pre-selected. **My router isn't listed** leads to a short
+  page about the two generic kinds, **UPnP router** (WAN traffic, no password, some routers have it off) and **SNMP device**
+  (traffic, CPU, memory, model; the community string or SNMPv3 login), with what each gives and does not give, and a link to
+  [adding-a-device.md](adding-a-device.md). Picking a kind adds an open card for it, with the address field focused. A card
+  you have not typed into shows no error, is not counted as a change and is not saved, so Save stays off until you type.
 - **Versions** lists the last 50 Saves; **Load** puts one in the page as a draft and Save restores it. **Export** downloads
   the settings as YAML (without secrets; viewers do not get it) and **Import** reads such a file, or a config.yaml, into
   a draft with notes on what it left out.
@@ -324,8 +352,9 @@ on the left jumps between them; at 720 px and below it is a "Jump to section" li
 - **Sign-in.** Who can open the dashboard and the password ([security.md](security.md#who-can-open-the-dashboard)).
   Unlike the rest of the page, Set a password, Change, Show and Remove apply at once, without Save (as a device's
   password does); the viewers switch below them is an ordinary setting.
-- **The first-run question.** On a fresh install (no password from anywhere), the first visit opens "Who can open this
-  dashboard?" over the page (`dialogs/access-setup`), once.
+- **The first-run dialog.** On a fresh install (no password from anywhere), the first visit opens "Who can open this
+  dashboard?" over the page (`dialogs/access-setup`), once. See [The first-run dialog](#the-first-run-dialog) for its
+  second step, "Check your network path".
 
 The help texts of the panels (hop colors, the busy level, router and DOCSIS levels) are functions of the settings values
 (`js/settings-values.js`, GET `/api/settings/values`), so they quote what the page uses now. The latency panel opens on
@@ -337,9 +366,9 @@ Last 15 minutes (the latency views only), Last hour, Last 24 hours, Last 7 days,
 Each chart offers the ranges its data can fill: none finer than the data (the cable line's channels, Speed, the Internet use
 device dialog and the uptime strips start at 24 h; the Internet use card at Last hour, the newest hour the router published; the report, "When it breaks" and the Incidents timeline at 7 d), no 90 d when that kind of data
 is kept for less than 90 days, and no All when it would equal a range already offered. **All is the whole retention of that
-kind of data** and says so ("All · 180 d", "All · 1 y"; the retention settings under Settings > Database: probes, router,
+kind of data** and says so ("All · 180 d", "All · 1 y"; the retention settings under Settings > Retention: probes, router,
 mesh, cable line, Internet use, speed tests, incidents, 180 days each by default), and the chart shows what is stored when
-that is younger than the retention. Incidents are kept forever by default (`incident_retention_days` 0): All then reaches the
+that is younger than the retention. Incidents are kept for `incident_retention_days` (180 by default); set it to 0 to keep them forever, and All then reaches the
 oldest stored incident and is labelled just "All". The ask-AI pack keeps 1 h to 30 d (a chat model's text has to stay small) but
 uses the same control. A Save that changes a retention updates the options of every open control; a chosen range that is no
 longer offered gives way to the shortest one.
@@ -379,11 +408,32 @@ Wider than 720 px there is no bar and every shown panel appears.
 
 ## Dialogs
 
-- Owned by a panel (extra `*.html` in its folder): **Local network** (SVG topology, filter chips, clients table) and
+- Owned by a panel (extra `*.html` in its folder): **Local network** (SVG topology, filter chips, clients table, the New badge and filter chip, and Mark as known and Forget: see [clients.md](clients.md#new-devices)) and
   **Router history** (router), **Device traffic** (traffic: one device's week, apps and apps by day), **Channels** with a per-channel history (line, DOCSIS only), **Inspector** (incidents).
 - Standalone (`static/dialogs/<id>/`): **add-target**, **ai-pack**, **alerts**, **device-setup** (credentials and a test poll for a
   device), **dossier** (outage dossier, with its own markdown renderer), **layout**, **settings**, **path-editor** (the probe path:
   Path health's Edit, first-run review, Rediscover, Export / Import), **sign-out**, **target-history**, **trace**.
+
+### The first-run dialog
+
+`dialogs/access-setup` has two steps. Step 1 is "Who can open this dashboard?" ("Anyone on my home network" is
+pre-selected; [security.md](security.md#who-can-open-the-dashboard)). Step 2, **Check your network path**, follows it while
+no path has ever been applied (revision 0) and this browser may edit (`dialogs/access-setup/path-step.js`). It shows what
+discovery found, grouped by role: **Your home** (your router and the modem or gateway behind it), **Your provider** (the
+routers between your home and the internet; collapsed, with the number of stops and how many are IPv4 and IPv6) and
+**Beyond** (the public servers, which tell you the internet is reachable), each group with how sure discovery is (Sure,
+Likely or Unsure) and each stop with its own. Stops that are not on the traced path but stay in it (a DNS lookup, a custom
+target) are listed under "Also watched". Three buttons answer it:
+
+- **Use this path** applies the draft as found, the way the editor's Apply does (`PUT /api/path` with the revision the draft
+  was made on); the dashboard then reloads. A home hop is linked to the device at its address, as the editor does.
+- **Edit…** closes the dialog and opens the path editor with the same draft.
+- **Decide later** closes the dialog and leaves the banner on Path health as the reminder. Escape does the same.
+
+The discovery is the one Path health's banner starts (once per page load, once per server process; the operator lookup is
+off): if it is still running the step shows it running and the buttons wait; if it failed the step says so and offers
+Edit… (the path as it is now) and Decide later. A browser that cannot edit, or an install that already has a path, goes
+without step 2. Nothing is applied by merely showing it.
 
 Dialogs are `div.modal` toggled by `.active` (`openModal` in `modal.js`); on a phone they open as a bottom sheet. Their
 help texts and labels live in their own folder.
@@ -412,7 +462,9 @@ entry is marked spent (`replaceState` to the page's own state and address), the 
 Back that lands on a spent entry, or starts from one, goes on past it, so no Back press is dead and a hash set, a push or a
 reload in the same task as a close is never undone. A Forward onto a spent entry opens nothing. A dialog with unsaved changes
 (Settings, the path editor) registers a hook (`onModalBack`): Back asks instead of closing, and the entry is put back.
-`#settings` at the end of the address opens Settings on load, on the entry the link made. The first-run question cannot be
+`#settings` at the end of the address opens Settings on load, on the entry the link made, scrolled to Devices and services like
+the Settings button (Settings is one scrolling page; the rail and the jump list go to any section, and a link such as the
+speed card's "Speed test settings" opens it at its own). The first-run question cannot be
 dismissed and has no entry. The Navigation API (`currententrychange`) tells a traversal from a push, since setting a hash fires
 `popstate` too.
 
@@ -441,8 +493,10 @@ it. Expected (busy-line) incidents are never grouped. The summary comes from `GE
 the list has loaded, read again with every reload and after a Save in Settings; an outage with drops the list has not
 loaded yet is held back and older incidents are loaded until it is whole (`list.js`), so a group is never shown with
 missing drops (at the end of the list, or the 5000 cap, it shows what is there: "3 drops (2 loaded)"). The 7-day timeline
-keeps one bar per drop. The Reliability card says "6 outages, down 41 min in all, longest 25 min" under its incident
-count (and how many are likely maintenance). Alerts previews in Settings count one alert per outage, as the notifier sends.
+keeps one bar per drop. The Reliability card says "6 outages, longest 25 min, fully down 9 min in all" under its incident
+count (and how many are likely maintenance): "longest" counts an outage from its first drop to its last, partial loss
+included, while "fully down" counts only its critical drops (`down_minutes`), so a week of long evening slow-downs and one
+short drop reads "longest 3h 00m, fully down 6 min in all". Alerts previews in Settings count one alert per outage, as the notifier sends.
 
 A hidden tab is not drawn: `js/live.js` keeps only the newest message and publishes it once when the tab shows again
 (then `tab:resumed` makes the live chart fetch the minute it missed). A subscriber that must see every change of its
@@ -492,8 +546,9 @@ All under `src/pengumon/web/static/`:
   (numbers as text), `values.js` (reading numbers out of answers), `escape.js`, `modal.js` (dialogs, Back and their
   keyboard), `view-only.js`, `export-view.js`, `clipboard.js`, `host.js`, `password.js`, `device-text.js`,
   `roles.js` (the role and cause words),
-  `grades.js`, `path.js`, `path-api.js` (the path and discovery API calls: requests only), `session.js` (sends a page whose sign-in ended to the
-  sign-in page), `sparkline.js`, `chart-theme.js`.
+  `grades.js`, `path.js`, `path-api.js` (the path and discovery API calls: requests only), `api.js` (the one way the page
+  asks the server: JSON and the server's error text), `session.js` (sends a page whose sign-in ended to the
+  sign-in page, for every request), `sparkline.js`, `chart.js` (Chart.js, and how every chart is made), `chart-theme.js`.
 - `panels/<id>/`, `dialogs/<id>/`: the features.
 - `vendor/`: Chart.js. The page is served from `/static/v/<hash>/` where the hash covers the whole tree, so all modules
   are cache-busted together and cached for a year. To load fast cold, the page lists every module of its start as
@@ -514,7 +569,8 @@ A panel is one folder, `static/panels/<id>/`; no shared file names it (the page,
 modules find it by discovery in `pengumon/web/ui.py`). Files:
 
 - `panel.json`: `{"order": <number>}`, its default place, and `"uses"` when a part of it needs a device: `[{"part": "...",
-  "capabilities": ["wan_counters", ...]}]` (an entry whose part begins "The whole card" is the card's own need). The table
+  "label": "...", "capabilities": ["wan_counters", ...]}]` (an entry whose part begins "The whole card" is the card's own
+  need; `label` is the part in plain words, as the card's device chips show it, no vendor names). The table
   in [Without a router or a modem](#without-a-router-or-a-modem) is made from these (`python -m
   pengumon.web.capability_table`), and `tests/test_device_preview_ui.py` fails when the panel's code asks for a capability
   or a feature (`primaryDevice`, `featureAvailable`, `devicesOffering`, `offers.includes`, `ctx.reason`) it does not declare.

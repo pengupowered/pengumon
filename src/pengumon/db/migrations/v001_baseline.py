@@ -3,7 +3,7 @@
 import aiosqlite
 
 from pengumon.db.migrations.common import columns
-from pengumon.db.schema import (
+from pengumon.db.migrations.frozen_ddl import (
     CREATE_PROBE_SAMPLES_TABLE,
     CREATE_PROBE_SAMPLES_INDEX,
     CREATE_INCIDENTS_TABLE,

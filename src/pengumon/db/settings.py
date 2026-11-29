@@ -28,6 +28,9 @@ SETTINGS_LISTS_SET_KEY = "settings_lists_set"
 SETTINGS_IMPORT_REPORT_KEY = "settings_import_report"
 SETTINGS_IMPORTED_AT_KEY = "settings_imported_at"
 PROBE_INTERVAL_IMPORTED_KEY = "settings_probe_interval_imported"  # 0.28: prober.interval_seconds left config.yaml
+# 1.0: the secrets from the environment and the secret files were bound at this database's first start with bindings
+# (pengumon.secret_binding.SourcePins). Kept here, not in secrets.json, so a lost or replaced secrets.json is no first start.
+SECRET_BINDINGS_STARTED_KEY = "secret_bindings_started"
 MAX_VERSIONS = 50
 SUMMARY_MAX = 300
 
@@ -195,6 +198,15 @@ class SettingsQueries:
                 await _store_version(db, revision, "import", summary, await _document(db), now)
             await _put_meta(db, PROBE_INTERVAL_IMPORTED_KEY, "1")
         return revision
+
+    async def secret_bindings_started(self) -> bool:
+        """Whether a start has bound the environment's and the secret files' secrets before (SECRET_BINDINGS_STARTED_KEY)."""
+        async with self._db.read() as db:
+            return await _meta(db, SECRET_BINDINGS_STARTED_KEY) == "1"
+
+    async def mark_secret_bindings_started(self) -> None:
+        async with self._db.write() as db:
+            await _put_meta(db, SECRET_BINDINGS_STARTED_KEY, "1")
 
     async def probe_interval_imported(self) -> bool:
         async with self._db.read() as db:

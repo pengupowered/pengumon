@@ -5,7 +5,7 @@ import time
 
 import aiosqlite
 
-from pengumon.db.schema import CREATE_PATH_EVENTS_INDEX, CREATE_PATH_EVENTS_TABLE, CREATE_PATH_VERSIONS_TABLE
+from pengumon.db.migrations.frozen_ddl import CREATE_PATH_EVENTS_INDEX, CREATE_PATH_EVENTS_TABLE, CREATE_PATH_VERSIONS_TABLE
 
 VERSION = 14
 

@@ -1,0 +1,601 @@
+{
+  "pengumon_ai_pack_exports_total": {
+    "labels": [
+      "level",
+      "scope"
+    ],
+    "type": "counter"
+  },
+  "pengumon_alert_delivery_duration_seconds": {
+    "labels": [
+      "channel"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_alerts_held": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_alerts_total": {
+    "labels": [
+      "channel",
+      "event",
+      "outcome"
+    ],
+    "type": "counter"
+  },
+  "pengumon_api_answer_capped_total": {
+    "labels": [
+      "cap",
+      "endpoint"
+    ],
+    "type": "counter"
+  },
+  "pengumon_api_answer_rows": {
+    "labels": [
+      "endpoint"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_api_answer_size_bytes": {
+    "labels": [
+      "endpoint"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_api_rate_limited_total": {
+    "labels": [
+      "bucket"
+    ],
+    "type": "counter"
+  },
+  "pengumon_asyncio_loop_lag_seconds": {
+    "labels": [],
+    "type": "histogram"
+  },
+  "pengumon_asyncio_tasks": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_build_info": {
+    "labels": [
+      "version"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_clients": {
+    "labels": [
+      "band",
+      "connection",
+      "device"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_clients_wifi_signal_dBm": {
+    "labels": [
+      "band",
+      "device",
+      "stat"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_clients_wifi_weak": {
+    "labels": [
+      "band",
+      "device"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_collector_status": {
+    "labels": [
+      "device",
+      "status"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_db_backup_duration_seconds": {
+    "labels": [],
+    "type": "histogram"
+  },
+  "pengumon_db_backup_size_bytes": {
+    "labels": [],
+    "type": "histogram"
+  },
+  "pengumon_db_backups_total": {
+    "labels": [
+      "outcome"
+    ],
+    "type": "counter"
+  },
+  "pengumon_db_file_size_bytes": {
+    "labels": [
+      "file"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_db_flush_duration_seconds": {
+    "labels": [],
+    "type": "histogram"
+  },
+  "pengumon_db_flush_failures_total": {
+    "labels": [
+      "error"
+    ],
+    "type": "counter"
+  },
+  "pengumon_db_flush_rows_total": {
+    "labels": [],
+    "type": "counter"
+  },
+  "pengumon_db_retention_duration_seconds": {
+    "labels": [],
+    "type": "histogram"
+  },
+  "pengumon_db_retention_rows_total": {
+    "labels": [
+      "table"
+    ],
+    "type": "counter"
+  },
+  "pengumon_db_sample_buffer": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_db_samples_dropped_total": {
+    "labels": [],
+    "type": "counter"
+  },
+  "pengumon_db_vacuum_pages_total": {
+    "labels": [],
+    "type": "counter"
+  },
+  "pengumon_device_backoff_seconds": {
+    "labels": [
+      "device"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_device_failures": {
+    "labels": [
+      "device"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_device_gate_handovers_total": {
+    "labels": [
+      "device.id"
+    ],
+    "type": "counter"
+  },
+  "pengumon_device_poll_duration_seconds": {
+    "labels": [
+      "error.type",
+      "outcome"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_device_polls_skipped_total": {
+    "labels": [
+      "device.driver",
+      "device.id",
+      "reason"
+    ],
+    "type": "counter"
+  },
+  "pengumon_device_polls_total": {
+    "labels": [
+      "device.driver",
+      "device.id",
+      "error.type",
+      "outcome"
+    ],
+    "type": "counter"
+  },
+  "pengumon_device_rebuilds_total": {
+    "labels": [
+      "device.id",
+      "reason"
+    ],
+    "type": "counter"
+  },
+  "pengumon_device_status": {
+    "labels": [
+      "device",
+      "status"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_discovery_duration_seconds": {
+    "labels": [
+      "trigger"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_discovery_runs_total": {
+    "labels": [
+      "outcome",
+      "trigger"
+    ],
+    "type": "counter"
+  },
+  "pengumon_dns_lookups_stuck": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_drift_checks_total": {
+    "labels": [
+      "outcome",
+      "reason"
+    ],
+    "type": "counter"
+  },
+  "pengumon_drift_route_changes_total": {
+    "labels": [],
+    "type": "counter"
+  },
+  "pengumon_incident_active": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_incidents_started_total": {
+    "labels": [
+      "kind",
+      "severity"
+    ],
+    "type": "counter"
+  },
+  "pengumon_incidents_total": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_line_capacity_Mbit_per_second": {
+    "labels": [
+      "direction"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_line_capacity_mbps": {
+    "labels": [
+      "direction"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_line_docsis_channels": {
+    "labels": [
+      "device",
+      "direction",
+      "grade"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_line_docsis_power_dBmV": {
+    "labels": [
+      "device",
+      "direction",
+      "stat"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_line_docsis_snr_dB": {
+    "labels": [
+      "device",
+      "stat"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_line_errors_total": {
+    "labels": [
+      "device",
+      "kind"
+    ],
+    "type": "counter"
+  },
+  "pengumon_line_load_percent": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_line_restarts_total": {
+    "labels": [
+      "device"
+    ],
+    "type": "counter"
+  },
+  "pengumon_mcp_calls_total": {
+    "labels": [
+      "outcome",
+      "tool"
+    ],
+    "type": "counter"
+  },
+  "pengumon_mesh_backhaul_signal_dBm": {
+    "labels": [
+      "device",
+      "stat"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_mesh_node_clients": {
+    "labels": [
+      "device",
+      "stat"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_mesh_nodes": {
+    "labels": [
+      "device",
+      "state"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_preview_duration_seconds": {
+    "labels": [
+      "outcome"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_preview_rounds": {
+    "labels": [],
+    "type": "histogram"
+  },
+  "pengumon_preview_runs_total": {
+    "labels": [
+      "outcome"
+    ],
+    "type": "counter"
+  },
+  "pengumon_probe_latency_seconds": {
+    "labels": [
+      "category",
+      "probe",
+      "target"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_probe_loop_age_seconds": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_probe_round_duration_seconds": {
+    "labels": [],
+    "type": "histogram"
+  },
+  "pengumon_probe_round_work_seconds": {
+    "labels": [
+      "step"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_probe_rounds_late_total": {
+    "labels": [
+      "cause"
+    ],
+    "type": "counter"
+  },
+  "pengumon_probe_rounds_skipped_total": {
+    "labels": [],
+    "type": "counter"
+  },
+  "pengumon_probes_total": {
+    "labels": [
+      "category",
+      "probe",
+      "result",
+      "target"
+    ],
+    "type": "counter"
+  },
+  "pengumon_process_cpu_time_seconds": {
+    "labels": [
+      "mode"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_process_memory_rss_bytes": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_process_open_fds": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_process_threads": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_router_cpu_percent": {
+    "labels": [
+      "device"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_router_memory_percent": {
+    "labels": [
+      "device"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_router_restarts_total": {
+    "labels": [
+      "device"
+    ],
+    "type": "counter"
+  },
+  "pengumon_service_check_duration_seconds": {
+    "labels": [
+      "service"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_service_check_seconds": {
+    "labels": [
+      "service"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_service_up": {
+    "labels": [
+      "service"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_settings_imports_total": {
+    "labels": [
+      "outcome"
+    ],
+    "type": "counter"
+  },
+  "pengumon_settings_live_failures_total": {
+    "labels": [
+      "applier",
+      "section"
+    ],
+    "type": "counter"
+  },
+  "pengumon_settings_saves_total": {
+    "labels": [
+      "outcome",
+      "source"
+    ],
+    "type": "counter"
+  },
+  "pengumon_speedtest_bytes_total": {
+    "labels": [
+      "direction"
+    ],
+    "type": "counter"
+  },
+  "pengumon_speedtest_download_Mbit_per_second": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_speedtest_download_mbps": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_speedtest_loaded_latency": {
+    "labels": [
+      "phase"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_speedtest_loaded_latency_ms": {
+    "labels": [
+      "phase"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_speedtest_runs_total": {
+    "labels": [
+      "bytes_down",
+      "bytes_up",
+      "down_mbps",
+      "duration_s",
+      "idle_ms",
+      "loaded_down_ms",
+      "loaded_up_ms",
+      "provider",
+      "reason",
+      "server",
+      "status",
+      "trigger",
+      "ts",
+      "up_mbps",
+      "wan_down_mbps",
+      "wan_up_mbps"
+    ],
+    "type": "counter"
+  },
+  "pengumon_speedtest_upload_Mbit_per_second": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_speedtest_upload_mbps": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_system_status": {
+    "labels": [
+      "status"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_target_avg_latency_ms": {
+    "labels": [
+      "category",
+      "name",
+      "target"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_target_last_latency_ms": {
+    "labels": [
+      "category",
+      "name",
+      "target"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_target_loss_recent_percent": {
+    "labels": [
+      "category",
+      "name",
+      "target"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_target_status": {
+    "labels": [
+      "category",
+      "name",
+      "target"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_task_exits_total": {
+    "labels": [
+      "error",
+      "kind"
+    ],
+    "type": "counter"
+  },
+  "pengumon_traceroute_duration_seconds": {
+    "labels": [
+      "family"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_traceroute_hops": {
+    "labels": [
+      "family"
+    ],
+    "type": "histogram"
+  },
+  "pengumon_wan_rate_Mbit_per_second": {
+    "labels": [
+      "device",
+      "direction"
+    ],
+    "type": "gauge"
+  },
+  "pengumon_ws_clients": {
+    "labels": [],
+    "type": "gauge"
+  },
+  "pengumon_ws_clients_dropped_total": {
+    "labels": [
+      "reason"
+    ],
+    "type": "counter"
+  },
+  "pengumon_ws_message_size_bytes": {
+    "labels": [],
+    "type": "histogram"
+  },
+  "pengumon_ws_send_duration_seconds": {
+    "labels": [
+      "outcome"
+    ],
+    "type": "histogram"
+  }
+}

@@ -1,8 +1,8 @@
 # Pengumon configuration example. This file seeds the FIRST start only. Copy it to config.yaml (git-ignored):
 #   cp config.example.yaml config.yaml
-# Settings live on the dashboard's Settings page. Only the listen address, the port, the database path and the probe
-# interval are still read from this file on every start. Everything else below is copied into the Settings page once,
-# on the first start; after that, edits to it are ignored and the startup log says so. Change those on the Settings
+# Settings live on the dashboard's Settings page. Only the listen address, the port and the database path are read
+# from this file on every start. The probe interval and everything else below are copied into the Settings page once,
+# on the first start; after that, edits to them are ignored and the startup log says so. Change those on the Settings
 # page. You can delete everything but the lines you need. Details: docs/configuration.md.
 # The addresses are placeholders: common LAN defaults, and RFC 5737 documentation ranges for the ISP hops and DNS.
 
@@ -74,14 +74,14 @@ prober:
 
 dns_probes:
   - id: "dns_system_google"
-    name: "DNS Lookup (google.com - System DNS)"
+    name: "DNS Lookup: google.com (System DNS)"
     domain: "google.com"
     nameserver: null # Uses system default resolver
     record_type: "A"
     enabled: true
 
   - id: "dns_direct_cloudflare"
-    name: "DNS Lookup (cloudflare.com via 1.1.1.1)"
+    name: "DNS Lookup: cloudflare.com (Direct via 1.1.1.1)"
     domain: "cloudflare.com"
     nameserver: "1.1.1.1"
     record_type: "A"
@@ -108,8 +108,8 @@ classifier:
 # Internet line capacity in Mbps, used for the load %. null = learned from the router history
 # (99.9th percentile of the 10 s WAN rates over the last 7 days, refreshed hourly).
 line:
-  down_mbps: 1000   # your plan's speed
-  up_mbps: 40
+  # down_mbps: 1000   # your plan's speed (example values: uncomment and set yours)
+  # up_mbps: 40
   isp_name: "Your ISP"  # names the outage dossier
 
 database:

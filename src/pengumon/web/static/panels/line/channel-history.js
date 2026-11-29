@@ -9,6 +9,8 @@ import { state } from '../../js/state.js';
 import { gradeByRange } from '../../js/grades.js';
 import { series, token } from '../../js/chart-theme.js';
 import { allStoredWords, axisLabel, distinctTicks, fillRangeSelect, loadFromOldest, monthTicks, monthsPast, rangeOptions, retentionDays } from '../../js/ranges.js';
+import { getJson } from '../../js/api.js';
+import { makeChart } from '../../js/chart.js';
 
 const ROW_H = 14;
 const LABEL_W = 56;
@@ -190,13 +192,10 @@ function drawDetail() {
     { type: 'bar', label: 'Uncorrectables', data: pts(5), borderColor: token('--crit'), backgroundColor: token('--crit'), yAxisID: 'y1', barThickness: 2 }
   ];
   if (detailChart) detailChart.destroy();
-  detailChart = new Chart(document.getElementById('chHistDetailChart'), {
+  detailChart = makeChart(document.getElementById('chHistDetailChart'), {
     type: 'line',
     data: { datasets },
     options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
       parsing: false,
       interaction: { mode: 'nearest', axis: 'x', intersect: false },
       scales: {
@@ -229,9 +228,7 @@ async function load() {
     const ask = async (from, to, bucket) => {
       const q = new URLSearchParams({ start_time: String(from), end_time: String(to) });
       if (to - from > 604800) q.set('bucket_seconds', String(bucket));
-      const res = await fetch(`/api/devices/${encodeURIComponent(deviceId)}/channels/history?${q}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      return getJson(`/api/devices/${encodeURIComponent(deviceId)}/channels/history?${q}`);
     };
     // All starts at the oldest stored reading when that is younger than the retention (js/ranges.js)
     const { answer: body, start, since } = await loadFromOldest({

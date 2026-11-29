@@ -11,23 +11,55 @@ safe while Pengumon runs and never hold the live file longer than a read transac
   are in `secrets.json`, which the download never includes). Two in 10 minutes, one at a time. The copy is made in
   `<data directory>/.backup-tmp/` (the container's root is read-only and `/tmp` is memory), sent in chunks and deleted
   when the download ends or the browser gives up; it needs as much free disk space as the database (507 otherwise), and
-  a crash's leftovers are removed by the next backup.
+  a crash's leftovers are removed by the next backup. The download includes the newest probe results: Pengumon writes
+  the samples it still holds in memory into the database first.
 * **`pengumon backup [--to DIR]`:** the same copy, plus `secrets.json` and `sessions.json`, into a timestamped folder
-  ([configuration.md](configuration.md)).
+  ([configuration.md](configuration.md)). It runs in its own process, so a backup made while Pengumon runs misses the
+  probe results still held in memory, at most the last 30 seconds.
+* **The automatic backup before an upgrade:** when a start finds an existing database with an older schema, the app makes
+  the same folder (`pengumon.db`, `secrets.json`, `sessions.json`) in `<data directory>/backups/` named
+  `<stamp>-before-v<old>-to-v<new>`, before it changes anything. The newest 3 are kept; only folders with that exact
+  name pattern are ever deleted, and the folder from the lowest schema version stays until a later upgrade shows its
+  upgrade finished. It checks the free space first; if the backup fails the database is not upgraded and
+  Pengumon does not start. `PENGUMON_SKIP_UPGRADE_BACKUP=1` skips it. In the container the folder is on the data volume.
 * **`scripts/deploy.sh`:** one before each deploy, for the maintainer.
 
-**Restore:** stop Pengumon, replace `pengumon.db` in the data directory (`pengumon paths` prints it) with the copy,
-delete `pengumon.db-wal` and `pengumon.db-shm` next to it, and start it. The copy holds the settings, so the
-dashboard comes back as it was; `secrets.json` (device passwords, webhook addresses) comes from the folder
-`pengumon backup` made, or has to be entered again. **A backup from a newer version cannot be read by an older one:**
-the schema only moves forward (below), so restore into the same version or a newer one.
+**Restore:** stop Pengumon and run `pengumon restore <folder>` ([install.md](install.md#restoring-a-backup)). It checks
+the folder, refuses while Pengumon has the database open, moves the current database, secrets and sessions to
+`backups/<stamp>-before-restore/` (never deletes them) and copies the backup's files in. The copy holds the settings, so
+the dashboard comes back as it was; `secrets.json` (device passwords, webhook addresses) comes from the same folder if
+it was made with it. **A backup from a newer version cannot be read by an older one:** the schema only moves forward
+(below), so restore into the same version or a newer one; a database newer than the build is refused at start.
+
+## Scratch files: `<data directory>/.tmp`
+
+Files that can be as large as the database go to `<data directory>/.tmp/` (private to Pengumon), on disk: SQLite's
+temporary files (a big sort, VACUUM's copy of the database; the container image sets `SQLITE_TMPDIR` to it) and the
+database copy `pengumon settings check-import` works on. In the container `/tmp` and `/var/tmp` are memory, counted
+against its memory limit: a database copy there once got the app killed for running out of memory. `/tmp` is therefore
+capped at 64 MB in the compose files, so a misuse fails as a full disk instead.
+
+Every database connection has an 8 MB page cache (SQLite's default is 2 MB; `db/core.py` `CACHE_SIZE_KIB`), so the
+grouped queries behind a 30, 90 or 180 day chart and a 90 day report fit in memory. With the default cache they
+overflowed it and made a 2.3 to 3.3 MB sort file in this folder on every view (deleted again before the system wrote it
+out: the process's write counter shows it, the disk does not). The cache fills only as far as a query reaches, so a
+connection that is never asked a big question stays small; one that was keeps up to 8 MB.
 
 ## Schema versions
 
 The schema is versioned (`PRAGMA user_version`, one module per version in `db/migrations/`, named `v<NNN>_<what>.py`
 and found automatically; a new schema change is a new file, and a test checks the versions are unique and contiguous).
-Back up the data before upgrading ([install.md](install.md#upgrade) does it for the install scripts); an older build
-cannot read a newer schema, and going back needs that backup.
+Pengumon backs the data up itself before it upgrades a database ([install.md](install.md#automatic-backup-before-an-upgrade));
+a build refuses to start on a schema newer than it knows, and going back needs that backup (`pengumon restore`).
+
+A migration is frozen: it carries the SQL and the helpers it ran, in its own file or in a `frozen_*.py` file of
+`db/migrations/` (the tables and rollup statements, the settings store as v18 and v23 met it, the DOCSIS encoding of
+v9), and imports no other Pengumon code. `db/schema.py` is what the running code needs now and may change; a migration
+must not follow it. Three tests guard this (`tests/test_migration_frozen.py`): the schema of a new database equals the
+snapshot in `tests/contracts/internal/schema.json`; a database as the oldest supported release left it
+(`tests/fixtures/schema/v17.sql`) ends with that same schema after the upgrade; and no migration imports live code. A
+schema change is therefore a new migration with its own SQL, plus a new snapshot made on purpose
+(`PENGUMON_UPDATE_CONTRACTS=1 scripts/test.sh tests/test_migration_frozen.py`).
 
 | Version | What it adds |
 | --- | --- |
@@ -36,7 +68,7 @@ cannot read a newer schema, and going back needs that backup.
 | v3 | Targets added from the dashboard (`custom_targets`) |
 | v4 | `meta`, key/value state such as the one-time backfill markers |
 | v5 | Whether each DOCSIS snapshot read the event log; event-log rows stored once |
-| v6 | The incident `kind`, filled once from the old titles ([diagnosis.md](diagnosis.md)); new incidents written by an older build would have no `kind` |
+| v6 | The incident `kind`, filled once from the old titles ([diagnosis.md](diagnosis.md)) |
 | v7 | A nullable `error_kind` on the modem and router snapshots (older builds work against it) |
 | v8 | The vendor-neutral `cause_code`; stored `xfinity_last_mile_coax_drop` incidents become `access_line_drop` |
 | v9 | Device readings keyed by device id (`device_samples`, `line_samples`); a one-time copy (below) |
@@ -56,11 +88,12 @@ cannot read a newer schema, and going back needs that backup.
 | v23 | Retention by kind of data: a stored `long_rollup_retention_days` becomes `latency_retention_days` ([above](#retention-by-kind-of-data)) |
 | v24 | Latency spikes (`latency_spikes`); the stored latency incidents under 2 minutes without lost probes become spikes ([below](#latency-spikes-schema-v24)) |
 | v25 | Slimmer raw probe rows: `samples` keeps latency and jitter as integer hundredths of a millisecond (`latency_cms`, `jitter_cms`), a one-time copy ([below](#slimmer-raw-probe-rows-schema-v25)) |
+| v26 | The devices seen on the network (`seen_devices`), for the new-device alerts ([below](#devices-seen-on-the-network-schema-v26)) |
 
 ## Rollups and retention (schema v18)
 
 Probe history is kept at four widths, each written in the same transaction as the samples (every flush, about every
-10 s) and each read where it is enough:
+30 s) and each read where it is enough:
 
 | Table | One row per target and | Kept for | Read by |
 | --- | --- | --- | --- |
@@ -157,6 +190,19 @@ in 0.25.0). Which of the two a test's headline is, is worked out when read (spee
 - `client_names(mac, name, updated_at)`, primary key `mac`, WITHOUT ROWID (v20): the name given to a connected device
   in its traffic dialog, shown instead of the router's wherever names are shown in full; at most 1000, 40 characters
   each, never pruned (removing a name deletes its row).
+- `seen_devices(...)`, primary key `key`, WITHOUT ROWID (v26): see [Devices seen on the network](#devices-seen-on-the-network-schema-v26).
+
+## Devices seen on the network (schema v26)
+
+`seen_devices(key, maker, mac_suffix, private, first_seen, last_seen, state, learned, known_at, alerted_at, alert_pending)`,
+primary key `key`, WITHOUT ROWID: one row per device the [new-device alerts](clients.md#new-devices) know. `key` is the clients'
+opaque key (a salted hash of the MAC, as `/clients` gives it), `maker` what the router reported, `mac_suffix` the last four hex
+digits of the MAC, `private` whether the address is locally administered, `state` `new` or `known`, `learned` 1 for a row made
+silently at a router's first client list, `known_at` when someone pressed Mark as known, `alerted_at` when the last alert about
+it went to the channels and `alert_pending` 1 while one is queued. Never a MAC, an IP address or a name. At most 4096 rows;
+New rows not seen for 90 days are deleted by the tracker. Each router's baseline is a `meta` row,
+`seen_devices.baseline.<device id>`, `{"at": time, "count": devices learned, "online": how many of them were online}`
+(`online` is missing in baselines taken before 1.0). Neither table is part of retention (kind `other`).
 
 ## Incident evidence (schema v22)
 
@@ -244,7 +290,7 @@ during which the API does not answer. While it runs the file and its write-ahead
 681 MB and the log to 553 MB at the peak; when the migration's connection closed the log was gone and the file
 344 MB.
 The migrations that ran on the old table (v2, v11, v18, v22) read and write it with a frozen copy of its SQL
-(`db/legacy_samples.py`), so a database of any age upgrades through them.
+(`db/migrations/frozen_samples.py`), so a database of any age upgrades through them.
 
 ## The 0.2.0 migration (schema v2)
 
@@ -252,7 +298,7 @@ Version 2, introduced in 0.2.0:
 
 * `samples(ts, target, ok, latency_ms, jitter_ms, error)` - raw probes, `WITHOUT ROWID`, clustered by time,
   no secondary index. `targets(id, key)` maps the integer ids to target keys. Packet loss is derived from `ok`.
-  (Since v24 latency and jitter are integer hundredths of a millisecond: [below](#slimmer-raw-probe-rows-schema-v24).)
+  (Since v25 latency and jitter are integer hundredths of a millisecond: [below](#slimmer-raw-probe-rows-schema-v25).)
 * `rollup_1m` - per-minute aggregates per target (see telemetry.md). Raw data answers history ranges up to 6 h
   (buckets under 60 s only up to 24 h); everything longer is served from the rollups. (Since v18 there are 10-second
   and quarter-hour rollups too: above.)
@@ -279,8 +325,8 @@ the old `custom_targets` (kept, no longer written) so that import never runs twi
 
 * `settings_values(key, value, updated)` - the single values the owner set (registry key, JSON value); a missing key
   means the default.
-* `settings_items(list, id, position, config, updated)` - the items of the four lists (`devices`, `services`,
-  `webhooks`, `dns_probes`), one row per item, the item as JSON (so a new field needs no migration).
+* `settings_items(list, id, position, config, updated)` - the items of the five lists (`devices`, `services`,
+  `webhooks`, `dns_probes`, `themes`), one row per item, the item as JSON (so a new field needs no migration).
 * `settings_versions(revision, applied_at, source, summary, document)` - the whole document after each save (revision
   1 is the one-time import; source `import`, `save`, `restore`, `yaml_import` or `upgrade`, a change made by a schema
   migration); the last 50 are kept.

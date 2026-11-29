@@ -2,7 +2,8 @@
 
 Every panel lives in its own folder, web/static/panels/<id>/, with
   panel.json   its manifest: {"order": <number>} (its default place; the layout config and the browser reorder it), and
-               "uses": the device capabilities its parts need (read by pengumon.web.capability_table, not here)
+               "uses": the device capabilities its parts need ({part, label, capabilities}: pengumon.web.capability_table
+               makes the docs table from it; the page gets it as `sources` and names each card's devices from it)
   panel.html   its partial: exactly one <section data-panel="<id>">
   panel.js     its module (the registry contract: default export {id, title, tab, ...})
   *.css        its styles; any other *.html is a dialog the panel owns (included outside <main>)
@@ -20,6 +21,7 @@ from typing import Tuple
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 NOT_SERVED = (".html", ".json")  # under panels/ and dialogs/: templates and manifests
+WHOLE_CARD = "The whole card"  # a `uses` part named so is what the card cannot be without (capability_table.in_card)
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,7 @@ class Part:
     dialogs: Tuple[str, ...]  # a panel's own dialog templates
     css: Tuple[str, ...]
     module: str  # "" when the folder has no module
+    uses: Tuple[dict, ...] = ()  # a panel's declared parts ({part, label, capabilities}), from panel.json
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,14 @@ class Ui:
     @property
     def dialog_templates(self) -> Tuple[str, ...]:
         return tuple(t for p in self.panels for t in p.dialogs) + tuple(d.template for d in self.dialogs if d.template)
+
+    @property
+    def sources(self) -> dict:
+        """What each card's parts need, for the page (body data-sources; js/card-sources.js names the devices on each
+        card from it): {panel id: [{label, capabilities, needed}]}. `needed`: the card's whole-card part (without it
+        the card is not on the dashboard), as capability_table judges it; the other parts are what a device adds."""
+        return {p.id: [{"label": u.get("label") or u["part"], "capabilities": list(u["capabilities"]),
+                        "needed": u["part"].startswith(WHOLE_CARD)} for u in p.uses] for p in self.panels if p.uses}
 
     @property
     def modules(self) -> dict:
@@ -68,7 +79,7 @@ def discover(static: Path = STATIC_DIR) -> Ui:
             template=_rel(folder / "panel.html", static),
             dialogs=tuple(_rel(p, static) for p in sorted(folder.glob("*.html")) if p.name != "panel.html"),
             css=tuple(_rel(p, static) for p in sorted(folder.glob("*.css"))),
-            module=_rel(folder / "panel.js", static)))
+            module=_rel(folder / "panel.js", static), uses=tuple(manifest.get("uses", ()))))
     panels.sort(key=lambda p: (p.order, p.id))
     dialogs = []
     for folder in sorted((static / "dialogs").iterdir()):

@@ -6,7 +6,9 @@ it with the secrets (slot `webhook.<id>.url`, pengumon.settings.registry), never
 stored item. `WebhookConfig` is the config.yaml shape (the item plus its `url`), which the one-time import reads and
 today's Notifier still runs on."""
 
+import ipaddress
 import re
+import socket
 from typing import Dict, Iterable, List, Literal, Optional
 from urllib.parse import urlsplit
 
@@ -20,13 +22,54 @@ _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 WEBHOOK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
-def http_url(value: str, what: str, *, allow_query: bool) -> str:
+# The cloud metadata service's addresses that are not link-local themselves (AWS's IPv6 one is a unique local address)
+_METADATA = frozenset({ipaddress.ip_address("fd00:ec2::254")})
+
+
+def link_local_host(host: Optional[str]) -> bool:
+    """Whether `host` is a link-local address (169.254.0.0/16, fe80::/10; also inside an IPv4-mapped IPv6 address) or
+    a cloud metadata service's address: what only this computer reaches, never a webhook's or a service's. Every
+    spelling the system resolver takes counts: a whole number (2852039166), hex (0xa9fea9fe), octal parts
+    (0251.0376.0251.0376) and short dotted forms (169.254.43518), as inet_aton reads them."""
+    text = (host or "").strip().rstrip(".").split("%", 1)[0]
+    try:
+        ip = ipaddress.ip_address(text)
+    except ValueError:
+        ip = _numeric_ipv4(text)
+        if ip is None:
+            return False
+    if ip.version == 6 and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_link_local or ip in _METADATA
+
+
+_NUMERIC = re.compile(r"(0[xX][0-9a-fA-F]*|[0-9]+)(\.(0[xX][0-9a-fA-F]*|[0-9]+)){0,3}")
+
+
+def _numeric_ipv4(text: str) -> Optional[ipaddress.IPv4Address]:
+    """An IPv4 address written in one of the old forms inet_aton accepts (1 to 4 parts, each decimal, octal or hex),
+    or None for anything else (a host name)."""
+    if not _NUMERIC.fullmatch(text):
+        return None
+    try:
+        return ipaddress.IPv4Address(socket.inet_aton(text))
+    except (OSError, ValueError):
+        return None
+
+
+def http_url(value: str, what: str, *, allow_query: bool, local_link: bool = True) -> str:
     """`value` stripped, when it is an http(s) URL with a host and no credentials. The message never repeats it: a
-    webhook URL can hold a token."""
+    webhook URL can hold a token. `local_link=False` also refuses a link-local or cloud metadata address (a webhook,
+    the ntfy address, a service check): only this computer reaches those, so the address would show its own view.
+    This computer's loopback stays allowed: a self-hosted ntfy or Home Assistant, and the apps a service check
+    watches, often run on it (docs/security.md)."""
     value = value.strip()
     parts = urlsplit(value)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError(f"{what} must be an http or https URL with a host")
+    if not local_link and link_local_host(parts.hostname):
+        raise ValueError(f"{what} must not be a link-local address (169.254.x.x, fe80::): only this computer "
+                         "reaches those")
     if parts.username is not None or parts.password is not None:
         raise ValueError(f"{what} must not contain credentials (use headers for a token)")
     try:
@@ -105,7 +148,7 @@ class WebhookConfig(WebhookItem):
     @field_validator("url")
     @classmethod
     def _url(cls, value: str) -> str:
-        return http_url(value, "url", allow_query=True)
+        return http_url(value, "url", allow_query=True, local_link=False)
 
 
 MAX_WEBHOOKS = 20  # a household has a handful; the cap bounds what one save or import costs
@@ -165,6 +208,15 @@ class QuietHours(BaseModel):
         return self
 
 
+class NewDeviceAlerts(BaseModel):
+    """New-device alerts (clients/seen.py): a device Pengumon has not seen before joins, or an unmarked one comes back
+    (at most once in 24 hours). `follow_quiet_hours`: held until quiet hours end, then sent together."""
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    follow_quiet_hours: bool = True
+
+
 class AlertsConfig(BaseModel):
     """When an alert goes out (pengumon.notify). `min_severity`, `delay_seconds` and quiet hours apply to network
     incidents; quiet hours also hold host-app and route-change alerts. `repeat_window_seconds`: an incident with the
@@ -175,3 +227,4 @@ class AlertsConfig(BaseModel):
     delay_seconds: float = Field(0.0, ge=0, le=3600)  # an incident shorter than this sends nothing
     repeat_window_seconds: float = Field(300.0, ge=0, le=86400)
     quiet_hours: QuietHours = Field(default_factory=QuietHours)
+    new_devices: NewDeviceAlerts = Field(default_factory=NewDeviceAlerts)

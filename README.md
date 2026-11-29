@@ -52,6 +52,9 @@ provider a report instead of a hunch.
 - **Your modem and router.** DOCSIS channel levels and codeword errors; router CPU, memory, uptime, WAN traffic, connected
   clients and mesh nodes; on an ASUS router, which devices used the internet and for what (the **Internet use** card
   reads the router's own Traffic Analyzer). Drivers are pluggable: [add your own device](https://github.com/pengupowered/pengumon/blob/main/docs/adding-a-device.md).
+- **New devices on your network.** An alert when a device Pengumon has not seen before joins, with a router that lists its
+  connected devices: an ASUS (AsusWRT) or OpenWrt router. Without one there is nothing to watch, and the switches are not
+  shown ([details](https://github.com/pengupowered/pengumon/blob/main/docs/clients.md#new-devices)).
 - **Your own apps too.** HTTP health checks for self-hosted services, with incidents and alerts by [ntfy](https://ntfy.sh) or webhook.
 - **Small and private.** One process (installed natively or in a container) and one SQLite file. Nothing leaves your network unless you turn on
   notifications, the optional OpenTelemetry export or the optional speed test. Works on a phone.
@@ -86,7 +89,7 @@ start; [going back](https://github.com/pengupowered/pengumon/blob/main/docs/inst
 needs that backup). Not tested yet on real Windows, macOS or Raspberry Pi
 hardware: see [what has been tested where](https://github.com/pengupowered/pengumon/blob/main/docs/install.md#what-has-been-tested-where).
 
-Already use uv? `uv tool install pengumon`: no dependency hash check and no background service; see [the uv section](https://github.com/pengupowered/pengumon/blob/main/docs/install.md#quick-way-uv-tool-install).
+Already use uv? `uv tool install pengumon`; plain pip works too, in a virtual environment (`pip install pengumon`). Neither checks dependency hashes or sets up a background service; see [the uv section](https://github.com/pengupowered/pengumon/blob/main/docs/install.md#quick-way-uv-tool-install).
 
 > **Important:** Anyone who can reach port 8000 can read the data and change settings until you set a password. The
 > first visit asks who may open the dashboard ("Anyone on my home network" or "Only people with a password"), and
@@ -108,17 +111,19 @@ Open `http://<host>:8000`. Rootless Podman needs unprivileged ping allowed once,
 not supported for this: both are explained in [docs/install.md](https://github.com/pengupowered/pengumon/blob/main/docs/install.md#container), as is building from source.
 `pengumon doctor` says whether probing works here and, if not, what fixes it.
 
-**Upgrading the container**: back up first (`docker exec pengumon pengumon backup`), then put the new version in the
-`image:` line of `compose.yaml` and run `docker compose up -d` again. The database is updated by itself on the first start;
-going back to an older version needs that backup ([details](https://github.com/pengupowered/pengumon/blob/main/docs/install.md#upgrade)).
+**Upgrading the container**: put the new version in the `image:` line of `compose.yaml` and run
+`docker compose up -d` again. The database is updated by itself on the first start, after Pengumon has backed the data up
+into the volume (`docker compose exec pengumon pengumon backup` makes one any time); going back to an older version needs that
+backup (`pengumon restore`) ([details](https://github.com/pengupowered/pengumon/blob/main/docs/install.md#upgrade)).
 
 ## First run
 
 Nothing to configure. When you open the dashboard for the first time, Pengumon traces the path from this computer to the
-internet by itself (it takes a few seconds; nothing about your path leaves your computer at this point) and **Path health**
-shows a banner, "Pengumon found your network path". Press **Review** to see each hop it found, with a role (your
-network, the line, your provider, the internet), how sure it is (Sure, Likely or Unsure) and why, then **Apply**. Until
-you apply, the default targets keep being probed.
+internet by itself (it takes a few seconds; nothing about your path leaves your computer at this point). After the question
+"Who can open this dashboard?" the dialog shows **Check your network path**: what it found as your home, your provider and
+beyond, each with how sure it is (Sure, Likely or Unsure). **Use this path** applies it, **Edit…** opens the editor with
+each hop's role and reasons first, and **Decide later** leaves a banner on **Path health**, "Pengumon found your network
+path", with **Review**. Until you apply, the default targets keep being probed.
 
 Later, **Path health > Edit** opens the same editor: rename, re-role, reorder, add, remove, or press **Rediscover** to
 trace again and see what changed. Details: [docs/path-editor.md](https://github.com/pengupowered/pengumon/blob/main/docs/path-editor.md) and
@@ -131,14 +136,11 @@ order (see [First run](#first-run) and [docs/path-editor.md](https://github.com/
 path between installs as YAML.
 
 Everything else is set on the **Settings** page of the dashboard: devices, service checks, alerts, thresholds, your
-line's capacity. `config.yaml` is only for the listen address, the port, the database path, the probe interval and the
-one-time import described next. It is read once, on the first start after an install or an upgrade to 0.21, and copied
-into the Settings page; after that, edits to `config.yaml` are ignored (the startup log says so). Change settings on the
-page instead.
+line's capacity. `config.yaml` is only for the listen address, the port, the database path and the one-time import
+described next. The rest of it (the probe interval too) is read once, on the first start, and copied into the Settings
+page; after that, edits to it are ignored (the startup log says so). Change settings on the page instead.
 
-Upgrading from 0.17 or older: the first start also imports config.yaml's `targets:` and the targets added from the
-dashboard into the database once, with their ids, so all history stays attached. From then on `targets:` in the file is
-ignored; a fresh install leaves it out and discovers its path.
+A fresh install leaves `targets:` out and discovers its path; the old `targets:` list is described in [docs/configuration.md](https://github.com/pengupowered/pengumon/blob/main/docs/configuration.md).
 
 Each hop has a role (**category**) that places it on the path. Any number of each works, and none is required:
 
@@ -159,14 +161,15 @@ host" instead of counting as down. Everything is in [docs/configuration.md](http
 
 | Driver | Devices | Status | What it reads |
 |---|---|---|---|
-| `xfinity_xb` | Xfinity / Comcast XB6, XB7, XB8 gateways | Tested by the maintainer | DOCSIS downstream and upstream levels, SNR, codeword errors |
-| `asuswrt` | AsusWRT routers (RT-AX and others), with AiMesh | Tested by the maintainer | WAN traffic, CPU, memory, clients by band, mesh nodes; uptime, WAN link, CPU temperature; traffic per client, hour and app |
-| `openwrt` | OpenWrt routers (LuCI, or rpcd and uhttpd-mod-ubus) | Tested by the maintainer on OpenWrt 24.10 (x86-64 image) | WAN traffic, CPU, memory, model, clients |
-| `snmp` | Anything with an SNMPv2c or SNMPv3 agent: routers, switches, NAS boxes | Generic (tested against net-snmp 5.9) | WAN (or uplink) traffic, CPU, memory, model |
-| `upnp_igd` | Routers and gateways that answer UPnP's Internet Gateway Device profile | Generic (new in 0.24) | WAN traffic |
+| `xfinity_xb` | Xfinity / Comcast XB6, XB7, XB8 gateways | Real hardware (XB7) | DOCSIS downstream and upstream levels, SNR, codeword errors |
+| `asuswrt` | AsusWRT routers (RT-AX and others), with AiMesh | Real hardware (ZenWiFi XT8) | WAN traffic, CPU, memory, clients by band, mesh nodes; uptime, WAN link, CPU temperature; traffic per client, hour and app |
+| `openwrt` | OpenWrt routers (LuCI, or rpcd and uhttpd-mod-ubus) | Lab emulation (OpenWrt 24.10.4 image) | WAN traffic, CPU, memory, model, clients |
+| `snmp` | Anything with an SNMPv2c or SNMPv3 agent: routers, switches, NAS boxes | Lab emulation (net-snmp 5.9.4); best effort on real devices | WAN (or uplink) traffic, CPU, memory, model |
+| `upnp_igd` | Routers and gateways that answer UPnP's Internet Gateway Device profile | Real hardware (one ASUS router); best effort on others | WAN traffic |
 
-**Generic** means written from a standard: it should work with any device that follows it, but a particular device may
-differ. Probing works with any equipment; devices are an optional extra. Setting up each one is described in
+**Real hardware** is the maintainer's own device. **Lab emulation** is real device software in a container (the device
+lab), not a real device. **Best effort** means written from a standard, so it should work with any device that follows
+it, but nobody has tried it on one and a particular device may differ. Probing works with any equipment; devices are an optional extra. Setting up each one is described in
 [docs/devices.md](https://github.com/pengupowered/pengumon/blob/main/docs/devices.md#supported-devices). **Have a device that is not listed?** [Adding a device](https://github.com/pengupowered/pengumon/blob/main/docs/adding-a-device.md)
 shows how to teach Pengumon to read it, with your own hardware and your own tools, and the
 [Support for a new device](https://github.com/pengupowered/pengumon/issues/new/choose) form is the place to start.
@@ -204,9 +207,17 @@ the Home Assistant recipe are in [docs/webhooks.md](https://github.com/pengupowe
 
 **Cable modem.** Signal levels against their good ranges, codeword errors and channel lock, with history.
 
+<img src="https://raw.githubusercontent.com/pengupowered/pengumon/main/docs/images/add-device.png" alt="Settings opened on Devices and services, with Add a device showing a card for each kind of device and how well it has been tested" width="640">
+
+**Add a device.** Settings opens on Devices and services. Pick the kind of device first; each card says what it reads and how well it was tested.
+
 <img src="https://raw.githubusercontent.com/pengupowered/pengumon/main/docs/images/first-run.png" alt="Path health on a first run: the banner 'Pengumon found your network path' with a Review button" width="640">
 
 **First run.** Discovery runs by itself and offers the path it found; the defaults are probed until you apply it.
+
+<img src="https://raw.githubusercontent.com/pengupowered/pengumon/main/docs/images/first-run-path.png" alt="The first-run dialog's second step, Check your network path: your home, your provider (collapsed) and beyond, each with how sure discovery is, and the buttons Decide later, Edit and Use this path" width="360">
+
+**Check your network path.** After the first question the dialog shows what discovery found, grouped. Use it as it is, edit it first, or decide later.
 
 <img src="https://raw.githubusercontent.com/pengupowered/pengumon/main/docs/images/path-editor.png" alt="The path editor with a draft from discovery: each hop with a role, a Sure or Likely badge and the reasons" width="640">
 
@@ -235,8 +246,10 @@ one and changing its colors, or add one as a folder: [docs/themes.md](https://gi
 
 ## Documentation
 
-- [Install](https://github.com/pengupowered/pengumon/blob/main/docs/install.md): Windows, macOS, Linux, Raspberry Pi and container: the install scripts, the background service, upgrading, removing, verifying a download
-- [Configuration](https://github.com/pengupowered/pengumon/blob/main/docs/configuration.md): Where the files live, the listen address, the first-start import, environment variables; the settings themselves are on the Settings page
+- [FAQ](https://github.com/pengupowered/pengumon/blob/main/docs/faq.md): Short answers: a hop with 100 % loss, passwords, routers, the port, where the data is, backups
+- [Install](https://github.com/pengupowered/pengumon/blob/main/docs/install.md): System requirements; Windows, macOS, Linux, Raspberry Pi and container: the install scripts, the background service, upgrading, removing, verifying a download
+- [Configuration](https://github.com/pengupowered/pengumon/blob/main/docs/configuration.md): Where the files live, the listen address, the first-start import, the table of environment variables; the settings themselves are on the Settings page
+- [Settings reference](https://github.com/pengupowered/pengumon/blob/main/docs/settings-reference.md): Every setting with its key, default, range and meaning; generated from the program
 - [Probing](https://github.com/pengupowered/pengumon/blob/main/docs/probing.md): Ping and traceroute over IPv4 and IPv6 on Linux, macOS and Windows, TCP and HTTP probes for a hop that ignores ping, `pengumon doctor`, the Linux sysctl step
 - [Path editor](https://github.com/pengupowered/pengumon/blob/main/docs/path-editor.md): Edit the probe path in the dashboard: hops, roles, groups, Test, Apply, Rediscover, Export and Import, upgrading from 0.17
 - [Discovery](https://github.com/pengupowered/pengumon/blob/main/docs/discovery.md): Finding the path and who operates each hop: what is sent where, how roles are judged
@@ -252,10 +265,12 @@ one and changing its colors, or add one as a folder: [docs/themes.md](https://gi
 - [Services](https://github.com/pengupowered/pengumon/blob/main/docs/services.md): Health checks for your own apps and their notifications
 - [Webhooks](https://github.com/pengupowered/pengumon/blob/main/docs/webhooks.md): Alerts to Discord, Slack, Home Assistant or any URL: config, payload, secrets
 - [Telemetry](https://github.com/pengupowered/pengumon/blob/main/docs/telemetry.md): What is stored and sent, logging, OpenTelemetry, ntfy
-- [Security](https://github.com/pengupowered/pengumon/blob/main/docs/security.md): Sign-in password and read token, failed sign-in limits, HTTPS, request guard, what viewers can see, environment variables
+- [Security](https://github.com/pengupowered/pengumon/blob/main/docs/security.md): Threat model, sign-in password and read token, failed sign-in limits, HTTPS, request guard, what viewers can see, environment variables
 - [Storage](https://github.com/pengupowered/pengumon/blob/main/docs/storage.md): Backups, database layout, retention, migrations, upgrade notes
 - [API](https://github.com/pengupowered/pengumon/blob/main/docs/api.md): Data and operations endpoints
+- [Compatibility promise](https://github.com/pengupowered/pengumon/blob/main/docs/compatibility.md): What stays stable within 1.x (config keys, environment variables, CLI, API, MCP tools, metrics, webhooks), what may change, how upgrades and deprecations work
 - [Architecture](https://github.com/pengupowered/pengumon/blob/main/docs/architecture.md): Components, start-up order, the live message
+- [Code map](https://github.com/pengupowered/pengumon/blob/main/docs/code-map.md): UML-like diagrams of how the code works: packages, classes, sequences, the data model, the front end
 - [Testing](https://github.com/pengupowered/pengumon/blob/main/docs/testing.md): Unit tests, browser tests and lint
 - [Supply chain](https://github.com/pengupowered/pengumon/blob/main/docs/supply-chain.md): Dependency policy, hash-locked requirements, vendored code
 

@@ -47,7 +47,7 @@ class ServerConfig(BaseModel):
     host: str = paths.DEFAULT_HOST  # PENGUMON_HOST wins; see pengumon.paths.listen_address
     port: int = paths.DEFAULT_PORT  # PENGUMON_PORT wins
     log_level: Literal["debug", "info", "warning", "error", "critical"] = "info"  # PENGUMON_LOG_LEVEL wins
-    # Per-logger levels, "pengumon.devices=debug,uvicorn.access=warning" (observability.logs.parse_levels);
+    # Per-logger levels, "pengumon.devices=debug,uvicorn.access=info" (observability.logs.parse_levels);
     # PENGUMON_LOG_LEVELS wins
     log_levels: Optional[str] = None
 

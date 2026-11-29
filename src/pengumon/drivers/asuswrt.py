@@ -1,6 +1,6 @@
 """AsusWRT routers (RT-AX, ...): WAN byte counters, CPU, memory, the connected-client count, the client list and, on
-an AiMesh network, the mesh nodes; with the client list, the uptime, the WAN port's link speed and the CPU temperature;
-and the Traffic Analyzer's figures per client, hour and app (drivers/asuswrt_traffic.py).
+an AiMesh network, the mesh nodes; with the client list, the uptime and the CPU temperature, and every
+`wan_link_interval_seconds` (15 minutes by default) the WAN port's link speed; and the Traffic Analyzer's figures per client, hour and app (drivers/asuswrt_traffic.py).
 
 Read-only: the router's status hooks on appGet.cgi (and update.cgi for the counters as a fallback) and a few of its
 status pages (ALLOWED_REQUESTS lists every request), with the login token the Asus mobile app uses. One poll is
@@ -9,6 +9,7 @@ and the combined form is tried again every hour. The status pages and the traffi
 REQUESTS_PER_POLL short requests to a poll, and none while a speed test runs.
 """
 
+import asyncio
 import base64
 import time
 from dataclasses import dataclass, field
@@ -44,6 +45,10 @@ USER_AGENT = "asusrouter-Android-DUTUtil-1.0.0.245"
 APPGET_MAX_BYTES = 4 * 1024 * 1024
 UPDATE_MAX_BYTES = 1024 * 1024
 
+# A client list body over this is parsed in a thread: 48 ms of event loop at the 2,000 client cap (1.7 ms at 60 clients,
+# which stay on the loop: the thread hop costs more than they do).
+CLIENT_PARSE_THREAD_BYTES = 100_000
+
 NETDEV_HOOKS = ["netdev()", "cpu_usage()", "memory_usage()"]
 CLIENTLIST_HOOK = "get_clientlist()"
 MESH_NODES_HOOK = "get_cfg_clientlist()"  # the AiMesh nodes (alias, model, MACs); changes almost never
@@ -60,6 +65,21 @@ ALLOWED_REQUESTS = frozenset({
 # After the router has shown that it cannot answer several hooks in one request, the combined form is tried
 # again this often (a firmware update may have fixed it).
 COMBINED_RETRY_SECONDS = 3600.0
+
+# The WAN port's link speed (ajax_ethernet_ports.asp) is read this often by default, and never more often than the
+# floor. On an AiMesh router (ZenWiFi XT8, firmware 3.0.0.4.388_24854) that page now and then never answered, and the
+# router's web server then answered nothing for about 7 minutes: read with every client list (60 s) that came to one to
+# four times a day. A read every 15 minutes asks for it 15 times less often.
+WAN_LINK_INTERVAL_SECONDS = 900.0
+WAN_LINK_MIN_INTERVAL_SECONDS = 300.0
+
+
+
+async def _parse_clients_off_loop(text: str):
+    """_parse_client_list, in a thread when the answer is big enough to stall the event loop."""
+    if len(text) > CLIENT_PARSE_THREAD_BYTES:
+        return await asyncio.to_thread(_parse_client_list, text)
+    return _parse_client_list(text)
 
 
 class AsusWrtOptions(BaseModel):
@@ -78,6 +98,17 @@ class AsusWrtOptions(BaseModel):
     # than a minute or so after the hour); false never reads them.
     traffic_usage: bool = True
     traffic_interval_seconds: float = Field(default=stats.DEFAULT_INTERVAL_SECONDS, ge=stats.MIN_INTERVAL_SECONDS)
+    # The WAN port's link speed (ajax_ethernet_ports.asp): read with the client list, at most this often (at least
+    # WAN_LINK_MIN_INTERVAL_SECONDS, see there why); 0 never reads it.
+    wan_link_interval_seconds: float = WAN_LINK_INTERVAL_SECONDS
+
+    @field_validator("wan_link_interval_seconds")
+    @classmethod
+    def _link_interval(cls, v: float) -> float:
+        if v != 0 and not v >= WAN_LINK_MIN_INTERVAL_SECONDS:
+            raise ValueError(f"wan_link_interval_seconds: 0 (never) or at least {WAN_LINK_MIN_INTERVAL_SECONDS:g} "
+                             "(the router's ports page can hang its web server)")
+        return v
 
     @field_validator("mesh_node_labels")
     @classmethod
@@ -110,6 +141,15 @@ class _Answers:
 class AsusWrtDriver:
     name = "asuswrt"
     label = "ASUS router"  # what the device is, in the dashboard's words (devices.summary.device_label)
+    # How Settings > Add a device describes this kind (docs/devices.md, Supported devices: the status in short words)
+    picker = {
+        "order": 2,
+        "icon": "router",
+        "models": "AsusWRT, RT-AX and others, with AiMesh",
+        "gives": "Traffic, CPU, memory, connected clients, mesh nodes, traffic per client.",
+        "tested": "Tested on a real ZenWiFi XT8. Other models untested.",
+        "tested_level": "good",
+    }
     offers = frozenset({Capability.WAN_COUNTERS, Capability.ROUTER_SYSTEM, Capability.CLIENT_INVENTORY,
                         Capability.MESH, Capability.TRAFFIC_USAGE})
     options_model = AsusWrtOptions
@@ -127,7 +167,7 @@ class AsusWrtDriver:
     #  - offline clients the router remembers are not counted: devices/samples.py `client_counts` :18 (online only);
     #  - traffic per client and hour is the router's own count, hourly, the hour in progress never included, app figures
     #    only as 24-hour windows: asuswrt_traffic.py (module docstring, `TrafficRounds`);
-    #  - uptime, WAN link speed and CPU temperature with the client list: UPTIME_HOOK and `_status_pages`.
+    #  - uptime, CPU temperature and (opt-in) WAN link speed with the client list: UPTIME_HOOK and `_status_pages`.
     # The anonymized text leaves out the vendor, firmware and mesh-network words.
     pack_notes: ClassVar[DriverNotes] = DriverNotes(
         full=("Device notes: the router is an ASUS router with ASUS firmware (AsusWRT){aimesh}. Its counters are "
@@ -144,6 +184,7 @@ class AsusWrtDriver:
                  clientlist_interval_seconds: float = 60.0, mesh_node_names: bool = True,
                  mesh_nodes_interval_seconds: float = 60.0, mesh_node_labels: Optional[Dict[str, str]] = None,
                  traffic_usage: bool = True, traffic_interval_seconds: float = stats.DEFAULT_INTERVAL_SECONDS,
+                 wan_link_interval_seconds: float = WAN_LINK_INTERVAL_SECONDS,
                  client: Optional[httpx.AsyncClient] = None,
                  clock: Callable[[], float] = time.monotonic, wall_clock: Callable[[], float] = time.time,
                  verify: Verify = True):
@@ -175,7 +216,10 @@ class AsusWrtDriver:
         self._clients_read_at: Optional[float] = None
         self._cpu = CpuMeter(clock)
         # The router's statistics pages, read at the client list's pace (link speed, temperature) or in rounds (traffic)
-        self._pages_unsupported: Dict[str, float] = {}  # page -> monotonic time to ask for it again (it answered 404)
+        self._link_interval = wan_link_interval_seconds  # 0: the ports page is never read
+        self._link_asked_at: Optional[float] = None  # when the ports page was last asked for (answered or not)
+        # page -> monotonic time to ask for it again (it answered 404, or did not answer in time)
+        self._pages_unsupported: Dict[str, float] = {}
         self._pages_too_big: Set[str] = set()  # pages that answered longer than stats.PAGE_MAX_BYTES (logged once)
         self._appget_too_big = False  # an appGet answer was longer than APPGET_MAX_BYTES (logged once)
         self._traffic = (stats.TrafficRounds(self._page_get, traffic_interval_seconds, wall_clock=wall_clock,
@@ -198,7 +242,8 @@ class AsusWrtDriver:
                    mesh_node_names=options.mesh_node_names,
                    mesh_nodes_interval_seconds=options.mesh_nodes_interval_seconds,
                    mesh_node_labels=options.mesh_node_labels, traffic_usage=options.traffic_usage,
-                   traffic_interval_seconds=options.traffic_interval_seconds, client=client,
+                   traffic_interval_seconds=options.traffic_interval_seconds,
+                   wan_link_interval_seconds=options.wan_link_interval_seconds, client=client,
                    verify=device_verify(cfg), **clocks)
 
     def _new_client(self) -> httpx.AsyncClient:
@@ -368,7 +413,7 @@ class AsusWrtDriver:
         got.cpu = _parse_cpu(text)
         got.mem_pct = _parse_mem(text)
         if clients_due:
-            got.client_list = _parse_client_list(text)
+            got.client_list = await _parse_clients_off_loop(text)
             got.client_count = _online_count(got.client_list)
             got.fresh_clients = got.client_count is not None
             got.uptime = stats.uptime_seconds(text)
@@ -417,7 +462,7 @@ class AsusWrtDriver:
             elif hook == UPTIME_HOOK:
                 got.uptime = stats.uptime_seconds(part)
             else:
-                got.client_list = _parse_client_list(part)
+                got.client_list = await _parse_clients_off_loop(part)
                 got.client_count = _online_count(got.client_list)
                 got.fresh_clients = got.client_count is not None
 
@@ -485,11 +530,17 @@ class AsusWrtDriver:
 
     async def _status_page(self, page: str) -> Optional[str]:
         """The body of one status page, or None: not offered by this router (404: asked again a day later, logged
-        once), any other answer, or a transport error (the next client-list poll asks again)."""
+        once), any other answer, or a transport error (the next client-list poll asks again). A page that does not
+        answer in time is not asked for again for a day either, and raises the timeout: the router's web server may be
+        stuck on it (one that is answers nothing else), so the poll asks for nothing more."""
         if self._clock() < self._pages_unsupported.get(page, 0.0):
             return None
         try:
             res = await self._page_get(page)
+        except httpx.TimeoutException as ex:
+            self._log.warning(f"The router did not answer {page} in time; not asking for it again for a day")
+            self._pages_unsupported[page] = self._clock() + stats.UNSUPPORTED_RECHECK_SECONDS
+            raise ex
         except httpx.HTTPError as ex:
             self._log.debug(f"{page} not read: {type(ex).__name__}")
             return None
@@ -506,16 +557,27 @@ class AsusWrtDriver:
         return res.text if res.status_code == 200 else None
 
     async def _status_pages(self, budget: int) -> Tuple[Optional[int], Optional[float], int]:
-        """(WAN link Mb/s, CPU °C, requests made) from the two status pages; nothing during a speed test."""
+        """(WAN link Mb/s, CPU °C, requests made) from the status pages (the ports page only every
+        wan_link_interval_seconds); nothing during a speed test. After a page that did not answer in time the whole
+        budget counts as spent: no other statistics request goes to a router that may be stuck."""
         if self._paused():
             return None, None, 0
         made = 0
         link = temp = None
-        for page in (stats.PORTS_PAGE, stats.CORE_TEMP_PAGE):
+        pages = (stats.CORE_TEMP_PAGE,)
+        if self._link_interval and (self._link_asked_at is None
+                                    or self._clock() - self._link_asked_at >= self._link_interval):
+            pages = (stats.PORTS_PAGE,) + pages
+        for page in pages:
             if made >= budget or self._clock() < self._pages_unsupported.get(page, 0.0):
                 continue
             made += 1
-            body = await self._status_page(page)
+            if page == stats.PORTS_PAGE:
+                self._link_asked_at = self._clock()  # (also when it fails: asked again an interval later, no sooner)
+            try:
+                body = await self._status_page(page)
+            except httpx.TimeoutException:
+                return link, temp, budget
             if body is None:
                 continue
             if page == stats.PORTS_PAGE:

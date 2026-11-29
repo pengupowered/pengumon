@@ -16,6 +16,7 @@ from httpx import ASGITransport, AsyncClient
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from pengumon import secret_binding as binding
 from pengumon import secrets as secrets_module
 from pengumon import security
 from pengumon.devices.registry import DeviceRegistry
@@ -23,7 +24,7 @@ from pengumon.main import app, security_config
 from pengumon import paths
 from pengumon.security import SESSION_COOKIE, SESSIONS_PATH, FileSessionStore, SecurityConfig
 
-from device_helpers import build_modem, build_router
+from device_helpers import place_of, build_modem, build_router
 from platform_helpers import assert_mode
 
 TOKEN = "s3cret-token"
@@ -80,6 +81,34 @@ async def test_dns_rebinding_host_rejected():
         res = await ac.get("/api/health", headers={"Host": "evil.example"})
         assert res.status_code == 421
         assert (await ac.get("/api/health", headers={"Host": "127.0.0.1:8000"})).status_code != 421
+
+
+@pytest.mark.asyncio
+async def test_wrong_host_gets_a_page_in_a_browser_and_json_for_api_clients():
+    """A browser (Accept: text/html) that used a name that is not allowed is told in words how to allow it, still with
+    421; a client that does not ask for HTML keeps the JSON. The name it used is escaped in the page."""
+    async with _client() as ac:
+        page = await ac.get("/", headers={"Host": "pengumon.example.net", "Accept": "text/html,application/xhtml+xml"})
+        assert page.status_code == 421
+        assert page.headers["content-type"].startswith("text/html")
+        assert "pengumon.example.net" in page.text and "PENGUMON_ALLOWED_HOSTS" in page.text
+        assert page.headers["cache-control"] == "no-store"
+        assert "content-security-policy" in page.headers  # the guard's own headers are on it too
+        api = await ac.get("/api/health", headers={"Host": "pengumon.example.net"})
+        assert api.status_code == 421
+        assert api.headers["content-type"] == "application/json"
+        assert "PENGUMON_ALLOWED_HOSTS" in api.json()["detail"]
+        ok = await ac.get("/api/health", headers={"Host": "127.0.0.1:8000", "Accept": "text/html"})
+        assert ok.status_code != 421
+
+
+@pytest.mark.asyncio
+async def test_wrong_host_page_escapes_the_host_name():
+    evil = "<script>alert(1)</script>.example"
+    async with _client() as ac:
+        res = await ac.get("/", headers={"Host": evil, "Accept": "text/html"})
+    assert res.status_code == 421
+    assert "<script>alert" not in res.text and "&lt;script&gt;alert(1)&lt;/script&gt;.example" in res.text
 
 
 @pytest.mark.asyncio
@@ -306,7 +335,7 @@ async def test_credentials_endpoint_writes_secrets_0600(tmp_path, monkeypatch, a
     monkeypatch.setattr(secrets_module, "SECRETS_PATH", path)
     app_state.devices = _owner_devices()
     async with _client() as ac:
-        res = await ac.post("/api/devices/modem/credentials", json={"password": "pw"})
+        res = await ac.post("/api/devices/modem/credentials", json={"place": place_of(app_state, "modem"), "password": "pw"})
     assert res.status_code == 200
     assert_mode(path, 0o600)
 
@@ -318,7 +347,7 @@ async def test_credentials_rate_limited(tmp_path, monkeypatch, app_state):
     monkeypatch.setattr(secrets_module, "SECRETS_PATH", tmp_path / "secrets.json")
     app_state.devices = _owner_devices()
     async with _client() as ac:
-        codes = [(await ac.post("/api/devices/router/credentials", json={"password": "pw"})).status_code for _ in range(6)]
+        codes = [(await ac.post("/api/devices/router/credentials", json={"place": place_of(app_state, "router"), "password": "pw"})).status_code for _ in range(6)]
     assert codes[:5] == [200] * 5 and codes[5] == 429
 
 
@@ -348,12 +377,14 @@ async def test_valid_credentials_reach_the_handler(app_state):
     app_state.secret_store = SimpleNamespace(path="secrets.json", write=written.append)
     app_state.devices = _owner_devices()
     async with _client() as ac:
-        modem = await ac.post("/api/devices/modem/credentials", json={"password": "pw"})
-        router = await ac.post("/api/devices/router/credentials", json={"username": "root", "password": "pw2"})
+        modem = await ac.post("/api/devices/modem/credentials", json={"place": place_of(app_state, "modem"), "password": "pw"})
+        router = await ac.post("/api/devices/router/credentials", json={"place": place_of(app_state, "router"), "username": "root", "password": "pw2"})
     assert modem.status_code == 200 and router.status_code == 200
     assert written == [
-        {"devices": {"modem": {"username": "admin", "password": "pw"}}},
-        {"devices": {"router": {"username": "root", "password": "pw2"}}},
+        {"devices": {"modem": {"username": "admin", "password": "pw"}},
+         "bound": {"devices": {"modem": binding.device_place(app_state.devices.get("modem").config)}}},
+        {"devices": {"router": {"username": "root", "password": "pw2"}},
+         "bound": {"devices": {"router": binding.device_place(app_state.devices.get("router").config)}}},
     ]
 
 
@@ -603,3 +634,31 @@ def test_the_viewer_policy_keeps_the_writes_and_secrets_out():
         assert not policy.permits("GET", path), path
     for method in ("POST", "PUT", "DELETE", "PATCH"):
         assert not policy.permits(method, "/api/path")
+
+
+@pytest.mark.asyncio
+async def test_an_endpoint_rate_limit_counts_an_ipv6_client_by_its_slash_64():
+    """Rotating addresses inside one /64 gave a new bucket each time; an IPv4 client is still counted per address."""
+    from fastapi import HTTPException
+
+    def request(host):
+        return SimpleNamespace(client=SimpleNamespace(host=host))
+
+    limit = security.rate_limit("test_v6", 3, 60)
+    for i in range(3):
+        await limit(request(f"2001:db8:1:2::{i + 1}"))           # three addresses of one /64: three calls
+    with pytest.raises(HTTPException) as e:
+        await limit(request("2001:db8:1:2:aaaa:bbbb:cccc:dddd"))  # a fourth address of the same /64
+    assert e.value.status_code == 429
+    await limit(request("2001:db8:1:3::1"))                      # another /64 has its own bucket
+    await limit(request("192.0.2.1"))
+    await limit(request("192.0.2.2"))                            # IPv4: per address
+    await limit(request("192.0.2.3"))
+    with pytest.raises(HTTPException):
+        for _ in range(3):
+            await limit(request("192.0.2.1"))
+    await limit(request("::ffff:198.51.100.7"))                  # an IPv4-mapped address counts as the IPv4 one
+    await limit(request("198.51.100.7"))
+    await limit(request("::ffff:198.51.100.7"))
+    with pytest.raises(HTTPException):
+        await limit(request("198.51.100.7"))

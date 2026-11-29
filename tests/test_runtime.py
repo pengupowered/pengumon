@@ -35,7 +35,7 @@ class FakeProber:
     def probing_problem(self):
         return None
 
-    async def execute_probe_round(self, targets, dns_probes):
+    async def execute_probe_round(self, targets, dns_probes, interval=None):
         self.round_times.append(time.monotonic())
         return []
 

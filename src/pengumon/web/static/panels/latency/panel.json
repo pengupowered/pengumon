@@ -3,6 +3,7 @@
  "uses": [
   {
    "part": "Latency chart: the download and upload (load) under the latency",
+   "label": "The line's download and upload under the chart",
    "capabilities": [
     "wan_counters"
    ]

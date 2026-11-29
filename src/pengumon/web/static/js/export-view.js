@@ -2,6 +2,7 @@
 
 import { escapeHtml } from './escape.js';
 import { copyText } from './clipboard.js';
+import { request } from './api.js';
 
 // The body of an Export view (Settings, the path editor): the YAML in a textarea, Copy, and a download link. Chrome blocks or
 // warns about a file downloaded over plain HTTP from another machine ("insecure download"), whatever the page does;
@@ -43,9 +44,9 @@ export async function exportToggle(prefix, { url, what, intro, file }) {
   box.innerHTML = '<p class="fine">Loading…</p>';
   reveal(box);
   try {
-    const res = await fetch(url, { cache: 'no-store' });
+    const res = await request(url, { cache: 'no-store', parse: 'text' });
     if (!res.ok) throw new Error(`The ${what} could not be exported (${res.status}).`);
-    box.innerHTML = exportViewHtml({ prefix, intro, text: await res.text(), href: url, file });
+    box.innerHTML = exportViewHtml({ prefix, intro, text: res.data, href: url, file });
   } catch (e) {
     box.innerHTML = `<p class="fine">${escapeHtml(e.message)}</p>`;
   }

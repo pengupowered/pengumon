@@ -5,6 +5,7 @@
 import { bus } from './bus.js';
 import { sessionEnded } from './session.js';
 import { newWindows, rebuildWindows } from './live-delta.js';
+import { request } from './api.js';
 
 let received = false; // any message since the page loaded
 
@@ -79,7 +80,7 @@ const WATCH_MS = 2500;
 
 export function connectWebSocket() {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${protocol}//${window.location.host}/ws?delta=1`;
+  const wsUrl = `${protocol}//${window.location.host}/ws?delta=1&slim=1`;
 
   const status = document.getElementById('wsStatus');
   const statusText = document.getElementById('wsText');
@@ -202,7 +203,7 @@ export function connectWebSocket() {
       clearInterval(watchdog);
       return;
     }
-    if (!opened) fetch('/api/info', { cache: 'no-store' }).catch(() => {});
+    if (!opened) request('/api/info', { cache: 'no-store', parse: false }).catch(() => {});
     gaveUp();
   };
 

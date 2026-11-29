@@ -7,6 +7,7 @@
 import { bus } from './bus.js';
 import { registerActions } from './dispatch.js';
 import { everyWhileVisible } from './timers.js';
+import { request } from './api.js';
 
 const CHECK_MS = 600000;
 let known = null; // the version the page was loaded with
@@ -15,9 +16,8 @@ let checking = null;
 
 async function health() {
   try {
-    const res = await fetch('/api/health', { cache: 'no-store' });
-    if (!res.ok) return null;
-    const body = await res.json();
+    const { ok, data: body } = await request('/api/health', { cache: 'no-store' });
+    if (!ok) return null;
     return typeof body.version === 'string' && body.version ? body.version : null;
   } catch (e) {
     return null; // a restart in progress, or no connection: the next check will tell
@@ -32,7 +32,7 @@ function show(version) {
 }
 
 // Asks the server for its version now; one question at a time.
-export function checkVersion() {
+function checkVersion() {
   if (checking) return checking;
   checking = (async () => {
     const version = await health();

@@ -20,10 +20,12 @@ import { errorOf } from '../../js/device-status.js';
 import { paintCommon, partPusher, placeCard } from '../../js/device-panel.js';
 import { gradeOf, levelOfGrade } from '../../js/grades.js';
 import { clientsDevice, topologyOffered } from './topology.js';
-import { formatDuration } from './clients.js';
+import { formatDuration } from '../../js/format.js';
 import standard from './view.js';
 import { everyWhileVisible } from '../../js/timers.js';
+import { gapChip } from '../../js/gaps.js';
 import { has } from '../../js/values.js';
+import { request } from '../../js/api.js';
 
 const upper = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
 const REFRESH_MS = 60000;
@@ -31,6 +33,10 @@ const USUAL_REFRESH_MS = 600000; // the usual WAN link speed (a week's history) 
 const USUAL_DAYS = 7;
 const EVENT_DAYS = 7;
 const EVENTS_SHOWN = 5;
+// The WAN link speed is read less often than the rest (every 15 minutes by default, `wan_link_interval_seconds`): the
+// card says how old it is, and calls it not current once it is older than this (a page the router left unanswered is not
+// asked for again for a day).
+const LINK_STALE_S = 3600;
 const providers = (ctx, feature) => {
   const f = ctx.features.find((x) => x.feature === feature);
   return f && f.available ? f.provided_by || [] : [];
@@ -38,10 +44,11 @@ const providers = (ctx, feature) => {
 
 const mbps = (v) => (!has(v) ? '–' : v >= 100 ? String(Math.round(v)) : v.toFixed(1));
 
-// One meter: a figure with its unit, a bar of the load and the server's grade as a level.
-function meter(key, label, icon, help, value, unit, pct, grade) {
+// One meter: a figure with its unit, a bar of the load and the server's grade as a level; `gap`, the chip saying why the
+// figure is missing (js/gaps.js), or null.
+function meter(key, label, icon, help, value, unit, pct, grade, gap = null) {
   return {
-    key, label, icon, help, value, unit, pct: has(pct) ? Math.min(100, Math.max(0, pct)) : null,
+    key, label, icon, help, value, unit, gap, pct: has(pct) ? Math.min(100, Math.max(0, pct)) : null,
     level: levelOfGrade(grade),
     aria: `${label} ${has(pct) ? `${Math.round(pct)} percent` : 'unknown'}`
   };
@@ -112,11 +119,16 @@ function factsOf(snap, events, usual, now) {
   if (has(s.wan_link_mbps)) {
     const down = s.wan_link_mbps <= 0;
     const low = !down && usual && s.wan_link_mbps < usual * 0.95;
+    const age = has(s.wan_link_read_at) ? Math.max(0, Math.round(now - s.wan_link_read_at)) : null;
+    const stale = age !== null && age > LINK_STALE_S;
+    const read = age === null ? '' : age < 60 ? 'read just now' : `read ${formatDuration(age)} ago`;
     out.push({
       key: 'link', label: 'WAN link', value: linkText(s.wan_link_mbps),
-      sub: down ? 'no link on the internet port' : low ? `usually ${linkText(usual)}` : '',
-      title: usual ? `The usual speed over the last ${USUAL_DAYS} days: ${linkText(usual)}` : '',
-      status: down ? { level: 'crit', word: 'No link', icon: 'warn' } : low ? { level: 'warn', word: 'Below usual', icon: 'warn' } : null
+      sub: [down ? 'no link on the internet port' : low ? `usually ${linkText(usual)}` : '', read].filter(Boolean).join(' · '),
+      title: [usual ? `The usual speed over the last ${USUAL_DAYS} days: ${linkText(usual)}.` : '',
+        'Read every 15 minutes by default, not live: a change shows up to that much later.'].filter(Boolean).join(' '),
+      status: down ? { level: 'crit', word: 'No link', icon: 'warn' } : low ? { level: 'warn', word: 'Below usual', icon: 'warn' }
+        : stale ? { level: 'unknown', word: 'Not current' } : null
     });
   }
   return out;
@@ -135,9 +147,10 @@ function eventsOf(events, now) {
   };
 }
 
-function systemOf(snap, events, usual, now) {
+function systemOf(snap, events, usual, now, device) {
   const s = snap || {};
-  const m = (d) => meter(d.key, d.label, null, { key: d.help, label: d.about }, has(s[d.field]) ? String(Math.round(s[d.field])) : '–', '%', s[d.field], gradeOf(s, d.key));
+  const m = (d) => meter(d.key, d.label, null, { key: d.help, label: d.about }, has(s[d.field]) ? String(Math.round(s[d.field])) : '–', '%', s[d.field], gradeOf(s, d.key),
+    has(s[d.field]) ? null : gapChip(device, d.key, snap));
   const ev = eventsOf(events, now);
   return { cpu: m(SYSTEM[0]), mem: m(SYSTEM[1]), facts: factsOf(snap, events, usual, now), events: ev.list, moreEvents: ev.more };
 }
@@ -147,12 +160,16 @@ const BAND_COLORS = ['--s1', '--s2', '--s3', '--s4'];
 // The clients: the online count, the split by band (wired and each Wi-Fi band) as a bar and a legend. The counts come
 // from the live summary (the server sends no client row there; the list itself is fetched only by the Local network
 // dialog).
-function clientsOf(snap) {
+// `gap`: why there is no count (js/gaps.js), or null; a band's `gap`: why its count is only approximate (the wired count
+// of a router that will not say which wired devices are on).
+function clientsOf(snap, device) {
   const c = snap && snap.clients;
-  const out = { count: c ? String(c.online) : has(snap && snap.client_count) ? String(snap.client_count) : '–', bands: [], aria: '' };
+  const count = c ? String(c.online) : has(snap && snap.client_count) ? String(snap.client_count) : '–';
+  const out = { count, gap: count === '–' ? gapChip(device, 'clients', snap) : null, bands: [], aria: '' };
   if (!c) return out;
   const bands = [['Wired', c.wired], ...Object.keys(c.by_band).sort().map((b) => [b, c.by_band[b]])].filter(([, n]) => n > 0);
-  out.bands = bands.map(([name, n], k) => ({ name, n, color: BAND_COLORS[k % 4], title: `${name}: ${n}` }));
+  const wiredGap = gapChip(device, 'wired', snap);
+  out.bands = bands.map(([name, n], k) => ({ name, n, color: BAND_COLORS[k % 4], title: `${name}: ${n}`, gap: name === 'Wired' ? wiredGap : null }));
   out.aria = bands.map(([n, v]) => `${v} ${n}`).join(', ');
   return out;
 }
@@ -183,15 +200,16 @@ function meshOf(snap) {
 // The view model's parts for a reading. `caps`: which parts the device offers {wan, sys, clients, mesh}; `snap`: the
 // device's snapshot; `line`: the live line capacity {down_mbps, up_mbps}; `history`: {points: [[time, Mbps]], cap} of the
 // last hour or null; `notice`: the sentence about the missing client list, or null; `events`: the device events of the last
-// week, oldest first; `usual`: the usual WAN link speed (Mb/s) or null; `now`: epoch seconds. Reads only its arguments.
-export function present({ caps, snap, line, history, notice, events = [], usual = null, now = Date.now() / 1000 }) {
+// week, oldest first; `usual`: the usual WAN link speed (Mb/s) or null; `now`: epoch seconds; `device`: the device's id
+// (a gap chip names it). Reads only its arguments.
+export function present({ caps, snap, line, history, notice, events = [], usual = null, now = Date.now() / 1000, device = null }) {
   return {
     error: null,
     dim: false,
     notice: notice || null,
     wan: caps.wan ? wanOf(snap, line, history) : null,
-    system: caps.sys ? systemOf(snap, events, usual, now) : null,
-    clients: caps.clients ? clientsOf(snap) : null,
+    system: caps.sys ? systemOf(snap, events, usual, now, device) : null,
+    clients: caps.clients ? clientsOf(snap, device) : null,
     mesh: caps.mesh ? meshOf(snap) : null
   };
 }
@@ -201,7 +219,7 @@ export function present({ caps, snap, line, history, notice, events = [], usual 
 const FX_SNAP = {
   status: 'healthy', timestamp: 1767225600, wan_rx_rate_mbps: 123.4, wan_tx_rate_mbps: 5.2, wan_rx_load_pct: 12.3, wan_tx_load_pct: 10.4,
   cpu_usage_pct: 23.4, mem_usage_pct: 71.2, grades: { wan_rx: 'good', wan_tx: 'warn', cpu: 'good', mem: 'warn' },
-  client_count: 5, uptime_s: 93600, cpu_temp_c: 61.4, wan_link_mbps: 1000,
+  client_count: 5, uptime_s: 93600, cpu_temp_c: 61.4, wan_link_mbps: 1000, wan_link_read_at: 1767225600 - 420,
   clients: {
     online: 5, wired: 2, by_band: { '2.4 GHz': 1, '5 GHz': 2 }, by_node: { fx_main: 3, fx_hall: 2 },
     nodes: [{ id: 'fx_main', label: 'Example-Mesh Main', clients: 3, online: true, wired: 2 },
@@ -220,8 +238,12 @@ export function fixture() {
   });
 }
 
+// (the second variant: a router that refuses CPU and memory to its login and says roughly how many are wired)
+const FX_GAP = { kind: 'refused', why: 'The router refuses this reading to the login.', fix: 'Give the login the read ACL.', since: 1767225000, since_start: true };
 fixture.variants = [() => present({ caps: { wan: false, sys: true, clients: false, mesh: false }, snap: FX_SNAP, line: null, history: null,
-  notice: "Client list: this router's driver does not offer one." })];
+  notice: "Client list: this router's driver does not offer one." }),
+() => present({ caps: { wan: true, sys: true, clients: true, mesh: false }, device: 'fx_router', line: null, history: null, notice: null, now: 1767225600,
+  snap: { ...FX_SNAP, cpu_usage_pct: null, mem_usage_pct: null, gaps: { cpu: FX_GAP, mem: { ...FX_GAP, kind: 'absent' }, wired: { ...FX_GAP, kind: 'approximate' } } } })];
 
 export function mountRouter(section, ctx, device) {
   const { root, refs } = cloneTemplate('tpl-router');
@@ -261,14 +283,14 @@ export function mountRouter(section, ctx, device) {
   const pushed = partPusher(card);
   const push = () => pushed({ ...(parts || {}), error: errorOf(snap, device), dim: !!snap && snap.status === 'error' });
   let reading = true; // the snapshot holds a reading (not an error, not "not set up")
-  const rebuild = () => { if (reading) parts = present({ caps, snap, line, history, notice, events, usual }); };
+  const rebuild = () => { if (reading) parts = present({ caps, snap, line, history, notice, events, usual, device: device.id }); };
   const paint = (s) => {
     snap = s;
     reading = paintCommon(root, refs, device, snap, null);
     rebuild();
     push();
   };
-  parts = present({ caps, snap: null, line, history, notice, events, usual });
+  parts = present({ caps, snap: null, line, history, notice, events, usual, device: device.id });
   push();
   watchDevice(ctx.bus, device, paint);
   ctx.bus.subscribe('line', (l) => { line = l; if (snap) paint(snap); });
@@ -276,9 +298,8 @@ export function mountRouter(section, ctx, device) {
   // The last hour of WAN traffic: REST, refreshed every minute.
   const loadWan = async () => {
     const end = Date.now() / 1000;
-    const res = await fetch(`/api/devices/${encodeURIComponent(device.id)}/history?start_time=${end - 3600}&end_time=${end}&max_points=60`);
-    if (!res.ok) return;
-    const body = await res.json();
+    const { ok, data: body } = await request(`/api/devices/${encodeURIComponent(device.id)}/history?start_time=${end - 3600}&end_time=${end}&max_points=60`);
+    if (!ok) return;
     const i = body.fields.indexOf('rx_avg');
     history = { points: body.rows.map((r) => [r[0], r[i]]), cap: (body.capacity && body.capacity.down_mbps) || null };
     rebuild();
@@ -287,9 +308,8 @@ export function mountRouter(section, ctx, device) {
   // The device's events of the last week (a restart, the WAN link going down): REST, refreshed every minute.
   const loadEvents = async () => {
     const end = Date.now() / 1000;
-    const res = await fetch(`/api/devices/${encodeURIComponent(device.id)}/events?start_time=${end - EVENT_DAYS * 86400}&end_time=${end}`);
-    if (!res.ok) return;
-    const body = await res.json();
+    const { ok, data: body } = await request(`/api/devices/${encodeURIComponent(device.id)}/events?start_time=${end - EVENT_DAYS * 86400}&end_time=${end}`);
+    if (!ok) return;
     events = Array.isArray(body.events) ? body.events : [];
     rebuild();
     push();
@@ -297,9 +317,8 @@ export function mountRouter(section, ctx, device) {
   // The usual WAN link speed: the week's slowest readings per time slice (no new request more than every ten minutes).
   const loadUsual = async () => {
     const end = Date.now() / 1000;
-    const res = await fetch(`/api/devices/${encodeURIComponent(device.id)}/history?start_time=${end - USUAL_DAYS * 86400}&end_time=${end}&max_points=200`);
-    if (!res.ok) return;
-    const body = await res.json();
+    const { ok, data: body } = await request(`/api/devices/${encodeURIComponent(device.id)}/history?start_time=${end - USUAL_DAYS * 86400}&end_time=${end}&max_points=200`);
+    if (!ok) return;
     const i = body.fields.indexOf('link_min');
     usual = i < 0 ? null : usualLink(body.rows.map((r) => r[i]));
     rebuild();

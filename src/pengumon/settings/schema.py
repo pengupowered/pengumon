@@ -45,6 +45,7 @@ def setting_spec(setting: registry.Setting) -> Dict[str, Any]:
             "live": setting.live, "env": setting.env, "advanced": setting.advanced, "export": setting.export,
             "order": setting.order, "related": setting.related, "also_in": list(setting.also_in),
             "choice_labels": dict(setting.choice_labels) if setting.choice_labels else None, "empty": setting.empty,
+            "feature": setting.feature,
             **setting.constraints(), "default": _json(setting.default())}
 
 
@@ -56,7 +57,9 @@ def driver_spec(driver) -> Dict[str, Any]:
             "username_hint": getattr(driver, "username_hint", None),
             "needs_sign_in": getattr(driver, "needs_sign_in", True),
             "url_schemes": list(getattr(driver, "url_schemes", ("http", "https"))),
-            "options": model_fields(driver.options_model)}
+            "options": model_fields(driver.options_model),
+            "place_options": list(getattr(driver, "place_options", ())),
+            "picker": getattr(driver, "picker", None)}  # how "Add a device" describes this kind (None: no card text)
 
 
 def list_spec(spec: registry.ListSpec) -> Dict[str, Any]:

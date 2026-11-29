@@ -6,6 +6,27 @@ section for your computer: [Windows](#windows), [macOS](#macos), [Linux](#linux)
 listens on this computer only (`http://127.0.0.1:8000`), and its page opens in your browser. What you do next is in
 [Your first minutes](#your-first-minutes).
 
+## System requirements
+
+- **Systems:** Windows 10 or 11, macOS, Linux (x86-64 or arm64), a **64-bit** Raspberry Pi OS, or a container on a Linux
+  host. What has been tested where is listed below.
+- **Python:** 3.11, 3.12 or 3.13 (CI runs the unit tests on 3.11 and 3.13, and the container and the install scripts use
+  3.12). The install scripts fetch their own Python through uv, so you need none; with `pip` you need 3.11 or newer.
+- **Memory:** about 125 MB at rest, peaking near 260 MB for a minute or two during the nightly speed test (when it is on).
+  The container is capped at 512 MB. Measured on a 14-target path probed every second, with a router and a modem polled.
+- **Processor:** about 2.6 % of one core at 1 s probing with that path, nothing a Raspberry Pi 3 or later notices. Probing
+  less often (Settings > Probing) lowers it.
+- **Disk space:** the database grows for the first months and then stops, because every kind of data has a retention
+  (Settings > Retention shows what each kind costs). One database measured 380 MB after 54 days with the default
+  retention (180 days for the long-term data) and a 14-target path at 1 s. Plan for about 1 GB free; an extra copy of the
+  database is needed in the data directory when you download a backup or upgrade ([storage.md](storage.md)).
+- **Disk writes:** about 1.5 GB a day at 1 s probing, nearly all of it the probe samples, their rollups and the
+  retention work. That matters on an SD card: a probe interval of 5 s writes about a fifth of the samples
+  ([storage.md](storage.md#retention-by-kind-of-data)).
+- **Network:** a computer that stays on, on the wired or Wi-Fi network you want to watch. Raw ICMP needs no root on
+  Windows and macOS; on Linux see [probing.md](probing.md). Only the checks you switch on leave the network
+  ([security.md](security.md#what-pengumon-reads-and-how-much)).
+
 ## What has been tested where
 
 - Linux, x86-64: A real computer (Linux Mint): the service, the dashboard and the container. GitHub's Linux runner installs with `install.sh` (the system service) on every change
@@ -56,6 +77,7 @@ What you get:
   in `%LOCALAPPDATA%\Pengumon`.
 - A Task Scheduler task named `Pengumon` that starts Pengumon every time you sign in, without a console window
   (`pengumonw.exe`), and restarts it if it stops. It is not a Windows service: it runs while you are signed in, as you.
+  Pengumon therefore does not run while nobody is signed in (after a restart, until someone signs in, or when everyone is signed out): there are no probes and no history for that time. For a computer that must monitor without anyone signed in, use Linux, macOS (the system service) or the container on another machine.
   Windows may show a firewall prompt only if you change the listen address from `127.0.0.1`.
 - Probing uses Windows' own ICMP API, which needs no special rights. Time resolution is about 1 ms there.
 
@@ -122,8 +144,9 @@ ping setting only for `--user`; the system service does not.
 ## Container
 
 Docker or Podman on a Linux host, x86-64 or arm64. The published image is built from the same wheel as the native
-install, runs as an unprivileged user with a read-only root filesystem and writes only to its data volume and a `/tmp`
-tmpfs. It uses host networking so the probes measure the host's own path.
+install, runs as an unprivileged user with a read-only root filesystem and writes only to its data volume and a small
+`/tmp` tmpfs (64 MB: it is memory, counted against the container's limit, so large scratch files such as SQLite's
+temporary files go to `<data volume>/.tmp` instead). It uses host networking so the probes measure the host's own path.
 
 ```bash
 mkdir pengumon && cd pengumon
@@ -145,22 +168,35 @@ Optional environment variables (access token, device passwords, ntfy, OpenTeleme
 `compose.yaml`; [`.env.example`](../.env.example) lists them. Only the container reads a `.env`; a native install sets
 them on the service ([below](#environment-variables-for-a-native-install)). The sign-in password, ntfy, device passwords
 and alerts can also be set on the Settings page. The container listens on all interfaces, so the first person to open
-the dashboard is asked who may open it: choose **Only people with a password** unless the host is only reachable by
-people you trust ([Security](security.md#who-can-open-the-dashboard)). `PENGUMON_ACCESS_TOKEN` in `.env` sets the
-password instead, and then the question is never asked.
+the dashboard is asked who may open it, and the first answer stands ([Security](security.md#who-can-open-the-dashboard)).
+"Anyone on my home network" is pre-selected, as the first setup page of a new router would be: it suits a home where
+everyone on the network is trusted. Choose **Only people with a password** if the host's network has guests, other
+people's devices, or a Wi-Fi password you have given out widely, or if you will open the port to the internet. Answer
+it yourself soon after the first start, because until someone does, whoever opens the page first decides.
+`PENGUMON_ACCESS_TOKEN` in `.env` sets the password instead, and then the question is never asked.
 
+- **Port**: the container listens on 8000. To change it, put `PENGUMON_PORT=8080` (for example) in `.env` next to
+  `compose.yaml` and run `docker compose up -d` again, then open `http://<host>:8080`. `config.yaml`'s `server.port` does
+  not work for the container, because the variable in `compose.yaml` always wins over it. The container uses the host's
+  network, so the port must be free on the host. If it is not, the container stops and Docker restarts it again and
+  again; `docker compose logs` shows `[Errno 98] error while attempting to bind on address ('0.0.0.0', 8000): address
+  already in use`. Pick another port, or stop the program that has this one (`ss -ltnp | grep 8000` names it).
+- **Names**: the container is named by Compose from the folder (`pengumon-pengumon-1` for a folder called `pengumon`),
+  so it cannot clash with another container called `pengumon`. Run the commands here in the folder that holds
+  `compose.yaml`: `docker compose logs -f`, `docker compose exec pengumon pengumon doctor`.
 - **Time zone**: the image runs in UTC. Set `TZ` in `.env` to your zone (for example `TZ=America/New_York`; the
   host's is in `timedatectl` or the `/etc/localtime` link), so that quiet hours, the daily route check and the
   reports' days follow your clock; the Settings page (Display, Time zone) starts with it and can change it.
   `scripts/deploy.sh` sets it from the host by itself.
 - **Rootless Podman** needs unprivileged ping allowed for your user, once:
   `echo 'net.ipv4.ping_group_range = 0 2147483647' | sudo tee /etc/sysctl.d/60-unprivileged-ping.conf && sudo sysctl --system`.
-  `docker exec pengumon pengumon doctor` (or `podman exec`) says whether probing works.
+  `docker compose exec pengumon pengumon doctor` (or `podman compose exec`) says whether probing works.
 - **Docker Desktop on macOS and Windows** is not supported: its containers run inside a virtual machine, so host
   networking attaches to that VM and the probes would measure the VM's path. Use the native install there.
 - **Upgrade**: change the version in the `image:` line of `compose.yaml` to the newest
   [release](https://github.com/pengupowered/pengumon/releases) and run `docker compose up -d` again. The data lives in
-  the `pengumon_data` volume; `docker exec pengumon pengumon backup` copies it first.
+  the `pengumon_data` volume. Pengumon backs the data up itself before it upgrades the database
+  ([below](#automatic-backup-before-an-upgrade)); `docker compose exec pengumon pengumon backup` makes one whenever you like.
 - **Remove**: `docker compose down` (the volume stays; `docker compose down -v` deletes it too).
 
 ### Building from source instead
@@ -186,12 +222,17 @@ password as a hash that an older version cannot read.
    **Who can open this dashboard?**: "Anyone on my home network" (no password, the usual choice while it listens on
    this computer only) or "Only people with a password" (Pengumon proposes one and shows it once; this browser stays
    signed in). Settings > Sign-in changes it later ([Security](security.md#who-can-open-the-dashboard)).
-2. **Path health** shows "Finding your network path" and then "Pengumon found your network path". Press **Review**,
-   check the hops (each has a role, a badge of how sure it is, and the reasons), rename any you like, and press
-   **Apply**. Until then the default targets are probed. What discovery sends where is in
+2. ![The first-run dialog's second step, Check your network path](images/first-run-path.png)
+   The dialog then goes on to **Check your network path**: it traces the way from this computer to the internet (a few
+   seconds) and shows what it found as your home, your provider (collapsed) and beyond, each with how sure it is. Press
+   **Use this path** to accept it, **Edit…** to change hops, roles or names first (the path editor opens with the same
+   draft), or **Decide later**: **Path health** then shows "Pengumon found your network path" with **Review**, which opens
+   the editor. Until you apply a path the default targets are probed. A stop that never answers ping is not a fault: once
+   it is probed it shows gray as "No ping answer", and counts as no outage. What discovery sends where is in
    [discovery.md](discovery.md); the editor is in [path-editor.md](path-editor.md).
-3. Open **Settings** to set up what you want to be told about: alerts, your own apps, a router or modem, your line's
-   capacity. Changes apply at once and need no restart; none of it is edited in `config.yaml` (see
+3. Open **Settings** (it opens at Devices and services) to add a router or modem, and to set up what you want to be told
+   about: alerts, your own apps, your line's capacity. **Add a device** asks what kind it is first and says how well each
+   kind has been tested. Changes apply at once and need no restart; none of it is edited in `config.yaml` (see
    [configuration.md](configuration.md)).
 4. A week of history makes the charts and reports useful. Nothing leaves your computer unless you turn on alerts, the
    OpenTelemetry export ([telemetry.md](telemetry.md)) or the speed test ([speedtest.md](speedtest.md)).
@@ -242,20 +283,44 @@ Run the same install script again (it fetches the newest release, or pass `--ver
 directory; it runs as the service's own account, so it can read the data: on Linux through `systemd-run` with the service's DynamicUser identity, on macOS with `sudo -u _pengumon`) and stops if the backup fails, removes the old service, reinstalls the program from the new release, and
 installs the service again. Your settings and data are not touched. Containers: see above, and for the program installed with uv, [the uv section](#quick-way-uv-tool-install).
 
-Your database is changed for the new version on its first start, by itself: there is nothing to run. Each change is one
+Your database is changed for the new version on its first start, by itself: there is nothing to run. Before it does,
+Pengumon backs the data up itself (below). Each change is one
 step, all or nothing, so a stop part-way leaves the previous state and the next start does it again. Most take no time;
 a few that reshape a big table take seconds to a minute on a large database, and the log says so (the list is in
 [storage.md](storage.md#schema-versions)). The dashboard tabs that were open before notice the new version and offer to
 reload.
 
+### Automatic backup before an upgrade
+
+Whenever a start finds a database that needs upgrading (an existing one with an older schema, not a new one), Pengumon
+first backs up the database, `secrets.json` and `sessions.json` into `backups/<date-time>-before-v<old>-to-v<new>/` in
+the data directory, and logs where. This is the same copy `pengumon backup` makes, and it happens in the container too:
+the data directory is the `pengumon_data` volume, so the backup is inside it, not in the container's memory. The newest
+three of these automatic folders are kept; older ones are deleted, except that the folder from the **lowest schema
+version** is kept as well until a later upgrade shows that upgrade finished. (A migration that fails half way, with a
+service that restarts by itself, makes a new backup at every start; without this the backup the older release can start
+on would be pushed out after three restarts.) Folders you made with `pengumon backup` or that a restore made are never
+deleted.
+
+If the backup cannot be made (the disk is nearly full: the copy needs as much free space as the database and its log), **Pengumon does
+not upgrade and does not start**; it says why and the database stays as it was. Free some space (delete old folders in
+`backups/`) and start again. If there is room for the backup but perhaps not for the upgrade after it (about the size of
+the database again, measured on the database's own disk), the log warns and the upgrade goes ahead. If you know you do not want the backup, set `PENGUMON_SKIP_UPGRADE_BACKUP=1` in the
+environment (in `compose.yaml` or the `.env` next to it; for a service, in its environment). It stays in force for every
+start for as long as it is set, so take it away again after that upgrade.
+
 ### Going back to an older version
 
-An older version does not read a database a newer one has changed: it logs `Database schema vN is newer than this build
-(vM); not migrating` and runs without your stored settings. Going back is therefore always the older program **and** the
-backup the upgrade made:
+A database a newer version has changed cannot be used by an older one. From this version on Pengumon **refuses to start**
+on a database written by a newer version, with the message `This database was written by a newer Pengumon (schema vN);
+this version understands up to vM`, and does not write to it (older builds only logged a warning and ran without your
+stored settings). Going back is therefore always the older program **and** the backup the upgrade made:
 
-1. Find the backup: `backups/<date-time>/` in the data directory (`pengumon paths`; for the Linux system service
-   `sudo /opt/pengumon/venv/bin/pengumon paths --system`). The upgrade made it just before it changed anything.
+1. Find the backup: `backups/<date-time>-before-v<old>-to-v<new>/` in the data directory (`pengumon paths`; for the
+   Linux system service `sudo /opt/pengumon/venv/bin/pengumon paths --system`). The upgrade made it just before it
+   changed anything. With a version that has `pengumon restore`, stop the service and run
+   `pengumon restore <folder>` before installing the older one (see [Restoring a backup](#restoring-a-backup)); the
+   steps below do the same by hand.
 2. Install the older version: the same install line with `--version X.Y.Z` (Windows: `-Version X.Y.Z`).
 3. Stop the service, keeping the data: `pengumon service uninstall` (for the Linux and macOS system service:
    `sudo /opt/pengumon/venv/bin/pengumon service uninstall --system`, on macOS from `/usr/local/pengumon/venv/bin/`).
@@ -267,16 +332,36 @@ backup the upgrade made:
 5. Start it again: `pengumon service install` (system service: `sudo ... service install --system`), with the `--host`
    and `--port` you used before, if they were not the defaults.
 
-Whatever was recorded between the upgrade and going back is lost (it is in the newer database only). Containers: put the
-older version in the `image:` line, put the backup's files back into the `pengumon_data` volume (for example with
-`docker run --rm -v pengumon_data:/data -v "$PWD/backup":/b alpine cp /b/pengumon.db /b/secrets.json /b/sessions.json /data/`),
-then `docker compose up -d`.
+Whatever was recorded between the upgrade and going back is lost (it is in the newer database only). Containers: stop it
+(`docker compose stop`), restore the backup with the version you have now
+(`docker compose run --rm pengumon pengumon restore /app/data/backups/<folder>`; the automatic backups are in the data
+volume), then put the older version in the `image:` line and run `docker compose up -d`.
+
+### Restoring a backup
+
+`pengumon restore <folder>` puts a folder made by `pengumon backup` or by the automatic backup back in place of the
+current data. Stop Pengumon first (`systemctl stop pengumon` for the Linux system service, `systemctl --user stop pengumon` for a user
+one, `launchctl bootout system/<label>` on macOS, `schtasks /End /TN Pengumon` on Windows, `docker compose stop` for the container; in the container, with it stopped, use `docker compose run --rm pengumon pengumon restore /app/data/backups/<folder>`, which
+runs the restore in a one-off container with the same image and data volume).
+It checks the folder first: it must hold a `pengumon.db` that is a valid, undamaged SQLite database, and its schema must
+not be newer than this version (it says what it found). It refuses to run while Pengumon has the database open, and when this account cannot open the current database at all
+(owned by the service's account: run it with `sudo ... --system`); it
+tests that by asking SQLite for an exclusive lock, which fails while any other process, even an idle Pengumon, still has
+the database open. The current database (with its `-wal` and `-shm` files) and the `secrets.json` and `sessions.json` the
+backup replaces are **kept**, never deleted, in `backups/<date-time>-before-restore/` (as hard links or copies, so
+`pengumon.db` exists at every moment and a crash cannot leave none); then the backup's files are
+copied in (mode 0600). A backup made without `secrets.json` leaves the current one in place. If the restored database is
+older than this version, the next start upgrades it (after a new automatic backup). The files are written under
+temporary names first and flushed to disk, and the in-use test is repeated right before the renames. A restored
+`sessions.json` also brings back the sessions that were signed in when the backup was made, including ones signed out
+since: use "Sign out everywhere" on the dashboard after a restore if that matters. `--system` restores the Linux or
+macOS system service's data (run with `sudo`).
 
 ### Backing up the data
 
 `pengumon backup [--to DIR]` copies the database, `secrets.json` and `sessions.json` to a timestamped folder (default
 `backups/` inside the data directory). It works on the data directory that `pengumon paths` prints for the user running
-it. That is the service's data for a `--user` install and for the container (`docker exec pengumon pengumon backup`).
+it. That is the service's data for a `--user` install and for the container (`docker compose exec pengumon pengumon backup`).
 For a **system service on Linux** the data belongs to the service's own account, so the plain command, run as you, looks
 in your home directory and finds nothing (it says so, and points here). Use `--system`:
 `sudo /opt/pengumon/venv/bin/pengumon backup --system --to ~/pengumon-backups` (`--to` is required), and
@@ -311,10 +396,14 @@ The scripts use it, and you can use it directly from the installed program:
 - `pengumon service uninstall [--system | --user]`: Stops and removes the service, keeping the data.
 - `pengumon service status`: Whether the service is installed, running and answering `/api/health`. Exit 0 yes, 1 installed but not answering, 3 not installed.
 
-The other commands: `pengumon run` starts the server in this terminal (the default when you give none), `pengumon version`
-prints the version, `pengumon paths` shows where the config, data and database are and the listen address,
-`pengumon backup [--to DIR]` copies the database, `secrets.json` and `sessions.json`, and `pengumon doctor` says whether
-this computer can probe and what fixes it (exit 0 when it can).
+The other commands: `pengumon run [--host H] [--port N]` starts the server in this terminal (the default when you give
+none), `pengumon version` prints the version, `pengumon paths [--system]` shows where the config, data and database are
+and the listen address, `pengumon backup [--to DIR] [--system]` copies the database, `secrets.json` and
+`sessions.json`, `pengumon restore FOLDER [--system]` puts such a folder back
+([below](#restoring-a-backup)), `pengumon settings check-import --config C --db D [--secrets S] [--live]` rehearses the
+one-time import of a `config.yaml` on copies and writes nothing ([configuration.md](configuration.md)), and
+`pengumon doctor` says whether this computer can probe and what fixes it (exit 0 when it can). `pengumon service
+uninstall` also takes `--dry-run`.
 
 ## Troubleshooting
 
@@ -369,6 +458,27 @@ files swapped in a `--from` folder. What it does not: a compromised release, whi
 together, because both come from the same place. The download is protected by TLS, so never point `PENGUMON_RELEASE_URL`
 at an `http://` address. The attestation above (optional, and it needs the GitHub CLI) is what proves who built the files.
 
+## Quick way: pip install
+
+With Python 3.11 or newer you can use plain pip, into a virtual environment of its own (do not install it into your
+system Python):
+
+```sh
+python3 -m venv ~/pengumon-venv        # Windows: py -m venv %USERPROFILE%\pengumon-venv
+~/pengumon-venv/bin/pip install pengumon     # Windows: %USERPROFILE%\pengumon-venv\Scripts\pip install pengumon
+~/pengumon-venv/bin/pengumon version
+~/pengumon-venv/bin/pengumon paths
+~/pengumon-venv/bin/pengumon run             # stays in the foreground; Ctrl+C stops it
+```
+
+Like the uv route it does not check dependency hashes and does not set up the service: after `pengumon run` works, run
+`pengumon service install --user` to start it automatically. Started without a `config.yaml` it uses defaults: it listens
+on `127.0.0.1:8000`, and keeps its data (database, `secrets.json`, `sessions.json`, backups) in the data directory that
+`pengumon paths` prints, and looks for `config.yaml` there (it is optional, and missing is fine). That directory is
+`~/.local/state/pengumon` on Linux, `~/Library/Application Support/Pengumon` on macOS and
+`%LOCALAPPDATA%\Pengumon` on Windows; `PENGUMON_DATA` moves it. To upgrade: `pip install --upgrade pengumon` in the same
+environment (back up first with `pengumon backup`), then `pengumon service install --user` again if you use the service.
+
 ## Quick way: uv tool install
 
 If you already have [uv](https://docs.astral.sh/uv/), `uv tool install pengumon` installs the same wheel from PyPI
@@ -377,7 +487,7 @@ script for that), and it does not set up the service: run `pengumon service inst
 `pengumon run`. To keep the 7-day cooldown on new releases that this project applies to its own dependencies, use
 `uv tool install --exclude-newer "7 days" --exclude-newer-package "pengumon=0 days" pengumon`: "7 days" holds back
 dependencies, and Pengumon itself gets no delay (a plain `--exclude-newer "7 days ago"` would hide Pengumon's own new
-release for a week). PyPI releases need the owner's approval, so PyPI can lag a GitHub release by a few minutes.
+release for a week). PyPI releases need the maintainer's approval, so PyPI can lag a GitHub release by a few minutes.
 
 **Upgrade** with uv: back up first (`pengumon backup`), then `uv tool upgrade pengumon` (or
 `uv tool install --force pengumon`; both skip the hash check, like the first install), then `pengumon service install

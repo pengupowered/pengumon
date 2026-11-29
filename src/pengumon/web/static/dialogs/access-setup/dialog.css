@@ -20,3 +20,33 @@
 }
 .as-err { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--crit); }
 .as-err:empty { display: none; }
+
+/* The second step: the discovered path, grouped (path-step.js) */
+.fr-steps { display: flex; gap: var(--sp-2); align-items: center; font-size: var(--fs-xs); color: var(--ink-3); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.fr-steps b { color: var(--ink-1); }
+.fr-steps .dotn { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: var(--fw-semi); background: var(--surface-3); color: var(--ink-2); }
+.fr-steps .dotn.on { background: var(--accent); color: var(--on-accent); }
+.fr-steps .dotn.ok { background: var(--good-bg); color: var(--good); }
+.fr-steps .dotn svg.i { width: 12px; height: 12px; }
+.fr-steps .bar { flex: 1 1 24px; height: 2px; background: var(--line); min-width: 16px; }
+.pg { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); overflow: hidden; }
+.pg + .pg { margin-top: var(--sp-3); }
+.pg-h { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); }
+.pg-ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); flex: none; }
+.pg-t { font-weight: var(--fw-semi); }
+.pg-s { font-size: var(--fs-xs); color: var(--ink-3); }
+.pg-h .chip { margin-left: auto; flex: none; }
+.pg-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.pg-rows li { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); align-items: center; padding: 7px var(--sp-4); font-size: var(--fs-sm); border-top: 1px solid var(--line); }
+.pg-rows li:first-child { border-top: 0; }
+.pg-rows .nm { min-width: 0; flex: 1 1 130px; color: var(--ink-1); overflow-wrap: anywhere; }
+.pg-rows .ad { font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-2); overflow-wrap: anywhere; }
+.pg-rows .chip { font-size: 10.5px; white-space: normal; height: auto; line-height: 1.35; }
+.pg-more > summary { padding: 7px var(--sp-4); border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-3); cursor: pointer; }
+.pg-more > summary:hover { color: var(--ink-1); }
+.pg-more[open] > summary { color: var(--ink-1); }
+.pg-more > .pg-rows { border-top: 1px solid var(--line); }
+.as-wait { display: flex; gap: var(--sp-3); align-items: center; color: var(--ink-2); padding: var(--sp-3) 0; }
+.as-wait .skel { flex: 1; }
+#accessSetupPathStep { display: contents; }
+#accessSetupPathStep[hidden] { display: none; }

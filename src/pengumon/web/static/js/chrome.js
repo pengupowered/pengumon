@@ -18,6 +18,7 @@ import { fillThemeMenu, initThemes } from './themes.js';
 import { VIEW_ONLY_TIP, setCanEdit } from './view-only.js';
 import { copyText } from './clipboard.js';
 import { setPageZone } from './clock.js';
+import { request } from './api.js';
 
 
 // ---------- the LAN address chip (/api/info) ----------
@@ -25,8 +26,8 @@ let lanUrl = '';
 
 // Also after the sign-in changed (the first-run question, Settings > Sign-in): Sign out and View only follow it.
 export function fetchNetworkInfo() {
-  fetch('/api/info', { cache: 'no-store' })
-    .then(r => r.json())
+  request('/api/info', { cache: 'no-store' })
+    .then(r => r.data)
     .then(info => {
       if (info.primary_lan_url) {
         lanUrl = info.primary_lan_url;

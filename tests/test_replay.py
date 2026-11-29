@@ -14,7 +14,7 @@ import sys
 import pytest
 
 from pengumon.db.migrations import migrate
-from pengumon.db.migrations.v014_path_versions import BASELINE_SUMMARY
+from pengumon.db.path import BASELINE_SUMMARY
 from pengumon.db.schema import sample_cms
 from pengumon.engine import load as load_module
 from pengumon.engine.classifier_settings import ClassifierConfig
@@ -22,7 +22,7 @@ from pengumon.engine.load import LineLoad
 from pengumon.engine.load_settings import LineConfig
 from pengumon.engine.replay import StoredLoad, replay, run_replay
 from pengumon.notify.settings import AlertsConfig
-from pengumon.settings.preview import PreviewJobs
+from pengumon.settings.rules_preview import PreviewJobs
 
 from test_classifier_characterization import CONFIGS, T0, Texts, run_scenario
 
@@ -493,7 +493,7 @@ def test_the_alert_preview_asks_again_when_a_later_drop_passes_the_filter_the_fi
 async def test_the_preview_spec_carries_the_running_grouping_and_the_cache_key_follows_it(tmp_path):
     from types import SimpleNamespace
     from pengumon.config import AppConfig
-    from pengumon.settings.preview import build_spec
+    from pengumon.settings.rules_preview import build_spec
     config = AppConfig()
     state = SimpleNamespace(config=config, repository=SimpleNamespace(db_path=tmp_path / "x.db"), classifier=None, devices=None)
     spec, key = build_spec(state, {}, 7, T0)

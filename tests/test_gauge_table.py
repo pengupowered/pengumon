@@ -11,7 +11,7 @@ from pengumon.engine.prober import NetworkProber
 from pengumon.observability.prometheus import render_metrics
 from pengumon.devices.snapshots import RouterMetricsSnapshot
 from pengumon.capabilities import BAND_5G, Client, ClientsReading, MeshNode, MeshReading
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.observability import export
 from pengumon.observability.export import observe_state
 from pengumon.observability.gauges import GAUGES

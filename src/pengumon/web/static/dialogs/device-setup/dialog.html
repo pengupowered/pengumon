@@ -13,6 +13,7 @@
           <button type="button" class="btn icon sm" id="btnShowPassword" data-action="toggleSetupPassword" data-arg="setupPassword" aria-label="Show password"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button></div></div>
         <div class="field" id="setupPrivacyField" hidden><label for="setupPrivacy" id="setupPrivacyLabel">Privacy password</label><div class="input-wrap"><input class="input" type="password" id="setupPrivacy" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" spellcheck="false">
           <button type="button" class="btn icon sm" id="btnShowPrivacy" data-action="toggleSetupPassword" data-arg="setupPrivacy" aria-label="Show privacy password"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button></div></div>
+        <div class="field" id="setupCurrentField" hidden><label for="setupCurrent">Current password</label><input class="input" type="password" id="setupCurrent" autocomplete="current-password" spellcheck="false" autocapitalize="off" maxlength="128"><span class="hint">Pengumon's own password. It lets the right password through while wrong tries have locked it.</span></div>
         <details class="setup-src"><summary class="fine">For containers and scripts</summary><p class="fine" id="setupSource"></p></details>
         <div id="setupResult" role="status" aria-live="polite"></div>
       </div></div>

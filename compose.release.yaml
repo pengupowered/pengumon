@@ -1,12 +1,14 @@
 # Install without building: runs the published image. With Docker or Podman:
 #   curl -fsSL https://raw.githubusercontent.com/pengupowered/pengumon/main/compose.release.yaml -o compose.yaml
 #   curl -fsSL https://raw.githubusercontent.com/pengupowered/pengumon/main/config.example.yaml -o config.yaml
-#   (config.yaml holds only the listen address, port, database path, probe interval and the one-time import of the
-#    first start; after that its edits are ignored. Everything else, devices, service checks, alerts and thresholds, is
+#   (config.yaml holds only the listen address, port and database path, and the one-time import of the first
+#    start (the probe interval is imported once, like the rest); after that its edits are ignored. Everything else, devices, service checks, alerts and thresholds, is
 #    on the dashboard's Settings page, and the network path is discovered)
 #   docker compose up -d          # or: podman compose up -d
 # Settings (access token, ntfy, device passwords) come from a .env file next to this one, if there is one (see
-# .env.example in the repository). Empty values count as unset. Open http://<host>:8000 afterwards.
+# .env.example in the repository). Empty values count as unset. Open http://<host>:8000 afterwards
+# (another port: set PENGUMON_PORT in .env). Logs: `docker compose logs -f`; a command inside: `docker compose exec pengumon pengumon doctor`,
+# run in the folder that holds compose.yaml.
 #
 # This file is for installing a release; save it as compose.yaml in a directory of its own. In the repository it is
 # named compose.release.yaml so that it does not shadow docker-compose.yml, which builds from source and is what
@@ -22,29 +24,46 @@
 # To upgrade, change the tag below to the new version and run `docker compose up -d` again.
 services:
   pengumon:
-    image: ghcr.io/pengupowered/pengumon:0.30.0
-    container_name: pengumon
+    image: ghcr.io/pengupowered/pengumon:1.0.0
     restart: always
     network_mode: host
-    # Every capability dropped but NET_RAW. no-new-privileges is deliberately not set: the image grants NET_RAW to the
-    # interpreter as a file capability (Dockerfile), and that option would stop the kernel applying it.
+    # Every capability dropped but NET_RAW, and no way to gain more (no-new-privileges). The image grants NET_RAW to the
+    # interpreter as a file capability (Dockerfile); that still applies with no-new-privileges because NET_RAW is in the
+    # container's own capability set (cap_add above). Checked on Podman, raw and ping-socket backends, ping and traceroute
+    # (docs/security.md). If your runtime fails to start the container with "Operation not permitted", delete the
+    # security_opt lines and report it.
     cap_drop:
       - ALL
     cap_add:
       - NET_RAW
+    security_opt:
+      - no-new-privileges:true
     # A runaway process ends in this container instead of taking the host with it.
     mem_limit: 512m
     pids_limit: 256
-    # The root filesystem is read-only; the app writes only to the data volume and /tmp.
+    # The root filesystem is read-only; the app writes only to the data volume and /tmp. /tmp is memory and counts
+    # against mem_limit, so it is kept small: large scratch files (database copies, SQLite's temporary files) go to the
+    # data volume, and a misuse of /tmp fails as a full disk instead of an out-of-memory kill of the app.
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:size=64m
+    # The container's log is kept to 30 MB: Docker's default log driver never trims it, and the web server logs a line
+    # per request (about 1.4 MB a day for each dashboard left open). Podman, which names this driver k8s-file, then logs
+    # to a file of at most 10 MB rather than to journald; to keep journald, set `driver: journald` (Podman ignores the
+    # size options there, and journald trims its own files).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - pengumon_data:/app/data
       - ./config.yaml:/app/config.yaml:ro
     environment:
       - PENGUMON_HOST=0.0.0.0
-      - PENGUMON_PORT=8000
+      # The port to listen on: PENGUMON_PORT in .env (host networking, so it must be free on the host); config.yaml's
+      # port is ignored here because this variable always wins over it.
+      - PENGUMON_PORT=${PENGUMON_PORT:-8000}
       # The host's time zone (e.g. America/New_York), the zone Settings starts with: quiet hours, the daily route check
       # and the reports' days follow it. Empty keeps the image's UTC. scripts/deploy.sh sets it from the host.
       - TZ=${TZ:-}
@@ -60,6 +79,8 @@ services:
       - PENGUMON_ALLOWED_ORIGINS=${PENGUMON_ALLOWED_ORIGINS:-}
       - PENGUMON_COOKIE_SECURE=${PENGUMON_COOKIE_SECURE:-}
       - PENGUMON_MAX_BODY_BYTES=${PENGUMON_MAX_BODY_BYTES:-}
+      # "1" skips the automatic backup Pengumon makes before it upgrades the database (docs/install.md). Empty: backed up.
+      - PENGUMON_SKIP_UPGRADE_BACKUP=${PENGUMON_SKIP_UPGRADE_BACKUP:-}
       # HTTPS with your own certificate: paths inside the container (mount the files, read-only, in an override file)
       - PENGUMON_TLS_CERT=${PENGUMON_TLS_CERT:-}
       - PENGUMON_TLS_KEY=${PENGUMON_TLS_KEY:-}
@@ -71,13 +92,15 @@ services:
       - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-pengumon}
       - OTEL_RESOURCE_ATTRIBUTES=${OTEL_RESOURCE_ATTRIBUTES:-}
       - PENGUMON_GRAFANA_URL=${PENGUMON_GRAFANA_URL:-}
-      # Credentials of the devices set up on the Settings page (PENGUMON_DEVICE_<ID>_*); unset, the dashboard's are used
+      # Credentials of the devices set up on the Settings page (PENGUMON_DEVICE_<ID>_*); unset, the dashboard's are used.
+      # These four reach only the devices whose ids are `modem` and `router`; for another id add the same two lines with
+      # that id in capitals (docs/devices.md).
       - PENGUMON_DEVICE_MODEM_USERNAME=${PENGUMON_DEVICE_MODEM_USERNAME:-}
       - PENGUMON_DEVICE_MODEM_PASSWORD=${PENGUMON_DEVICE_MODEM_PASSWORD:-}
       - PENGUMON_DEVICE_ROUTER_USERNAME=${PENGUMON_DEVICE_ROUTER_USERNAME:-}
       - PENGUMON_DEVICE_ROUTER_PASSWORD=${PENGUMON_DEVICE_ROUTER_PASSWORD:-}
     # No container healthcheck, as in docker-compose.yml: rootless podman runs them as systemd timers and nothing
-    # reads their status. Check http://<host>:8000/api/health (200 once the first probe round is done).
+    # reads their status. Check http://<host>:<port>/api/health (200 once the first probe round is done).
 
 volumes:
   pengumon_data:

@@ -24,6 +24,7 @@
 import { registerActions } from './dispatch.js';
 import { applyChartTheme, token } from './chart-theme.js';
 import { escapeHtml } from './escape.js';
+import { request } from './api.js';
 
 const LOOK_KEY = 'pengumon.look';
 const MODE_KEY = 'pengumon.theme';
@@ -64,9 +65,9 @@ const forcedMode = (look) => (look && look.modes.length === 1 ? look.modes[0] : 
 // The full list (descriptions, the colors of each theme), read once; `fresh` reads it again (after a Save).
 export async function loadThemes(fresh = false) {
   if (full && !fresh) return full;
-  const res = await fetch('/api/themes', { cache: 'no-store' });
+  const res = await request('/api/themes', { cache: 'no-store' });
   if (!res.ok) throw new Error(`/api/themes answered ${res.status}`);
-  full = await res.json();
+  full = res.data;
   // the server's own page list (pengumon.web.themes.page_list, as on <html data-looks>): every field the modules read
   // after this (the stylesheet, the cards' views, the chart style) is there because one function builds both
   looks = full.looks;

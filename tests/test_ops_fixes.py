@@ -8,11 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from pengumon import service
+from pengumon import system_service as service
 from pengumon.capabilities.contrib import ModuleSection, render_section
 from pengumon.observability import export, logs
 from pengumon.observability.prometheus import render_metrics
-from test_service import FakeRun
+from test_system_service import FakeRun
 
 
 # L7: the endpoint in the start-up log line carries no credentials

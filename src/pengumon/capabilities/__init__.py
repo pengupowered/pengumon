@@ -13,7 +13,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, ClassVar, FrozenSet, Literal, Mapping, Optional, Protocol, Tuple
 
 if TYPE_CHECKING:
-    from pengumon.lines.docsis_model import DocsisChannel
+    from pengumon.capabilities.docsis import DocsisChannel
 
 
 class Capability(str, Enum):
@@ -132,6 +132,9 @@ class ClientsReading:
     """The client list at one moment (CLIENT_INVENTORY). Offline entries the device still remembers are included."""
 
     clients: Tuple[Client, ...] = ()
+    # False when the device flagged no entry online and the driver took all of them as online: who is online is then a
+    # guess (the tracker of new devices makes nothing of it, clients/seen.py)
+    online_known: bool = True
 
 
 @dataclass(frozen=True)
@@ -194,13 +197,37 @@ class TrafficReading:
 Reading = object  # WanCounters | SystemReading | LineReading | ClientsReading | MeshReading | TrafficReading
 
 
+# The readings a Gap can be about: the Router card's CPU and memory meters, its online count and its wired count.
+GAP_READINGS = ("cpu", "mem", "clients", "wired")
+
+GapKind = Literal["refused", "absent", "approximate"]
+
+
+@dataclass(frozen=True)
+class Gap:
+    """Why one reading (GAP_READINGS) is missing or only approximate, for the card to say (owner, 2026-11-18: a "Not
+    read" chip on the reading opens why and how to fix it). `kind`: "refused", the device has it but will not give it
+    to this login (`fix` says what to change); "absent", this device does not report it (`fix`: what, if anything,
+    makes it); "approximate", a value is shown but is a guess for the reason given.
+
+    `why` and `fix` are fixed sentences of the driver's, never built from what a device answered, its host or the
+    login's name: whoever may not edit sees them too (devices/summary.py words a failed poll's own message by kind for
+    the same reason)."""
+
+    kind: GapKind
+    why: str
+    fix: Optional[str] = None
+
+
 @dataclass(frozen=True)
 class PollResult:
     """What one poll produced: readings per capability, and for every offered capability without a reading,
-    why (e.g. "router answer had no WAN counters")."""
+    why (e.g. "router answer had no WAN counters"). `gaps`: the readings (GAP_READINGS) this poll could not read, or
+    read only roughly, and why, in words for people (Gap); a reading with no reason known has no entry."""
 
     readings: Mapping[Capability, Reading]
     missing: Mapping[Capability, str] = field(default_factory=dict)
+    gaps: Mapping[str, Gap] = field(default_factory=dict)
 
 
 class Driver(Protocol):
@@ -216,6 +243,9 @@ class Driver(Protocol):
     # Optional: `needs_sign_in = False` for a device with no password (UPnP): the settings page then asks for none.
     # Optional: `password_optional = True` for a device that may have a password or none (OpenWrt's root before one
     # is set): it is read without a saved one, and the settings page still offers to set one.
+    # Optional: `picker`, a dict (settings_models.DriverPicker) with what the Settings "Add a device" picker says about the
+    # kind: models, what it gives, how well it was tested (the docs/devices.md status in short words). Without it the card
+    # has no text. The dashboard names no vendor, so these words live here.
     # Optional: `min_poll_seconds`, the least time between two reads of a device that is easily upset by them. A
     # shorter configured interval is raised to it, and Device never reads the device more often, whoever asks.
 

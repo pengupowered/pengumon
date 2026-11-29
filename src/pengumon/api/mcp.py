@@ -3,9 +3,9 @@ body to the protocol; every other method is 405 (no SSE stream, no sessions). Wh
 on /mcp and /mcp/ answers 404, decided on each request, so the setting applies at once. The security middleware has
 already checked Host, Origin, the sign-in and the body size, as for the API."""
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Request, Response
 
-from pengumon.api.clients import privacy_mode
+from pengumon.clients.privacy import privacy_mode
 from pengumon.api.common import StateDep
 from pengumon.mcp import protocol
 from pengumon.security import rate_limit

@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.reports import reliability
 from pengumon.reports.dossier import build_dossier
 from pengumon.reports.reliability import build_report
@@ -60,7 +60,7 @@ def hops(**losses):
 
 
 # the kind the classifier gives each cause code here (the dossier and the report group by the category of both)
-KIND_OF = {"access_line_drop": "isp_loss", "xfinity_last_mile_coax_drop": "isp_loss", "gateway_unreachable": "gateway_loss",
+KIND_OF = {"access_line_drop": "isp_loss", "gateway_unreachable": "gateway_loss",
            "local_wifi_mesh_drop": "local_loss", "dns_resolver_failure": "dns_loss", "load_induced_latency": "busy_latency",
            "internet_backbone_transit_loss": "backbone_loss"}
 
@@ -303,7 +303,7 @@ def docsis_every_channel_finding():
     ]
     s = snap(channels=channels, total=123456)
     window = [snap(NOW - 5000, total=100000), snap(NOW - 2500, total=120000), s]
-    return cfg(), FakeRepository(incidents=[incident_row("xfinity_last_mile_coax_drop", 300.0)],
+    return cfg(), FakeRepository(incidents=[incident_row("access_line_drop", 300.0)],
                                  hop_stats=hops(isp=5.0, cloudflare=5.0), snapshot=s,
                                  window_snaps=window), 24
 

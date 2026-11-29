@@ -1,6 +1,7 @@
 // The configured targets: their order, names and colors, read from /api/targets.
 
 import { token } from './chart-theme.js';
+import { request } from './api.js';
 
 // Target order, names and colors come from /api/targets (the probe path, then the DNS probes; `color` per target).
 // Both are filled by initTargets() before the first render and mutated in place, so importers keep their reference.
@@ -32,9 +33,9 @@ const tokenColor = (name) => token(name) || '#7d8a9b'; // cached by token(), whi
 
 export async function initTargets() {
   try {
-    const res = await fetch('/api/targets');
+    const res = await request('/api/targets');
     if (res.ok) {
-      const targets = await res.json();
+      const targets = res.data;
       if (Array.isArray(targets)) {
         canonicalTargetOrder.length = 0; // in place: the path's order now (an applied edit can reorder or remove)
         let slot = 0;

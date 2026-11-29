@@ -53,3 +53,11 @@ class Clock:
 
     def __call__(self) -> float:
         return self.now
+
+
+def place_of(state, device_id: str) -> str:
+    """The place of a device as GET /api/devices gives it to an editor, for a Set up request (the dialog sends it back:
+    a device moved since answers 409); "-" for a device the state does not have."""
+    from pengumon.secret_binding import device_place
+    device = state.devices.get(device_id) if getattr(state, "devices", None) is not None else None
+    return device_place(device.config) if device is not None and device.config is not None else "-"

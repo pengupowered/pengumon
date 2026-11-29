@@ -25,7 +25,7 @@ from pengumon.db.repository import DatabaseRepository
 from pengumon.db.samples import DeviceSample, LineSample, MeshCount
 from pengumon.incidents.taxonomy import CAUSE_CATEGORIES
 from pengumon.lines import docsis
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 
 ROOT = Path(__file__).resolve().parent.parent
 T0 = 1_700_000_000.0

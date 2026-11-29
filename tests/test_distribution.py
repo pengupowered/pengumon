@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pengumon import __version__
+from pengumon import __version__, paths
 from platform_helpers import posix_shell
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,12 +40,39 @@ def test_release_compose_pins_the_current_version():
 
 
 @pytest.mark.parametrize("name", ["docker-compose.yml", "compose.release.yaml"])
-def test_both_compose_files_run_with_a_read_only_root_and_a_tmpfs(name):
-    """The image writes only to the data volume and /tmp (scripts/test-container.sh checks that on the running image)."""
+def test_both_compose_files_run_with_a_read_only_root_and_a_small_tmpfs(name):
+    """The image writes only to the data volume and /tmp (scripts/test-container.sh checks that on the running image).
+    /tmp is memory counted against mem_limit: kept small, so a misuse fails as a full disk, not an out-of-memory kill."""
     service = yaml.safe_load((ROOT / name).read_text(encoding="utf-8"))["services"]["pengumon"]
     assert service["read_only"] is True
-    assert service["tmpfs"] == ["/tmp"]
+    assert service["tmpfs"] == ["/tmp:size=64m"]
     assert any(v.startswith("pengumon_data:/app/data") for v in service["volumes"])
+
+
+@pytest.mark.parametrize("name", ["docker-compose.yml", "compose.release.yaml"])
+def test_both_compose_files_bound_the_container_log(name):
+    """The web server logs a line per request and Docker's json-file driver never trims its file: 3 x 10 MB at most.
+    The release file names json-file (a daemon set to journald would refuse the size options); the build file takes
+    the driver from PENGUMON_LOG_DRIVER, which scripts/deploy.sh sets to Podman's own default."""
+    service = yaml.safe_load((ROOT / name).read_text(encoding="utf-8"))["services"]["pengumon"]
+    assert service["logging"]["options"] == {"max-size": "10m", "max-file": "3"}
+    driver = "json-file" if name == "compose.release.yaml" else "${PENGUMON_LOG_DRIVER:-json-file}"
+    assert service["logging"]["driver"] == driver
+
+
+def test_deploy_keeps_podmans_own_log_driver_and_checks_it_took():
+    deploy = (ROOT / "scripts" / "deploy.sh").read_text(encoding="utf-8")
+    assert "PENGUMON_LOG_DRIVER=\"$(podman info --format '{{.Host.LogDriver}}' 2>/dev/null)\"" in deploy
+    assert "export PENGUMON_LOG_DRIVER" in deploy and "{{.HostConfig.LogConfig.Type}}" in deploy
+    assert deploy.index("export PENGUMON_LOG_DRIVER") < deploy.index("podman-compose down")
+
+
+def test_the_image_puts_sqlite_temporary_files_in_the_data_volume():
+    """SQLite reads SQLITE_TMPDIR once at start, so the image sets it: the folder the app creates (paths.temp_dir) in
+    the data volume, not the memory /tmp or /var/tmp (scripts/test-container.sh checks where they land)."""
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert f"ENV SQLITE_TMPDIR=/app/data/{paths.TEMP_FOLDER}\n" in dockerfile
+    assert 'VOLUME ["/app/data"]' in dockerfile
 
 
 def test_release_compose_passes_the_same_environment_as_the_build_compose():
@@ -500,12 +527,13 @@ def test_each_provenance_step_is_retried_once_after_a_transient_failure():
 
 
 @pytest.mark.parametrize("name", ["docker-compose.yml", "compose.release.yaml"])
-def test_both_compose_files_drop_every_capability_but_net_raw_and_limit_memory_and_processes(name):
+def test_both_compose_files_drop_every_capability_but_net_raw_forbid_gaining_more_and_limit_memory_and_processes(name):
     service = yaml.safe_load((ROOT / name).read_text(encoding="utf-8"))["services"]["pengumon"]
     assert service["cap_drop"] == ["ALL"] and service["cap_add"] == ["NET_RAW"]
     assert service["mem_limit"] == "512m" and service["pids_limit"] == 256
-    # no-new-privileges would disable the file capability the image's Python relies on
-    assert "no-new-privileges" not in str(service.get("security_opt", []))
+    # measured on Podman: the image's file capability on Python still applies with no-new-privileges while NET_RAW is
+    # in the container's capability set (docs/security.md), so no process can gain more than that
+    assert service["security_opt"] == ["no-new-privileges:true"]
 
 
 # --- A second deploy in the same moment cannot overwrite the first one's rollback point ---------------------------

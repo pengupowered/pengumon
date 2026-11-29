@@ -1,21 +1,17 @@
 """v9: device readings keyed by device id (device_samples, line_samples)."""
 
-import json
 import logging
 import time
-from dataclasses import astuple
 
 import aiosqlite
 
 from pengumon.db.migrations.common import scalar, table_exists
-from pengumon.db.schema import (
+from pengumon.db.migrations.frozen_ddl import (
     CREATE_DEVICE_SAMPLES_TABLE,
     CREATE_LINE_SAMPLES_TABLE,
     CREATE_LINE_SAMPLES_INDEX,
 )
-from pengumon.db.samples import LINE_SAMPLE_COLUMNS
-from pengumon.lines import docsis
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.db.migrations.frozen_docsis import line_sample_values
 from pengumon.observability.telemetry import tracer
 
 logger = logging.getLogger("pengumon.db")
@@ -26,30 +22,15 @@ LINE_COPY_CHUNK_ROWS = 1000  # DOCSIS rows are about 8 KB each before v9: a chun
 # replaces under them (so config.yaml keeps these ids), and pengumon.secrets moves their flat secrets.json keys to them.
 LEGACY_MODEM_ID = "modem"
 LEGACY_ROUTER_ID = "router"
-
-
-def _legacy_docsis_snapshot(row) -> DocsisSignalSnapshot:
-    """A docsis_signals row as the v8 build read it (a frozen copy of its reader): channels that do not validate give
-    none, a missing count reads 0, a missing status "unconfigured". Built without validation, so a row the v8 reader
-    would have refused (an unknown status) is copied as it is instead of stopping the migration."""
-    ts, ds_power, ds_snr, us_power, total, recent, status, channels_json, error_kind = row
-    channels = []
-    if channels_json:
-        try:
-            channels = [DocsisChannel(**c) for c in json.loads(channels_json)]
-        except Exception:
-            pass
-    return DocsisSignalSnapshot.model_construct(
-        timestamp=ts, downstream_power_avg=ds_power, downstream_snr_avg=ds_snr, upstream_power_avg=us_power,
-        uncorrectables_total=total or 0, uncorrectables_recent=recent or 0, status=status or "unconfigured",
-        channels=channels, error_message=None, error_kind=error_kind)
+# The columns of line_samples, in the order of frozen_docsis.line_sample_values.
+LINE_SAMPLE_COLUMNS = ("device_id", "ts", "technology", "status", "error_kind", "error_message", "errors_total",
+                       "errors_recent", "summary", "detail")
 
 
 async def migrate(db: aiosqlite.Connection):
     """Device readings keyed by device id: router_metrics -> device_samples (device "router"), docsis_signals ->
-    line_samples (device "modem", technology "docsis", channels re-encoded compactly by pengumon.lines.docsis, the
-    same conversion the modem's monitor stores with). docsis_logs (never written since the event log went) and the
-    T3/T4 and event_log_ok columns go with their tables.
+    line_samples (device "modem", technology "docsis", channels re-encoded compactly, as frozen_docsis does).
+    docsis_logs (never written since the event log went) and the T3/T4 and event_log_ok columns go with their tables.
 
     The old tables are dropped, so an older build cannot run against v9 (its retention fails on the missing tables at
     startup) and rows it wrote would have nowhere to go: going back needs the pre-deploy backup."""
@@ -96,8 +77,7 @@ async def migrate(db: aiosqlite.Connection):
                     break
                 last_id = rows[-1][0]
                 modem_rows += len(rows)
-                samples = [docsis.line_sample(LEGACY_MODEM_ID, _legacy_docsis_snapshot(r[1:])) for r in rows]
-                cursor = await db.executemany(insert, [astuple(s) for s in samples])
+                cursor = await db.executemany(insert, [line_sample_values(LEGACY_MODEM_ID, r[1:]) for r in rows])
                 modem_copied += max(cursor.rowcount, 0)
                 await cursor.close()
 

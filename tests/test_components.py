@@ -19,7 +19,7 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "pengumon"
 FRAME_MODULES = {
     "pengumon", "pengumon.__version__", "pengumon.api.router", "pengumon.state", "pengumon.components", "pengumon.config",
     "pengumon.observability", "pengumon.observability.export", "pengumon.observability.telemetry",
-    "pengumon.paths", "pengumon.security", "pengumon.web",
+    "pengumon.paths", "pengumon.security", "pengumon.web", "pengumon.access.tls",
 }
 
 

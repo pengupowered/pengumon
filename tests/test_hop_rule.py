@@ -112,8 +112,8 @@ async def test_backfill_marks_incidents_whose_public_targets_stayed_fine(tmp_pat
     async def incident(offset, title, duration=20.0):
         return await repo.create_incident(Incident(
             start_time=base + offset, end_time=base + offset + duration, duration_seconds=duration,
-            cause_code="xfinity_last_mile_coax_drop", title=title, description="d", severity="warning",
-            resolved=True, kind=legacy_incident_kind(title, "xfinity_last_mile_coax_drop"),  # what schema v6 labels it
+            cause_code="access_line_drop", title=title, description="d", severity="warning",
+            resolved=True, kind=legacy_incident_kind(title, "access_line_drop"),  # what schema v6 labels it
         ))
 
     async def probe(offset, duration, isp_lost, public_lost):

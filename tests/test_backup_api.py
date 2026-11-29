@@ -101,6 +101,31 @@ async def test_an_editor_downloads_a_consistent_copy_of_the_database_only(served
     assert _temp_files(data) == [] and not backup.backup_running.locked()  # deleted, and the next one may start
 
 
+async def test_the_copy_holds_the_probe_samples_not_yet_committed(app_state, data, tmp_path):
+    """Samples wait in memory up to 30 s (SAMPLE_FLUSH_SECONDS) before they are committed: the backup writes them first."""
+    import time
+
+    from pengumon.db.repository import DatabaseRepository
+    from pengumon.models.probes import ProbeSample
+
+    repo = DatabaseRepository(db_path=str(tmp_path / "buffered.db"), sample_flush_seconds=3600)
+    await repo.initialize()
+    app_state.repository = repo
+    now = time.time()
+    await repo.insert_samples([ProbeSample(target_id="gw", timestamp=now - i, success=True, latency_ms=1.0)
+                               for i in range(5)])
+    assert len(repo._sample_buffer) == 5
+    async with _client() as ac:
+        res = await ac.get("/api/backup")
+    await repo.close()
+    assert res.status_code == 200
+    copy = tmp_path / "downloaded.db"
+    copy.write_bytes(res.content)
+    con = sqlite3.connect(copy)
+    assert con.execute("SELECT COUNT(*) FROM samples").fetchone() == (5,)
+    con.close()
+
+
 @pytest.mark.parametrize("leftovers", [False, True])
 async def test_the_temp_folder_is_private_and_a_crashs_leftovers_are_removed(leftovers, served, data, monkeypatch):
     folder = data / backup.TEMP_FOLDER
@@ -158,7 +183,7 @@ async def test_the_handler_itself_refuses_whoever_may_not_edit(auth, served, dat
              "homeguard": {"auth": auth} if auth else {}}
     with pytest.raises(backup.HTTPException) as refused:
         await backup.get_backup(Request(scope), _state(served))
-    assert refused.value.status_code == 403
+    assert refused.value.status_code == (403 if auth == "reader" else 401)  # as the middleware: the read token never can
     assert _temp_files(data) == [] and not backup.backup_running.locked()
 
 
@@ -610,5 +635,5 @@ def test_a_delete_that_keeps_failing_is_logged_and_still_lets_the_next_backup_st
 
 def test_the_read_only_uri_is_the_documented_windows_form_there(tmp_path, monkeypatch):
     monkeypatch.setattr(snapshot, "_WINDOWS", True)
-    uri = snapshot._read_only_uri(tmp_path / "a b.db")
+    uri = snapshot.read_only_uri(tmp_path / "a b.db")
     assert uri.startswith("file:///") and uri.endswith("a%20b.db?mode=ro")

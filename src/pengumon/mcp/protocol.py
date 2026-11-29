@@ -29,7 +29,7 @@ PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
-INTERNAL_ERROR = -32603
+INTERNAL_ERROR = -32603  # the JSON-RPC code set; nothing sends it yet
 
 INSTRUCTIONS = (
     "Pengumon is a home network monitor: it probes every hop between this network and the internet every probe round (once a second by default; by ping, or by a TCP connection or "
@@ -139,7 +139,7 @@ async def _call_tool(state, params: Any, request_id: Any) -> Reply:
 
 async def handle(raw: bytes, state, version_header: Optional[str] = None, client_details: str = "masked") -> Reply:
     """One POST body to its answer. `state` is the app's AppState (tools read it). `client_details`: what this caller
-    may see of the connected clients, "full" or "masked" (api.clients.privacy_mode); the tools name clients by it."""
+    may see of the connected clients, "full" or "masked" (clients.privacy.privacy_mode); the tools name clients by it."""
     token = client_details_var.set(client_details)
     try:
         return await _handle(raw, state, version_header)

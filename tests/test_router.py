@@ -55,7 +55,7 @@ def test_asus_collector_read_only_guarantee():
     for name in member_names:
         assert name in ("poll", "read_wan_counters", "aclose", "set_credentials", "missing_configuration", "host", "name", "offers",
                         "http", "from_config", "options_model", "default_poll_seconds", "label", "pack_notes",
-                        "traffic_interval_seconds", "pause_reads"), f"Unexpected member: {name}"
+                        "traffic_interval_seconds", "pause_reads", "picker"), f"Unexpected member: {name}"
 
     # Verify no references to apply.cgi or nvram set in code
     import inspect

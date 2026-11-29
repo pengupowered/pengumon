@@ -1,4 +1,5 @@
 // The loss heatmap.
+import { clockHours } from "../lib.mjs";
 
 export const subject = "panel:heat";
 export const variants = ["full"];
@@ -6,12 +7,13 @@ export const variants = ["full"];
 export const steps = [
   ["loss heatmap: a cell per hour of the 8 dates the last 7 x 24 hours touch (the hours outside the window blank) and an insight", async ({ eq, ok, outDir, page, path, text, until }) => {
     // one row per date the window touches: 8, or 7 when it begins at a midnight (the hour in progress is the one before it)
-    await until(() => document.querySelectorAll("#heatGrid > .cell").length >= 7 * 24);
+    const week = clockHours(7); // 7 x 24, but for a clock change in the window
+    await until((n) => document.querySelectorAll("#heatGrid > .cell").length >= n, week);
     const rows = await page.$$eval("#heatGrid > [data-v=day]", (e) => e.length);
     ok(`7 or 8 dates (${rows})`, rows === 7 || rows === 8);
     eq("a cell per hour of every date", await page.$$eval("#heatGrid > i, #heatGrid > .cell", (e) => e.length), rows * 24);
-    eq("exactly 7 x 24 hours are inside the window", await page.$$eval("#heatGrid > .cell", (e) => e.length), 7 * 24);
-    eq("the rest are blank, not 'no data'", await page.$$eval("#heatGrid > i.outside", (e) => e.length), (rows - 7) * 24);
+    eq("exactly 7 x 24 hours (on the clock) are inside the window", await page.$$eval("#heatGrid > .cell", (e) => e.length), week);
+    eq("the rest are blank, not 'no data'", await page.$$eval("#heatGrid > i.outside", (e) => e.length), rows * 24 - week);
     ok("blank cells have no tooltip and are not read out", await page.$$eval("#heatGrid > i.outside", (els) => els.every((e) => !e.dataset.tip && e.getAttribute("aria-hidden") === "true" && getComputedStyle(e).backgroundColor === "rgba(0, 0, 0, 0)")));
     ok("the sentence names the window", /last 7 days/.test(await text("#heatInsight")) || /No packet loss/.test(await text("#heatInsight")));
     ok("insight", (await text("#heatInsight")).length > 20);
@@ -154,18 +156,19 @@ export const steps = [
     eq("the card offers 7 d to All", (await rangeState("#heatRanges")).words.join(","), "Last 7 days,Last 30 days,Last 90 days,All · 180 d");
     eq("7 d is chosen", (await rangeState("#heatRanges")).value, "7d");
     await chooseRange("#heatRanges", "30d");
-    await until(() => document.querySelectorAll("#heatGrid > .cell").length === 30 * 24);
+    const month = clockHours(30); // 30 x 24, but for a clock change in the window (as 1 November is in a run on 16 November)
+    await until((n) => document.querySelectorAll("#heatGrid > .cell").length === n, month);
     eq("30 d is chosen", (await rangeState("#heatRanges")).value, "30d");
     const rows = await page.$$eval("#heatGrid > [data-v=day]", (e) => e.length);
     ok(`30 or 31 dates (${rows})`, rows === 30 || rows === 31);
-    eq("exactly 30 x 24 hours inside the window, the rest blank", await page.$$eval("#heatGrid > i.outside", (e) => e.length), (rows - 30) * 24);
+    eq("exactly 30 x 24 hours inside the window, the rest blank", await page.$$eval("#heatGrid > i.outside", (e) => e.length), rows * 24 - month);
     ok("the request asked for 30 days", await page.evaluate(() => performance.getEntriesByType("resource").filter((e) => e.name.includes("/api/report/loss-grid")).pop().name.includes("days=30")));
     eq("the header says so", await text("#heatMeta"), "loss by hour, 30 days");
     ok("the sentence names the window", /last 30 days/.test(await text("#heatInsight")));
     ok("a day is named with its date (30 rows: a weekday alone is ambiguous)", /^[A-Z][a-z]{2} \d{1,2}$/.test(await page.$eval("#heatGrid > [data-v=day]", (e) => e.textContent)));
     ok("the oldest rows reach back (the 7 d view held 7 x 24)", (await page.$$eval("#heatGrid > .cell", (e) => e.length)) > 7 * 24);
     await chooseRange("#heatRanges", "7d");
-    await until(() => document.querySelectorAll("#heatGrid > .cell").length === 7 * 24);
+    await until((n) => document.querySelectorAll("#heatGrid > .cell").length === n, clockHours(7));
     eq("back on 7 d", await text("#heatMeta"), "loss by hour, 7 days");
   }],
 
@@ -183,7 +186,7 @@ export const steps = [
         eq(`${what}: no hour opens the incident list (nothing to open)`, await page.$$eval("#heatGrid > .cell", (e) => e.length), 0);
       } else {
         ok(`${what}: a row per date (${rows.length})`, id === "7d" ? rows.length >= 7 && rows.length <= 8 : rows.length >= 30 && rows.length <= 31);
-        ok(`${what}: ${cells.length} hour cells`, cells.length >= (id === "7d" ? 7 : 30) * 24);
+        ok(`${what}: ${cells.length} hour cells`, cells.length >= clockHours(id === "7d" ? 7 : 30));
       }
       const cut = await page.$$eval("#heatGrid > [data-v=day]", (e) => e.filter((x) => x.scrollWidth > x.clientWidth).map((x) => `${x.textContent} (${x.scrollWidth} > ${x.clientWidth})`));
       ok(`${what}: no row label is cut off (${cut.join(", ") || "all fit"})`, cut.length === 0);

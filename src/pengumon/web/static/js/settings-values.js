@@ -1,9 +1,10 @@
 // The effective settings values, for the places that quote a threshold (the help texts, the latency panel's opening
 // range): GET /api/settings/values, read once before the panels mount and again whenever the live message's
-// `settings_revision` differs from the revision read (a Save here or in another browser). Nothing here edits a setting;
-// the Settings dialog (dialogs/settings) does that.
+// `settings_revision` differs from the revision read (a Save here or in another browser). The Settings dialog
+// (dialogs/settings) edits settings; `saveSettingValues` below is for the small dialogs that save a value or two.
 
 import { bus } from './bus.js';
+import { request } from './api.js';
 
 let values = {};
 let revision = null;
@@ -19,9 +20,8 @@ export function val(v, key, fallback) {
 
 async function read() {
   try {
-    const res = await fetch('/api/settings/values', { cache: 'no-store' });
-    if (!res.ok) return false;
-    const body = await res.json();
+    const { ok, data: body } = await request('/api/settings/values', { cache: 'no-store' });
+    if (!ok) return false;
     values = body.values || {};
     revision = body.revision;
     document.dispatchEvent(new CustomEvent('settingsvalues')); // (the range controls offer what the new retention keeps: js/ranges.js)
@@ -77,3 +77,17 @@ bus.subscribe('settings_revision', (rev) => {
   if (revision === null && Object.keys(values).length && typeof rev === 'number') { revision = rev; return; } // rendered without a revision: the first message's is taken as its own
   if (revision !== null && typeof rev === 'number' && rev !== revision) refreshSettingsValues();
 });
+
+// Saves a few values on their own (PUT /api/settings with just these, the others and the lists untouched), as the small
+// dialogs do. It reads the current revision first, and once more when somebody saved in between (a 409). The answer is
+// the PUT's `request` result ({ok, status}), or the read's when that failed.
+export async function saveSettingValues(partial) {
+  const send = async () => {
+    const current = await request('/api/settings/values', { cache: 'no-store' });
+    if (!current.ok) return current;
+    return request('/api/settings', { method: 'PUT', json: { base_revision: current.data.revision, values: partial, lists: {}, secrets: {} }, parse: false });
+  };
+  let res = await send();
+  if (res.status === 409) res = await send(); // saved by someone else meanwhile: read the revision again, once
+  return res;
+}

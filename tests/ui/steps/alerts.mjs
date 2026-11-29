@@ -108,4 +108,51 @@ export const steps = [
     await page.keyboard.press("Escape");
     await until(() => !document.getElementById("alertsModal").classList.contains("active"));
   }],
+
+  ["alerts dialog: the New devices block shows with a client list, saves its two switches to the server and shows the fixed rules", async ({ ROUTER, click, eq, ok, page, signIn, text, until, waitText }) => {
+    await signIn(ROUTER);
+    await page.reload({ waitUntil: "load" });
+    await waitText("#wsText", /^Live/);
+    await click("#btnNotify");
+    await until(() => document.getElementById("alertsModal").classList.contains("active"));
+    await until(() => !document.getElementById("alNewDevices").hidden);
+    eq("both switches are on", await page.$$eval("#alNewDevices input", (b) => b.map((x) => x.checked).join()), "true,true");
+    ok("it says how much a message carries", /^Sent to the server channels above/.test(await text("#alNewDetails")));
+    const quiet = async () => page.evaluate(async () => (await (await fetch("/api/settings/values", { cache: "no-store" })).json()).values["alerts.new_devices.follow_quiet_hours"]);
+    await click("#alNewQuiet");
+    await waitText("#alNewResult", /^Saved\.$/);
+    eq("the server has it off", await quiet(), false);
+    await click("#alNewQuiet");
+    await waitText("#alNewResult", /^Saved\.$/);
+    eq("and on again (the server is left as found)", await quiet(), true);
+    const fixed = await page.$$eval("#alNewDevices .al-fixed span", (els) => els.map((e) => e.textContent));
+    eq("two fixed rules", fixed.length, 2);
+    ok("a device stays new until marked known", /stays new until you mark it as known in Local network/.test(fixed[0]) && /at most once a day/.test(fixed[0]));
+    ok("private addresses alert like any device", /Private addresses: alert like any device/.test(fixed[1]));
+    await click("[data-action=closeModal][data-arg=alertsModal]");
+  }],
+
+  ["without a router that lists its devices, neither the Alerts dialog nor Settings offers new-device alerts", async ({ click, eq, page, until }) => {
+    const answer = await page.evaluate(async () => (await (await fetch("/api/notifications", { cache: "no-store" })).json()).new_devices);
+    eq("the server says the feature is not available", answer.available, false);
+    // (the block is hidden in the markup: wait for the dialog's own answer, or a missing block would prove nothing)
+    const loaded = page.waitForResponse((r) => r.url().endsWith("/api/notifications"), { timeout: 10000 });
+    await click("#btnNotify");
+    await until(() => document.getElementById("alertsModal").classList.contains("active"));
+    await loaded;
+    await new Promise((r) => setTimeout(r, 200));
+    eq("no New devices block in the Alerts dialog", await page.$eval("#alNewDevices", (e) => e.hidden), true);
+    await click("[data-action=closeModal][data-arg=alertsModal]");
+    await click("#btnSettings");
+    await until(() => document.getElementById("settingsModal").classList.contains("active") && document.querySelectorAll("#settingsSections .set-row").length > 10);
+    eq("the other alert settings are there", await page.$$eval('#settingsSections .set-row[data-key="alerts.quiet_hours.enabled"]', (r) => r.length), 1);
+    eq("no new-device switches in Settings", await page.$$eval('#settingsSections .set-row[data-key^="alerts.new_devices."]', (r) => r.length), 0);
+    eq("and no New devices heading", await page.$$eval("#settingsSections .set-group-t", (h) => h.filter((x) => x.textContent.trim() === "New devices").length), 0);
+    await click("#btnSettingsCancel");
+    await until(() => !document.getElementById("settingsModal").classList.contains("active") || !document.getElementById("settingsConfirm").hidden);
+    if (await page.$eval("#settingsModal", (m) => m.classList.contains("active"))) {
+      await click("#btnConfirmYes");
+      await until(() => !document.getElementById("settingsModal").classList.contains("active"));
+    }
+  }, { variants: ["bare"] }],
 ];

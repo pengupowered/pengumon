@@ -9,7 +9,7 @@ Pengumon also watches the other apps on this host over plain HTTP(S): every `int
 each service's health URL. The dashboard shows them in a **Host services** card (after the hop matrix), and only when
 the `service_checks.services` setting lists one: with none, nothing about services appears (`/api/features` reports
 `host_services` as unavailable). Each row has the status (`up`, `degraded` after 1 or 2 failed checks, `down` once
-`failures_for_incident` (3) failed in a row, `checking` before the first answer), the latency, when it was last
+`failures_for_incident` (3) failed in a row, `unknown` before the first answer, shown as "Checking"), the latency, when it was last
 checked and since when it has been up or failing, the reason when it is not up, the check address with a copy button,
 a History toggle with its last five outages, and an **Open** link when `open_url` is set.
 
@@ -19,16 +19,21 @@ At most 100 checks can be listed.
 
 ```yaml
 service_checks:
-  notify_after_seconds: 300         # ntfy hears of an outage only after this long of failing checks
+  notify_after_seconds: 300         # ntfy and webhooks hear of an outage only after this long of failing checks
   services:
     - id: my_app
       name: "My app"
+      enabled: true                             # optional; false keeps the entry but stops checking it
+      timeout_seconds: 5                        # optional; 0.5 to 60 (default 5)
       url: "http://127.0.0.1:9000/health"       # checked from the container; never shown as a link
       open_url: "http://myhost.lan:9000/"     # optional link for browsers on the LAN: http(s), no credentials, no ?query
       description: "What it does"               # optional
-      notify: true                              # false: shown, but never sent to ntfy
+      notify: true                              # false: shown, but never sent to ntfy or webhooks
       ca_file: "/app/certs/home-ca.pem"         # optional: verify an HTTPS endpoint against this CA
 ```
+
+`url` may be this computer's own loopback (`127.0.0.1`, as above), but not a link-local address (169.254.x.x, `fe80::`,
+the cloud metadata service): only this computer reaches those ([security.md](security.md#what-webhooks-and-service-checks-can-reach)).
 
 Failures are explained, not just named: `timeout`, `refused` ("connection refused (stopped or restarting)"), `tls`
 ("certificate not trusted" or "expired"), `dns`, `unreachable`, `http` ("HTTP 503") or `config` (the check could not
@@ -41,7 +46,7 @@ and last five incidents (it never includes the CA file path); the Prometheus end
 `pengumon_service_check_seconds` per service, and OpenTelemetry gets `pengumon.service.up` and
 `pengumon.service.check.duration`.
 
-Notifications (ntfy) are separate from incidents: a service that keeps failing for `notify_after_seconds` (300) sends
+Notifications (ntfy and webhooks) are separate from incidents: a service that keeps failing for `notify_after_seconds` (300) sends
 one "<name> not responding: <reason>" message at normal priority, and a "back" message when it recovers, but only if
 the down message went out, so a redeploy-length restart stays quiet. `notify: false` silences a service entirely.
 An HTTPS endpoint is verified against `ca_file` when one is given (the compose file mounts the home CA at

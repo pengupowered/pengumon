@@ -27,7 +27,7 @@
   <!-- Chart.js, vendored -->
   <script src="/static/v/{{ v.tree }}/vendor/chart.umd.min.js"></script>
 </head>
-<body data-layout='{{ layout|tojson }}' data-modules='{{ modules|tojson }}' data-settings='{{ (settings_values or {})|tojson }}'{% if settings_revision is not none %} data-settings-revision="{{ settings_revision }}"{% endif %} data-status="unknown">
+<body data-layout='{{ layout|tojson }}' data-modules='{{ modules|tojson }}' data-sources='{{ sources|tojson }}' data-settings='{{ (settings_values or {})|tojson }}'{% if settings_revision is not none %} data-settings-revision="{{ settings_revision }}"{% endif %} data-status="unknown">
   <a class="skip" href="#panels">Skip to panels</a>
   <div class="glow" aria-hidden="true"></div>
   <!-- a theme's animated effect draws here, behind everything (js/themes.js) -->

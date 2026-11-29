@@ -9,12 +9,15 @@ import { rememberSlot, slotHtml } from './secrets.js';
 import { devicePreviewHtml } from './device-preview.js';
 import { retentionTableHtml } from './storage.js';
 import { S } from './store.js';
+import { featureAvailable } from '../../js/devices.js';
 
 const bySetting = (a, b) => a.order - b.order;
 
-// [{name, specs}] groups of a section in page order; a setting with no group heads the section.
+// [{name, specs}] groups of a section in page order; a setting with no group heads the section. A setting of a feature
+// no device provides now (spec.feature: no enabled router with its password lists its clients) is left out.
 function groupsOf(section) {
-  const specs = S.schema.settings.filter((s) => s.section === section.id || (s.also_in || []).includes(section.id)).sort(bySetting);
+  const specs = S.schema.settings.filter((s) => (s.section === section.id || (s.also_in || []).includes(section.id))
+    && (!s.feature || featureAvailable(s.feature))).sort(bySetting);
   const groups = [];
   specs.forEach((s) => {
     let g = groups.find((x) => x.name === (s.group || ''));

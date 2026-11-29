@@ -5,6 +5,7 @@ A new theme folder is tested here without a new test: `test_every_theme_folder` 
 
 import json
 import re
+from pathlib import Path
 from html.parser import HTMLParser
 
 import pytest
@@ -95,7 +96,6 @@ def test_a_duplicated_theme_is_a_valid_custom_theme():
     ({"tokens": {"dark": {**_nord().exported()["tokens"]["dark"], "--font": "Georgia"}, "light": _nord().exported()["tokens"]["light"]}}, "colors and text sizes and corner radii only"),
     ({"tokens": {"dark": {**_nord().exported()["tokens"]["dark"], "--made-up": "#000000"}, "light": _nord().exported()["tokens"]["light"]}}, "--made-up: not a theme token"),
     ({"tokens": {"dark": {**_nord().exported()["tokens"]["dark"], "--fs-md": "90px"}, "light": _nord().exported()["tokens"]["light"]}}, "--fs-md: must be between"),
-    ({"tokens": {"dark": {"--bg": "#000000"}, "light": _nord().exported()["tokens"]["light"]}}, "missing colors"),
     ({"id": "nord"}, "starts with 'custom-'"),
     ({"id": 'custom-x"]{}'}, "id: lower-case letters"),
 ])
@@ -434,3 +434,61 @@ def test_the_view_lint_sees_a_dynamic_import(tmp_path):
     (folder / "panels").mkdir(parents=True)
     (folder / "panels" / "services.js").write_text("export default { mount(root) { import('/x.js'); } };")
     assert any("import" in p for p in themes.view_problems("x", folder))
+
+
+# ---------- a custom theme that lacks colors ----------
+
+FROZEN_THEME = json.loads((Path(__file__).parent / "fixtures" / "themes" / "custom-evening.json").read_text(encoding="utf-8"))
+
+
+def test_a_custom_theme_that_lacks_colors_is_filled_from_the_default_theme(caplog):
+    """Colors a custom theme leaves out (a token added after it was made) are the default theme's of each mode."""
+    base = themes.base_tokens()
+    only = {"dark": {"--bg": "#000000"}, "light": {"--bg": "#ffffff", "--fs-md": "15px"}}
+    item = ThemeItem.model_validate(_custom(id="custom-sparse", tokens=only))
+    assert item.tokens == only  # what is stored is what the owner made: not rewritten
+    theme, problems = themes.check_theme(item.model_dump(), custom=True)
+    assert problems == []
+    assert theme.tokens["dark"]["--bg"] == "#000000" and theme.tokens["light"]["--bg"] == "#ffffff"
+    assert theme.tokens["light"]["--fs-md"] == "15px"
+    for mode in ("dark", "light"):
+        assert set(themes.color_tokens()) <= set(theme.tokens[mode])
+        assert theme.tokens[mode]["--accent"] == base[mode]["--accent"]  # light's own default, not dark's
+    assert theme.tokens["dark"]["--accent"] != theme.tokens["light"]["--accent"]
+    assert [t.id for t in themes.custom_themes([item])] == ["custom-sparse"]
+    css = themes.custom_css(themes.all_themes([item]))
+    assert "--accent:" in css and "--bg:#000000" in css.replace(" ", "")
+
+
+def test_a_built_in_theme_must_still_give_every_color():
+    raw = json.loads((themes.THEMES_DIR / "nord" / "theme.json").read_text(encoding="utf-8"))
+    del raw["tokens"]["dark"]["--accent"]
+    theme, problems = themes.check_theme(raw, custom=False, folder=themes.THEMES_DIR / "nord")
+    assert theme is None and any("missing colors --accent" in p for p in problems)
+
+
+def test_a_wrong_value_in_a_sparse_custom_theme_is_still_refused():
+    with pytest.raises(ValidationError, match="--bg: must be a color"):
+        ThemeItem.model_validate(_custom(tokens={"dark": {"--bg": "red; } body {"}, "light": {"--bg": "#fff"}}))
+    with pytest.raises(ValidationError, match="tokens.light: missing"):
+        ThemeItem.model_validate(_custom(tokens={"dark": {"--bg": "#000000"}}))  # a listed mode with no tokens at all
+
+
+def test_the_frozen_custom_theme_keeps_loading_when_a_color_token_is_added(monkeypatch, caplog):
+    """tests/fixtures/themes/custom-evening.json is a complete custom theme as this version's Duplicate makes it. A later
+    version adds a color token; the theme must still validate, load, and use the default's color for the new token."""
+    item = ThemeItem.model_validate(FROZEN_THEME)
+    assert item.model_dump() == FROZEN_THEME  # as it is today
+    grown = {"dark": {**themes.base_tokens()["dark"], "--future-tint": "#123456"},
+             "light": {**themes.base_tokens()["light"], "--future-tint": "#abcdef"}}
+    monkeypatch.setattr(themes, "base_tokens", lambda: grown)
+    monkeypatch.setattr(themes, "color_tokens", lambda: tuple(n for n, v in grown["dark"].items() if themes.parse_color(v)))
+    monkeypatch.setattr(themes, "_filled_noted", set())
+    with caplog.at_level("INFO", logger="pengumon.web.themes"):
+        again = ThemeItem.model_validate(FROZEN_THEME)  # still valid: no "missing colors"
+        theme = themes.custom_themes([again])[0]
+        themes.custom_themes([again])
+    assert theme.tokens["dark"]["--future-tint"] == "#123456" and theme.tokens["light"]["--future-tint"] == "#abcdef"
+    assert theme.tokens["dark"]["--bg"] == FROZEN_THEME["tokens"]["dark"]["--bg"]  # the theme's own colors win
+    notes = [r.getMessage() for r in caplog.records if "custom-evening" in r.getMessage()]
+    assert len(notes) == 1 and "2 colors" in notes[0]  # one per mode; said once, however often it is read

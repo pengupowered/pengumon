@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Dict, FrozenSet, List, Tuple
 
 from pengumon.capabilities import Capability
+from pengumon.web.ui import WHOLE_CARD
 
 STATIC = Path(__file__).parent / "static"
 ALL = frozenset(c.value for c in Capability)
@@ -53,7 +54,7 @@ def shown(needs: List[str], offered: FrozenSet[str]) -> str:
 def in_card(uses: List[Dict], use: Dict, offered: FrozenSet[str]) -> str:
     """shown() of a part, inside its card: when the card has a "The whole card" entry and that is hidden in the setup, every
     part of it is hidden too (the card is not on the dashboard)."""
-    card = next((u for u in uses if u["part"].startswith("The whole card")), None)
+    card = next((u for u in uses if u["part"].startswith(WHOLE_CARD)), None)
     if card is not None and use is not card and shown(card["capabilities"], offered) == "hidden":
         return "hidden"
     return shown(use["capabilities"], offered)

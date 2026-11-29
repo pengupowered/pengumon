@@ -3,12 +3,16 @@
 The Notifier (notifier.py) decides whether and when an alert goes out and calls these when its time has come; nothing
 here sends or schedules anything."""
 
-from typing import Any, Dict, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence
 
+from pengumon.clients.keys import mac_suffix
 from pengumon.incidents.model import Incident
 from pengumon.incidents.outages import drop_of
 from pengumon.notify.policy import AlertPolicy, Timing
-from pengumon.notify.webhook import Alert
+from pengumon.notify.webhook import Alert, iso
+
+if TYPE_CHECKING:
+    from pengumon.clients.seen import Sighting
 
 
 def duration_text(seconds: Optional[float]) -> str:
@@ -157,3 +161,87 @@ def speed_slow(down_mbps: Optional[float], up_mbps: Optional[float], plan_down: 
         tags="turtle",
         started_at=created,
     )
+
+
+def _device_name(s: "Sighting", names: Mapping[str, str]) -> Optional[str]:
+    """The name given in Pengumon, else the router's (full details only)."""
+    c = s.client
+    return names.get(c.mac or "") or (c.label_parts[0] if c.label_parts else None)
+
+
+def _last4(s: "Sighting") -> str:
+    """The last four digits of the address: from the MAC, or kept (a sighting rebuilt from the stored row has no MAC)."""
+    return s.suffix or mac_suffix(s.client.mac)
+
+
+def _device_block(policy: AlertPolicy, s: "Sighting", full: bool, names: Mapping[str, str], now: float,
+                  digest: bool) -> str:
+    """One device's lines. `digest`: the first line ends with the time it was seen, and First seen is only there for a
+    device that came back (it differs from that time)."""
+    c, last4 = s.client, _last4(s)
+    full = full and not s.stored
+    first = f"First seen {policy.day_clock_text(s.first_seen, now)}"
+    if s.returning:
+        first += f" · back at {policy.clock_text(s.seen_at)}"
+    if full:
+        name = _device_name(s, names)
+        who = name or f"{c.vendor or 'Device'} (…{last4})"
+        head = f"{who} · {c.vendor}" if name and c.vendor else who
+        lines = [head]
+        if c.mac:
+            lines.append(c.mac + (" (private address)" if s.private else ""))
+        where = [p for p in (f"IP {c.ip}" if c.ip else None,
+                             c.band or ("Wired" if c.connection == "wired" else None)) if p]
+        if where:
+            lines.append(" · ".join(where))
+        if s.node_label:
+            lines.append(f"Node: {s.node_label}")
+    else:
+        lines = [(f"{c.vendor} device" if c.vendor else "Device") + (f" (…{last4})" if last4 else "")]
+        if s.stored:
+            lines.append("(Details are not available after a restart.)")
+    if digest:
+        lines[0] += f", {policy.clock_text(s.seen_at)}"
+        if s.returning:
+            lines.append(f"First seen {policy.day_clock_text(s.first_seen, now)}")
+    else:
+        lines.append(first)
+    return "\n".join(lines)
+
+
+def _device_item(s: "Sighting", full: bool, names: Mapping[str, str]) -> Dict[str, Any]:
+    c = s.client
+    full = full and not s.stored
+    return {
+        "name": _device_name(s, names) if full else None,
+        "maker": c.vendor,
+        "mac": c.mac if full else None,
+        "mac_suffix": _last4(s),
+        "ip": c.ip if full else None,
+        "band": (c.band or ("wired" if c.connection == "wired" else None)) if full else None,
+        "node": s.node_label if full else None,
+        "private_address": s.private,
+        "first_seen": iso(s.first_seen),
+        "seen_at": iso(s.seen_at),
+        "returning": s.returning,
+    }
+
+
+def devices_new(policy: AlertPolicy, sightings: Sequence["Sighting"], full: bool, names: Mapping[str, str],
+                timing: Timing, now: float) -> Alert:
+    """New devices (clients/seen.py): `full` carries name, MAC, IP, band and node, otherwise only the maker and the last
+    four digits of the address. Several devices are one message, a block each."""
+    n = len(sightings)
+    if timing.held:
+        quiet = policy.quiet
+        title = (f"Pengumon: while quiet hours were on ({quiet.start}\u2013{quiet.end}): "
+                 f"{n} new device{'s' if n > 1 else ''} joined")
+    else:
+        title = "Pengumon: new device on your network" if n == 1 else f"Pengumon: {n} new devices on your network"
+    blocks: List[str] = [_device_block(policy, s, full, names, now, digest=n > 1) for s in sightings]
+    return Alert(
+        event="device_new", severity="info", title=title, message="\n\n".join(blocks), priority="default",
+        tags="new", started_at=min(s.seen_at for s in sightings), page="#new-devices",
+        devices=[_device_item(s, full, names) for s in sightings],
+    )
+

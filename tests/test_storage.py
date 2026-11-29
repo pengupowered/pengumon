@@ -12,7 +12,7 @@ from pengumon.db import migrations
 from pengumon.db.migrations import v002_samples_rollups
 from pengumon.db import probes as probes_module
 from pengumon.db.repository import DatabaseRepository
-from pengumon.db.schema import (
+from pengumon.db.migrations.frozen_ddl import (
     CREATE_PROBE_SAMPLES_TABLE,
     CREATE_PROBE_SAMPLES_INDEX,
     CREATE_INCIDENTS_TABLE,
@@ -22,7 +22,7 @@ from pengumon.devices.samples import RouterHistory, device_sample
 from pengumon.lines.docsis import DocsisHistory, line_sample
 from pengumon.devices.snapshots import RouterMetricsSnapshot
 from pengumon.incidents.model import Incident
-from pengumon.lines.docsis_model import DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisSignalSnapshot
 from pengumon.models.probes import ProbeSample
 from old_schema import samples_before_v25
 
@@ -429,7 +429,8 @@ async def test_hop_stats_come_from_rollups(repo):
 # --- retention -----------------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_retention_prunes_raw_and_rollups_separately_and_frees_pages(repo):
+async def test_retention_prunes_raw_and_rollups_separately_and_frees_pages(repo, monkeypatch):
+    monkeypatch.setattr("pengumon.db.core.PRUNE_VACUUM_MIN_PAGES", 0)  # (this small run is vacuumed: the default leaves it)
     now = time.time()
     await repo.insert_samples(_samples(now - 10 * DAY, 3000, targets=("a", "b", "c")))
     await repo.insert_samples(_samples(now - 3600, 60))

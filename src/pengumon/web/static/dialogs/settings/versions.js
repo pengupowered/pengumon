@@ -2,20 +2,21 @@
 
 import { escapeHtml } from '../../js/escape.js';
 import { localFormat } from '../../js/clock.js';
+import { request } from '../../js/api.js';
 
 const SOURCES = { import: 'first import', save: 'saved', restore: 'restored', yaml_import: 'imported file', upgrade: 'upgrade' };
 const when = (ts) => localFormat(ts * 1000, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export async function fetchVersions() {
-  const res = await fetch('/api/settings/versions', { cache: 'no-store' });
+  const res = await request('/api/settings/versions', { cache: 'no-store' });
   if (!res.ok) throw new Error(`The versions could not be read (${res.status}).`);
-  return res.json();
+  return res.data;
 }
 
 export async function fetchVersion(n) {
-  const res = await fetch(`/api/settings/versions/${n}`, { cache: 'no-store' });
+  const res = await request(`/api/settings/versions/${n}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`Version ${n} could not be read (${res.status}).`);
-  return res.json();
+  return res.data;
 }
 
 export function versionsHtml(list, current) {

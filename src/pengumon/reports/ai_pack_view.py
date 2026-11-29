@@ -1,8 +1,7 @@
 """The AI pack's view: reports.ai_findings.PackFacts (what the core decided from the stored data) turned into the
 PackView that reports.ai_pack renders, with the sentences Pengumon writes about the facts (the core's bullets, a
 module's bullets, the events that fell near an incident). Pure, like the renderer; the dataclasses and the small
-formatters are the renderer's, in reports.ai_pack, which also answers for the names here (view_of, module_findings,
-speed_fact) when asked for them."""
+formatters are the renderer's, in reports.ai_pack."""
 
 import re
 from datetime import tzinfo
@@ -10,7 +9,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pengumon.reports.ai_pack import (
     AppFact, ChangeFact, CloseUpFact, DayFact, HopFact, IncidentFact, ModuleInput, OutageFact, PackScope, PackView,
-    SpeedFact, SpeedTestFact, _count, _dur, _num, _span_words, gap_words,
+    SpeedFact, SpeedTestFact, fmt_count, fmt_dur, fmt_num, span_words, gap_words,
 )
 from pengumon.reports.speed import summarize
 from pengumon.reports.spikes import after_words, stage_words
@@ -31,15 +30,15 @@ def _overall(f) -> str:
     window = max(1.0, f.end - f.start)
     if lossy:
         share = lost * 100.0 / window
-        text = (f"{_dur(lost)} of lost probes in {_span_words(window)} ({share:.2g} % of the time), in "
-                f"{_count(len(lossy), 'incident', 'incidents')}")
+        text = (f"{fmt_dur(lost)} of lost probes in {span_words(window)} ({share:.2g} % of the time), in "
+                f"{fmt_count(len(lossy), 'incident', 'incidents')}")
     else:
-        text = f"No lost probes in an incident in {_span_words(window)}"
+        text = f"No lost probes in an incident in {span_words(window)}"
     if latency:
-        shortest, longest = (_dur(d) for d in (min(i.duration for i in latency), max(i.duration for i in latency)))
+        shortest, longest = (fmt_dur(d) for d in (min(i.duration for i in latency), max(i.duration for i in latency)))
         size = shortest if shortest == longest else f"{shortest} to {longest}"
         each = " each" if len(latency) > 1 else ""
-        text += f"; {_count(len(latency), 'incident was', 'incidents were')} about latency only ({size}{each})"
+        text += f"; {fmt_count(len(latency), 'incident was', 'incidents were')} about latency only ({size}{each})"
     homes = []
     for cat in ("local", "gateway"):
         h = next((h for h in f.hops if h.category == cat), None)
@@ -51,9 +50,9 @@ def _overall(f) -> str:
         elif not w.lossy_minutes and not w.slow_minutes:
             homes.append(f"{{hop:{h.target_id}}} clean (no loss, no slow minute)")
         else:
-            pct = _num(w.loss_pct, 2) if w.loss_pct >= 0.01 else "under 0.01"
-            bits = [f"{pct} % loss in {_count(w.lossy_minutes, 'minute', 'minutes')}"] if w.lossy_minutes else []
-            bits += [_count(w.slow_minutes, "slow minute", "slow minutes")] if w.slow_minutes else []
+            pct = fmt_num(w.loss_pct, 2) if w.loss_pct >= 0.01 else "under 0.01"
+            bits = [f"{pct} % loss in {fmt_count(w.lossy_minutes, 'minute', 'minutes')}"] if w.lossy_minutes else []
+            bits += [fmt_count(w.slow_minutes, "slow minute", "slow minutes")] if w.slow_minutes else []
             homes.append(f"{{hop:{h.target_id}}} {', '.join(bits)}")
     pings = f". Pings: {'; '.join(homes)}" if homes else ""
     return f"**Overall.** {text}{pings}."
@@ -66,12 +65,12 @@ def _deviations(f, limit: int = 4) -> List[str]:
         w, b = h.window, h.baseline
         bits = []
         if "slower" in w.notable:
-            bits.append(f"median {_num(w.median_ms)} ms against {_num(b.normal_ms)} ms normally")
+            bits.append(f"median {fmt_num(w.median_ms)} ms against {fmt_num(b.normal_ms)} ms normally")
         if "slow_minutes" in w.notable:
             share = w.slow_minutes * 100.0 / max(1, w.minutes)
-            bits.append(f"{_count(w.slow_minutes, 'slow minute', 'slow minutes')} ({share:.0f} % of the window)")
+            bits.append(f"{fmt_count(w.slow_minutes, 'slow minute', 'slow minutes')} ({share:.0f} % of the window)")
         if "lossier" in w.notable:
-            bits.append(f"loss {_num(w.loss_pct, 2)} % against {_num(b.loss_pct, 2)} % normally")
+            bits.append(f"loss {fmt_num(w.loss_pct, 2)} % against {fmt_num(b.loss_pct, 2)} % normally")
         if bits:
             out.append(f"{{hop:{h.target_id}}}: " + ", ".join(bits))
     return out[:limit] + ([f"{len(out) - limit} more hops"] if len(out) > limit else [])
@@ -82,11 +81,11 @@ def _findings(f) -> List[str]:
     hop is a `{hop:<id>}` token."""
     p = f.patterns
     out: List[str] = [_overall(f)]
-    apps = f"; {_count(f.service_count, 'host-app outage', 'host-app outages')} (not the network)" if f.service_count else ""
+    apps = f"; {fmt_count(f.service_count, 'host-app outage', 'host-app outages')} (not the network)" if f.service_count else ""
     expected = (f", and {f.expected_count} marked expected (a busy line, or loss only at the provider's routers)"
                 if f.expected_count else "")
     if p.count:
-        out.append(f"**Incidents.** {_count(p.count, 'network incident', 'network incidents')} ({p.per_day_avg:.1f} a day)"
+        out.append(f"**Incidents.** {fmt_count(p.count, 'network incident', 'network incidents')} ({p.per_day_avg:.1f} a day)"
                    f"{expected}{apps}.")
         out += _pattern_bullets(f, p)
     else:
@@ -103,7 +102,7 @@ def _spike_bullets(f) -> List[str]:
     if not spikes or not spikes["count"]:
         return []
     # (the days are in the per-day table, which the redactor dates: no date here)
-    return [f"**Latency spikes.** {_count(spikes['count'], 'brief latency spike', 'brief latency spikes')} (latency "
+    return [f"**Latency spikes.** {fmt_count(spikes['count'], 'brief latency spike', 'brief latency spikes')} (latency "
             f"or jitter with no lost probe that ended within {after_words(spikes['incident_after_seconds'])}; not "
             f"counted as incidents): {stage_words(spikes['by_stage'])}."]
 
@@ -126,17 +125,17 @@ def _pattern_bullets(f, p) -> List[str]:
             when = "No 6-hour block of the day stands out"
         peak = (f"; busiest hour {p.peak_hour:02d}:00 ({p.peak_count} of {p.count})"
                 if p.peak_hour is not None else "")
-        lost = (f"{p.with_loss} lost probes: median {_dur(p.median_lost)}, longest {_dur(p.longest_lost)}"
+        lost = (f"{p.with_loss} lost probes: median {fmt_dur(p.median_lost)}, longest {fmt_dur(p.longest_lost)}"
                 if p.with_loss else "none lost probes")
         latency = f"; {p.count - p.with_loss} only about latency" if p.with_loss and p.with_loss < p.count else ""
         out.append(f"**Time of day.** {when}{peak}. Of the {p.count}, {lost}{latency}.")
     if p.median_gap is not None and p.count >= 3:     # two starts make one gap: no pattern
-        limit = _dur(f.rules.get("cluster_gap_seconds", 900.0))
+        limit = fmt_dur(f.rules.get("cluster_gap_seconds", 900.0))
         close = (f"; {p.close_together} started within {limit} of the one before" if p.close_together else "")
-        groups = (f" ({_count(p.clusters, 'cluster', 'clusters')}, the largest of {p.largest_cluster})"
+        groups = (f" ({fmt_count(p.clusters, 'cluster', 'clusters')}, the largest of {p.largest_cluster})"
                   if p.clusters else "")
-        every = f"; about every {_dur(p.about_every)}" if p.about_every else ""
-        out.append(f"**Recurrence.** Median gap {_dur(p.median_gap)}{close}{groups}{every}.")
+        every = f"; about every {fmt_dur(p.about_every)}" if p.about_every else ""
+        out.append(f"**Recurrence.** Median gap {fmt_dur(p.median_gap)}{close}{groups}{every}.")
     return out
 
 
@@ -162,8 +161,8 @@ def _outcome_bullets(f, p) -> List[str]:
         later = f" and later at {', '.join('{hop:%s}' % t for t in f.later_lossy)}" if f.later_lossy else ""
         out.append(f"**First hop with elevated loss in the window.** {{hop:{f.primary_hop}}}{later}.")
     if f.no_data:
-        out.append(f"**No data.** {_count(len(f.no_data), 'gap', 'gaps')} totaling "
-                   f"{_dur(sum(b - a for a, b in f.no_data))}: Pengumon was not measuring then (times at the end).")
+        out.append(f"**No data.** {fmt_count(len(f.no_data), 'gap', 'gaps')} totaling "
+                   f"{fmt_dur(sum(b - a for a, b in f.no_data))}: Pengumon was not measuring then (times at the end).")
     return out
 
 
@@ -216,9 +215,9 @@ def module_findings(f, codes: Sequence[str]) -> List[str]:
                    + (f" ({where})" if es.during and any(t for t, _ in es.starts) else "") + ".")
     busy = getattr(f, "busy_latency", None)
     if busy is not None and any(c in (getattr(f, "load_codes", None) or ()) for c in codes):
-        other = f", {_num(busy.other_ms)} ms otherwise" if busy.other_ms is not None else ""
-        out.append(f"{{hop:{busy.target_id}}} latency while the line was busy: {_num(busy.busy_ms)} ms "
-                   f"(median of {_count(busy.busy_minutes, 'minute', 'minutes')}){other}.")
+        other = f", {fmt_num(busy.other_ms)} ms otherwise" if busy.other_ms is not None else ""
+        out.append(f"{{hop:{busy.target_id}}} latency while the line was busy: {fmt_num(busy.busy_ms)} ms "
+                   f"(median of {fmt_count(busy.busy_minutes, 'minute', 'minutes')}){other}.")
     return out
 
 
@@ -279,7 +278,7 @@ def _closeup_facts_of(f) -> tuple:
 
         def cells(per_col):
             return tuple(x for col in c.columns for x in (
-                (_num(per_col[col][0]), _num(per_col[col][1])) if col in per_col else ("-", "-")))
+                (fmt_num(per_col[col][0]), fmt_num(per_col[col][1])) if col in per_col else ("-", "-")))
         closeups.append(CloseUpFact(
             c.incident_id, tuple((h["target_id"], h["loss_pct"]) for h in (inc.hops or [])) if inc else (),
             _phrases(inc.events) if inc else (), header, tuple((ts_, cells(pc)) for ts_, pc in c.minutes),
@@ -298,7 +297,7 @@ def _time_table_of(f) -> Optional[tuple]:
         for k, blk in enumerate(f.profile[0]["blocks"]):
             a, b_ = blk["hours"]
             rows.append((f"{a:02d}:00-{b_ % 24:02d}:00",) + tuple(
-                f"{_num(p_['blocks'][k]['median_ms'])} ms, {_num(p_['blocks'][k]['loss_pct'], 2)} %" for p_ in f.profile))
+                f"{fmt_num(p_['blocks'][k]['median_ms'])} ms, {fmt_num(p_['blocks'][k]['loss_pct'], 2)} %" for p_ in f.profile))
         time_table = (("Hours",) + tuple(f"{{hop:{c}}}" for c in cols), tuple(rows))
     return time_table
 

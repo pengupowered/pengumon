@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from pengumon import service
+from pengumon import system_service as service
 from pengumon.engine import icmp_linux
 from platform_helpers import posix_shell
 

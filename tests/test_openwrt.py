@@ -371,3 +371,40 @@ async def test_the_speed_test_reads_the_wan_counters_alone_in_one_request_on_the
 async def test_a_counter_read_the_acl_refuses_is_none():
     device = build(FakeUbus(denied={("luci-rpc", "getNetworkDevices")}))
     assert await device.driver.read_wan_counters() is None
+
+
+async def test_a_reading_the_acl_refuses_tells_the_card_why_in_words_without_the_login_or_the_host():
+    """The card's "Not read" chip (capabilities.Gap): a viewer sees these words, so they never carry the login's name
+    or the router's address. The wired count without the ARP table is approximate (every leased client counts), and
+    that gap stands between client-list reads."""
+    ubus = FakeUbus(denied={f"file {PROC_STAT}", ("system", "info"), f"file {ARP_TABLE}"})
+    clock = Clock()
+    device = build(ubus, clock)
+    device.set_credentials("svc-login", "pw")
+    result = await device.driver.poll()
+    assert {n: g.kind for n, g in result.gaps.items()} == {"cpu": "refused", "mem": "refused", "wired": "approximate"}
+    assert PROC_STAT in result.gaps["cpu"].why and "Pengumon's login" in result.gaps["cpu"].why
+    for gap in result.gaps.values():
+        words = f"{gap.why} {gap.fix}"
+        assert "svc-login" not in words and device.driver.host not in words and "192.0.2" not in words
+        assert "docs/devices.md" in gap.fix
+    clock.now += 10
+    between = await device.driver.poll()  # no client calls in this one
+    assert set(between.gaps) == {"cpu", "mem", "wired"}
+
+
+async def test_as_root_the_gap_names_root_and_points_to_the_read_only_login():
+    result = await build(FakeUbus(denied={f"file {PROC_STAT}"})).driver.poll()
+    assert set(result.gaps) == {"cpu"}
+    assert "root" in result.gaps["cpu"].why and "read-only login" in result.gaps["cpu"].fix
+
+
+async def test_a_refused_client_list_is_a_gap_and_a_router_that_gives_everything_has_none():
+    assert (await build(FakeUbus()).driver.poll()).gaps == {}
+    ubus = FakeUbus(denied={("luci-rpc", "getDHCPLeases"), ("luci-rpc", "getWirelessDevices")})
+    result = await build(ubus).driver.poll()
+    assert {n: g.kind for n, g in result.gaps.items()} == {"clients": "refused"}
+    # a call the router lacks (not refused) is no gap: there is nothing to change on the router for it
+    ubus = FakeUbus()
+    ubus.missing = {("luci-rpc", "getDHCPLeases"), ("luci-rpc", "getWirelessDevices"), ("system", "info")}
+    assert (await build(ubus).driver.poll()).gaps == {}

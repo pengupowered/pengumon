@@ -42,6 +42,7 @@ from pengumon.speedtest.router import SAMPLE_S, Reader, RouterSampler
 from pengumon.speedtest.schedule import due_slot, month_bounds, open_at, slot_after, spread_offset
 from pengumon.timeofday import zone
 from pengumon.speedtest.quality import headline, trusted
+from pengumon.speedtest.repository_views import RunnerRepository
 
 _log = logging.getLogger("pengumon.speedtest")
 
@@ -83,7 +84,7 @@ def grade_of(row: Dict[str, Any]) -> Optional[str]:
 
 
 class SpeedTestRunner:
-    def __init__(self, config, repository, line_load=None, provider_factory: Callable = make_provider,
+    def __init__(self, config, repository: "RunnerRepository", line_load=None, provider_factory: Callable = make_provider,
                  clock: Callable[[], float] = time.time, spawn: Optional[Callable] = None,
                  offset_source: Callable[[], int] = lambda: secrets.randbelow(86400),
                  notify_slow: Optional[Callable[..., None]] = None, wan_reader: Optional[Reader] = None):

@@ -12,6 +12,8 @@
 // group of drops is shown whole or not at all, so a load that leaves an outage with drops not loaded yet (one that straddles
 // the start of the range) goes on loading older incidents until they are (or the cap, or the end of the list).
 
+import { getJson, request } from '../../js/api.js';
+
 const PAGE = 50;
 const RANGE_MAX = 5000; // what one request answers (api/incidents.py RANGE_MAX)
 export const CAP = RANGE_MAX; // the most incidents the list holds (the server's offset reaches this far)
@@ -29,25 +31,22 @@ let waiting = 0;
 // Incidents that overlap [since, until] newest first, `offset` newer ones skipped. since 0: the newest of all (a page).
 const get = async (since, limit, { until = null, offset = 0 } = {}) => {
   const q = `since=${Math.floor(since)}&limit=${limit}&fields=list${until === null ? '' : `&until=${Math.ceil(until)}`}${offset ? `&offset=${offset}` : ''}`;
-  const res = await fetch(`/api/incidents?${q}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return getJson(`/api/incidents?${q}`);
 };
 
 // The real number of incidents (GET /api/incidents/count); null when the server does not say.
 const counts = async () => {
   try {
-    const res = await fetch('/api/incidents/count');
-    return res.ok ? await res.json() : null;
+    const { ok, data } = await request('/api/incidents/count');
+    return ok ? data : null;
   } catch { return null; }
 };
 
 // The outages that overlap the last `hours` (at least a week); null on any failure (the card then lists incidents alone).
 const readOutages = async (hours) => {
   try {
-    const res = await fetch(`/api/outages?hours=${hours}&limit=5000`);
-    if (!res.ok) return null;
-    const body = await res.json();
+    const { ok, data: body } = await request(`/api/outages?hours=${hours}&limit=5000`);
+    if (!ok) return null;
     return Array.isArray(body.outages) ? body.outages : null;
   } catch { return null; }
 };

@@ -15,9 +15,9 @@ import { oldestStored } from './oldest.js';
 import { settingsValues, val } from './settings-values.js';
 
 const DAY = 86400;
-export const DEFAULT_RETENTION_DAYS = 180;
+const DEFAULT_RETENTION_DAYS = 180;
 // "Keep forever" (incidents: 0): All then reaches the oldest stored row; the longest range a route answers is 3650 days.
-export const FOREVER_DAYS = 3650;
+const FOREVER_DAYS = 3650;
 
 // Live is the latency card's 60 s feed (no window). Ids are what the cards and settings (display.default_latency_range) call them.
 export const RANGES = [
@@ -30,10 +30,9 @@ export const RANGES = [
   { id: '90d', seconds: 90 * DAY, short: '90 d', words: 'Last 90 days' }
 ];
 const BY_ID = new Map(RANGES.map((r) => [r.id, r]));
-export const rangeById = (id) => BY_ID.get(id) || null;
 
 // The setting that says how long each kind of data is kept (settings values, GET /api/settings/values).
-export const RETENTION_KEYS = {
+const RETENTION_KEYS = {
   probes: 'database.latency_retention_days', // latency, target history, uptime strips, "When it breaks", report
   router: 'database.router_retention_days', // router history, client counts
   mesh: 'database.mesh_retention_days',
@@ -50,7 +49,7 @@ export function retentionDays(kind, values = settingsValues()) {
 }
 
 // "All · 180 d", "All · 1 y" (a whole number of years), "All" when the data is kept forever.
-export function allWords(days) {
+function allWords(days) {
   if (!days) return 'All';
   return days % 365 === 0 ? `All · ${days / 365} y` : `All · ${days} d`;
 }
@@ -116,12 +115,6 @@ export function stepWords(seconds) {
   return `${seconds} s`;
 }
 
-// The option of an id (or of a window in seconds), or the nearest one a chart offers: a remembered choice may not be
-// offered any longer (a shorter retention was set).
-export function pickRange(options, id, fallback) {
-  return options.find((o) => o.id === id) || options.find((o) => o.id === fallback) || options[0] || null;
-}
-
 const sig = (options, extra) => JSON.stringify([options.map((o) => [o.id, o.words]), extra || null]);
 
 function build(select, options, value, extra) {
@@ -144,7 +137,7 @@ function build(select, options, value, extra) {
 
 // A new control: <span class="range-pick"><label class="sr-only">Range</label><select class="input range-select">.
 // `action`: the data-change name the card registered; `extra`: {id, words} of a state shown when `value` is it.
-export function rangeSelect({ options, value, action, label = 'Range', id, extra }) {
+function rangeSelect({ options, value, action, label = 'Range', id, extra }) {
   const host = document.createElement('span');
   host.className = 'range-pick';
   const sel = document.createElement('select');

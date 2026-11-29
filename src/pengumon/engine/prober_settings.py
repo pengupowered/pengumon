@@ -17,6 +17,17 @@ _MS = dict(ge=0, le=10000)  # a hop color level, ms
 DNS_RECORD_TYPES = ("A", "AAAA", "CNAME", "MX", "NS", "TXT")
 HISTORY_PROBES = 60  # the probes the prober keeps per target (TargetStats.recent_latencies): about the last minute
 DEFAULT_WINDOW_PROBES = 10  # the default of classifier.window_probes: the last probes loss and latency are judged over
+STAGGER_SECONDS = 0.025  # the gap between the starts of one round's probes (NetworkProber.execute_probe_round)
+
+
+def round_stagger(probes: int, interval: Optional[float], base: float = STAGGER_SECONDS) -> float:
+    """The gap between the starts of a round's `probes` probes: `base`, or less when the round is so long a path that
+    the last probe would start more than half way into the round (`interval`; None: no limit). At 25 ms a 1 s round fits
+    20 probes before the gap shrinks; without the limit a path of more than about 35 hops could not finish a round in
+    a second (the path editor allows 64)."""
+    if not interval or interval <= 0 or probes <= 0:
+        return base
+    return min(base, 0.5 * interval / probes)
 
 
 class HopStatusConfig(BaseModel):

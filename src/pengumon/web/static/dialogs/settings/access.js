@@ -19,7 +19,7 @@ import { copyText } from '../../js/clipboard.js';
 import { escapeHtml } from '../../js/escape.js';
 import { icon } from '../../js/dom.js';
 import { suggestPassword } from '../../js/password.js';
-import { detailText } from './problems.js';
+import { detailText, request } from '../../js/api.js';
 import { S, watchDraft } from './store.js';
 
 let access = null; // GET /api/access
@@ -34,9 +34,9 @@ let busy = false;
 
 // `keep`: what the rows show stays (a shown password, an open editor); a sign-in elsewhere on the page only refreshes it.
 export async function loadAccess(keep = false) {
-  const res = await fetch('/api/access', { cache: 'no-store' });
+  const res = await request('/api/access', { cache: 'no-store' });
   if (!res.ok) throw new Error(res.status === 503 ? 'Settings are not ready yet. Try again in a moment.' : `/api/access answered ${res.status}.`);
-  access = await res.json();
+  access = res.data;
   if (!keep) forgetSecrets();
 }
 
@@ -179,10 +179,9 @@ const redraw = (focus) => redrawRow('setAccess', inner(), focus);
 const redrawToken = (focus) => redrawRow('setReadToken', tokenInner(), focus);
 
 async function send(method, url, body) {
-  const res = await holdSignIn(() => fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }));
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(detailText(data?.detail, `The server answered ${res.status}.`)); // (a 422 detail is a list)
-  return data;
+  const res = await holdSignIn(() => request(url, { method, ...(body ? { json: body } : {}), lenient: true }));
+  if (!res.ok) throw new Error(detailText(res.detail, `The server answered ${res.status}.`)); // (a 422 detail is a list)
+  return res.data;
 }
 
 // Runs a change of the sign-in; the header's Sign out follows a password change (/api/info again). What was typed stays

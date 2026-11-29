@@ -334,6 +334,25 @@ async def test_the_login_is_never_followed_to_another_host(monkeypatch):
     assert hosts == ["192.168.100.1"]  # the other host never got the user name and password
 
 
+@pytest.mark.parametrize("url, location", [
+    ("http://192.168.100.1", "http://192.168.100.1:8080/check.jst"),  # another port
+    ("http://192.168.100.1:8080", "https://192.168.100.1:8443/check.jst"),
+    ("http://192.168.100.1:8080", "http://192.168.100.1/check.jst"),
+])
+async def test_the_login_is_never_followed_to_another_port(monkeypatch, url, location):
+    """Review 4, I2: the same host on another port can be another service (as for webhooks)."""
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        return httpx.Response(307, headers={"Location": location})
+
+    _real_client_over(monkeypatch, handler)
+    with pytest.raises(DriverError) as raised:
+        await XfinityXbDriver(url, "admin", "pw").poll()
+    assert raised.value.kind == "protocol" and len(seen) == 1
+
+
 async def test_a_redirect_to_https_on_the_same_host_is_followed_but_https_never_goes_down_to_http(monkeypatch):
     gateway = Gateway()
     seen = []

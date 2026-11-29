@@ -59,3 +59,29 @@ async def test_a_healthy_buffer_is_never_cut(tmp_path, monkeypatch):
     await repo.initialize()
     await repo.insert_samples(_samples(500, time.time() - 600))  # (a back-fill: written at the next flush)
     assert len(repo._sample_buffer) == 500
+
+
+@pytest.mark.asyncio
+async def test_samples_are_committed_every_30_seconds_by_default(tmp_path, monkeypatch):
+    """30 s, not 10 s (performance review F3): about 40 % fewer bytes written on the probe path."""
+    from pengumon.db.core import SAMPLE_FLUSH_SECONDS
+
+    assert SAMPLE_FLUSH_SECONDS == 30.0
+    from types import SimpleNamespace
+
+    clock = [1000.0]
+    repo = DatabaseRepository(db_path=str(tmp_path / "p.db"))
+    await repo.initialize()
+    assert repo.sample_flush_seconds == 30.0
+    # only db.probes' clock is moved (the event loop keeps the real one)
+    monkeypatch.setattr(probes, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+    repo._last_flush = 1000.0
+    t0 = time.time()
+    for second in range(30):  # 29.x s after the last flush: still in memory
+        clock[0] = 1000.0 + second + 0.5
+        await repo.insert_samples(_samples(1, t0 + second))
+    assert len(repo._sample_buffer) == 30
+    clock[0] = 1030.0
+    await repo.insert_samples(_samples(1, t0 + 30))
+    assert repo._sample_buffer == []
+    await repo.close()

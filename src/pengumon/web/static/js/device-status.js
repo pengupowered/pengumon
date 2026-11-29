@@ -22,7 +22,10 @@ export function errorOf(snap, device) {
   return {
     tone: unset ? 'unset' : 'crit',
     icon: unset ? 'lock' : 'warn',
-    title: unset ? 'Not set up yet' : `No reading from ${device.host || device.id}`,
+    // (password_hold "enter_again": a save moved the device, so its saved password was removed: it is only sent where
+    // it was entered; "confirm_in_setup": the environment's goes here once the same password is typed in Set up. The
+    // text says which.)
+    title: unset ? (device.password_hold === 'enter_again' ? 'Needs the password again' : device.password_hold === 'confirm_in_setup' ? 'Confirm the password' : 'Not set up yet') : `No reading from ${device.host || device.id}`,
     text: snap.error_message || (unset ? 'Enter the admin password to start reading this device.' : 'The device did not answer.'),
     setup: device.needs_sign_in === false ? null
       : { action: 'openDeviceSetup', arg: device.id, needsEdit: true, label: unset ? 'Set up' : 'Check the sign-in', icon: 'settings', primary: unset }

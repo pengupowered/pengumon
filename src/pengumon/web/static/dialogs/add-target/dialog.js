@@ -9,6 +9,7 @@ import { hostProblem } from '../../js/host.js';
 import { icon } from '../../js/dom.js';
 import { initTargets } from '../../js/targets.js';
 import { slug } from '../../js/format.js';
+import { request } from '../../js/api.js';
 
 const ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const FIELDS = ['name', 'address', 'id'];
@@ -98,7 +99,7 @@ function serverProblems(detail) {
   return { found, rest };
 }
 
-export async function handleAddTarget(e) {
+async function handleAddTarget(e) {
   e.preventDefault();
   banner('');
   FIELDS.forEach((f) => touched.add(f));
@@ -109,18 +110,16 @@ export async function handleAddTarget(e) {
   button.disabled = true;
   label.textContent = 'Adding…';
   try {
-    const res = await fetch('/api/targets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: value('id'), name: value('name'), address: value('address'), category: $('targetCategory').value, family: Number($('targetFamily').value), type: 'icmp', enabled: true })
+    const res = await request('/api/targets', {
+      json: { id: value('id'), name: value('name'), address: value('address'), category: $('targetCategory').value, family: Number($('targetFamily').value), type: 'icmp', enabled: true },
+      parse: false
     });
     if (res.ok) {
       await initTargets(); // the new name and color for the matrix and the charts
       clear();
       closeModal('addTargetModal');
     } else {
-      const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-      const { found, rest } = serverProblems(err.detail);
+      const { found, rest } = serverProblems(res.detail ?? `HTTP ${res.status}`);
       Object.entries(found).forEach(([field, msg]) => show(field, msg));
       if (rest.length) banner(`${icon('warn')}<div><b>The target was not added</b>${rest.map(escapeHtml).join(' ')}</div>`);
       const first = FIELDS.find((f) => found[f]);

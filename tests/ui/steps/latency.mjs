@@ -180,6 +180,46 @@ export const steps = [
     ok(`every message the panels got (counters and windows) equals the full socket's (${r.same} of ${r.compared} compared)`, r.compared >= 6 && r.same === r.compared);
   }],
 
+  ["the page's socket is slim: after its first message a target carries no fixed field, and the panels still get whole targets, equal to a full socket's", async ({ moduleUrl, ok, page, until }) => {
+    // (the steps' socket stand-in puts the fixed fields back unless this opts in: sessionStorage.smokeSlim)
+    await page.evaluate(() => sessionStorage.setItem("smokeSlim", "1"));
+    await page.reload({ waitUntil: "load" });
+    await until(() => window.__smokeSockets.some((s) => s.readyState === 1));
+    const r = await page.evaluate(async (bu) => {
+      const { bus } = await import(bu);
+      const own = window.__smokeSockets.filter((s) => s.readyState === 1).at(-1);
+      const raw = [];
+      own.addEventListener("message", (e) => raw.push(JSON.parse(e.data)));
+      const same = (t) => JSON.stringify(Object.entries(t).sort());
+      const full = new Map(); // timestamp -> {target id: the target} as a plain socket got it
+      const plain = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`);
+      plain.addEventListener("message", (e) => { const d = JSON.parse(e.data); full.set(d.timestamp, Object.fromEntries(d.targets.map((t) => [t.target_id, same(t)]))); });
+      const seen = new Map(); // timestamp -> {target id: the target} the panels get (bus "message")
+      bus.subscribe("message", (d) => seen.set(d.timestamp, Object.fromEntries(d.targets.map((t) => { const { recent_latencies: w, ...rest } = t; return [t.target_id, same({ ...rest })]; }))));
+      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+      await wait(3000);
+      const before = raw.length;
+      own.send('{"resync":true}'); // a request for the whole state brings the fixed fields again
+      await wait(3500);
+      plain.close();
+      const slimFrames = raw.filter((d) => d.targets.length && d.targets.every((t) => t.name === undefined && t.address === undefined && t.color === undefined)).length;
+      const compared = [...seen].filter(([ts]) => full.has(ts));
+      // the plain socket's targets carry their window too: compare without it
+      const strip = (text) => same(Object.fromEntries(JSON.parse(text).filter(([k]) => k !== "recent_latencies")));
+      const equal = compared.filter(([ts, byId]) => Object.entries(byId).every(([id, text]) => text === strip(full.get(ts)[id]))).length;
+      return { frames: raw.length, wholeAfterAsk: raw.slice(before).filter((d) => d.targets.length && d.targets.every((t) => ["name", "address", "color", "probe_note"].every((k) => k in t))).length, slimFrames, compared: compared.length, equal,
+        names: window.__smokeSockets.length > 0 && [...document.querySelectorAll("#pathChain .node-kind")].map((e) => e.textContent).join(">"), url: own.url };
+    }, await moduleUrl("bus.js"));
+    ok(`the page asked for the slim stream (${r.url})`, /[?&]delta=1&slim=1$/.test(r.url));
+    ok(`the messages carry no fixed field (${r.slimFrames} of ${r.frames})`, r.frames >= 4 && r.slimFrames >= r.frames - 2);
+    ok(`a request for the whole state brings them (${r.wholeAfterAsk} message)`, r.wholeAfterAsk >= 1);
+    ok(`the targets the panels got (all their fields but the window) equal a full socket's (${r.equal} of ${r.compared} compared)`, r.compared >= 4 && r.equal === r.compared);
+    ok(`the path nodes are drawn with their names (${r.names})`, r.names === "Router>Gateway>Internet");
+    await page.evaluate(() => sessionStorage.removeItem("smokeSlim"));
+    await page.reload({ waitUntil: "load" });
+    await until(() => window.__smokeSockets.some((s) => s.readyState === 1));
+  }],
+
   ["a view model's tooltips read the data it was made from, not the live chart's (a fixture's tooltips show no live data)", async ({ eq, moduleUrl, ok, page }) => {
     const said = await page.evaluate(async (u) => {
       const { present } = await import(u);
@@ -235,9 +275,9 @@ export const steps = [
 
   ["time ranges switch the main chart: Live, 15 m, 1 h, 24 h, 7 d, 30 d, 90 d, All, each a rolling window ending now", async ({ chooseRange, eq, forgetRequests, ok, page, rangeState, requestsTo, until, waitText }) => {
     eq("the card offers the ranges in this order", (await rangeState("#timeRangeButtons")).words.join(","), "Live,Last 15 minutes,Last hour,Last 24 hours,Last 7 days,Last 30 days,Last 90 days,All · 180 d");
-    // the range, the words over the chart, the bucket the request names (7 d and 30 d keep about 700 points a line; past 30 d the
+    // the range, the words over the chart, the bucket the request names (24 h, 7 d and 30 d keep about 700 points a line; past 30 d the
     // width is a nice step that gives at most 800)
-    for (const [id, arg, label, bucket] of [["1h", "3600", "last 1 h · avg per 10 s", "10"], ["15m", "900", "last 15 min · avg per 2 s", "2"], ["24h", "86400", "last 24 h · avg per 1 min", "60"],
+    for (const [id, arg, label, bucket] of [["1h", "3600", "last 1 h · avg per 10 s", "10"], ["15m", "900", "last 15 min · avg per 2 s", "2"], ["24h", "86400", "last 24 h · avg per 2 min", "120"],
       ["7d", "604800", "last 7 d · avg per 15 min", "900"], ["30d", "2592000", "last 30 d · avg per 1 h", "3600"],
       ["90d", "7776000", "last 90 d · avg per 3 h", "10800"]]) {
       await chooseRange("#timeRangeButtons", id);

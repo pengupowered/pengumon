@@ -5,6 +5,8 @@ import { registerActions } from '../../js/dispatch.js';
 import { bus } from '../../js/bus.js';
 import { keepKeyboard, openModal } from '../../js/modal.js';
 import { setBadge } from '../../js/dom.js';
+import { refreshSettingsValues, saveSettingValues } from '../../js/settings-values.js';
+import { request as apiRequest } from '../../js/api.js';
 
 // localStorage can throw (site data blocked, some embedded views): the choices then last for the page only
 const store = {
@@ -42,11 +44,17 @@ async function loadServerChannels() {
   if (!list || !text || !button) return;
   const request = ++channelsRequest;
   let channels = null;
+  let newDevices = null;
   try {
-    const res = await fetch('/api/notifications');
-    if (res.ok) channels = (await res.json()).channels || [];
+    const res = await apiRequest('/api/notifications');
+    if (res.ok) {
+      const body = res.data;
+      channels = body.channels || [];
+      newDevices = body.new_devices || null;
+    }
   } catch (_) { /* shown as "could not be read" below */ }
   if (request !== channelsRequest) return; // a newer opening asked since
+  showNewDevices(newDevices);
   list.replaceChildren();
   button.hidden = !channels || channels.length === 0;
   document.getElementById('alServerResult').textContent = '';
@@ -62,6 +70,39 @@ async function loadServerChannels() {
   }
 }
 
+// The New devices block (clients/seen.py): shown when a router lists its clients; its two switches are the settings
+// alerts.new_devices.enabled and .follow_quiet_hours, saved to the server like the Settings page saves them.
+function showNewDevices(info) {
+  const section = document.getElementById('alNewDevices');
+  if (!section) return;
+  section.hidden = !info || !info.available;
+  if (section.hidden) return;
+  document.getElementById('alNewOn').checked = !!info.enabled;
+  document.getElementById('alNewQuiet').checked = !!info.follow_quiet_hours;
+  document.getElementById('alNewResult').textContent = '';
+  document.getElementById('alNewDetails').textContent = info.details === 'full'
+    ? 'Sent to the server channels above, with full details: name, maker, address, IP, band and node.'
+    : 'Sent to the server channels above with the maker and the last 4 characters of the address only (Settings > Privacy, and a password under Settings > Sign-in).';
+}
+
+async function setNewDeviceAlerts(el) {
+  const out = document.getElementById('alNewResult');
+  const request = channelsRequest; // (the sequence guard: a reopening while saving shows what the server then says)
+  el.disabled = true;
+  out.textContent = 'Saving…';
+  try {
+    const res = await saveSettingValues({ [`alerts.new_devices.${el.dataset.arg}`]: el.checked });
+    if (!res.ok) throw new Error(String(res.status));
+    if (request === channelsRequest) out.textContent = 'Saved.';
+    refreshSettingsValues();
+  } catch (e) {
+    el.checked = !el.checked;
+    if (request === channelsRequest) out.textContent = `Not saved (${e.message === 'Failed to fetch' ? 'no answer' : e.message}).`;
+  } finally {
+    el.disabled = false;
+  }
+}
+
 // "Send a test": one message through every server channel, and what each one answered.
 async function sendServerTest() {
   const button = document.getElementById('btnServerTest');
@@ -69,8 +110,8 @@ async function sendServerTest() {
   button.disabled = true;
   out.textContent = 'Sending…';
   try {
-    const res = await fetch('/api/notifications/test', { method: 'POST' });
-    const body = res.ok ? await res.json() : null;
+    const res = await apiRequest('/api/notifications/test', { method: 'POST' });
+    const body = res.ok ? res.data : null;
     out.textContent = body ? body.channels.map((c) => `${c.name}: ${c.ok ? 'delivered' : `not delivered, ${c.detail || 'the reason is unknown'}`}`).join('; ')
       : `The test could not be sent (${res.status}).`;
   } catch (_) {
@@ -81,7 +122,7 @@ async function sendServerTest() {
 }
 
 // The pop-up switch (shown once the browser allows notifications).
-export function setNotificationsEnabled(on) {
+function setNotificationsEnabled(on) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   notificationsEnabled = on;
   store.set('pengumon_notify', on);
@@ -147,7 +188,7 @@ function explain(text) {
   if (help) help.textContent = text;
 }
 
-export function requestDesktopPermission() {
+function requestDesktopPermission() {
   if (!("Notification" in window)) {
     explain('This browser has no desktop notifications. The sound below works here.');
     return;
@@ -166,7 +207,7 @@ export function requestDesktopPermission() {
   });
 }
 
-export function setAlertOption(kind, on) {
+function setAlertOption(kind, on) {
   if (!ALERT_KINDS[kind]) return;
   store.set(ALERT_KINDS[kind], on);
 }
@@ -183,7 +224,7 @@ export function toggleSoundAlerts() {
 
 let lastNotificationTime = 0;
 
-export function sendTestNotification() {
+function sendTestNotification() {
   if ("Notification" in window && Notification.permission === "granted") {
     try {
       const notif = new Notification("Pengumon test alert", {
@@ -203,7 +244,7 @@ export function sendTestNotification() {
   }
 }
 
-export function checkNotificationTrigger(diagnosis) {
+function checkNotificationTrigger(diagnosis) {
   if (!previousDiagnosisStatus) {
     previousDiagnosisStatus = diagnosis.status;
     return;
@@ -332,7 +373,7 @@ export function playAlertSound(type, isTest = false) {
   }
 }
 
-export function updateNotifyButton() {
+function updateNotifyButton() {
   const btn = document.getElementById('btnNotify');
   if (!btn) return;
   const isWebActive = (notificationsEnabled && "Notification" in window && Notification.permission === "granted");
@@ -357,7 +398,8 @@ registerActions('click', {
   playAlertSound: (el) => playAlertSound(el.dataset.arg, el.dataset.arg2 === 'true')
 });
 registerActions('change', {
-  setAlertOption: (el) => setAlertOption(el.dataset.arg, el.checked)
+  setAlertOption: (el) => setAlertOption(el.dataset.arg, el.checked),
+  setNewDeviceAlerts: (el) => setNewDeviceAlerts(el)
 });
 
 updateNotifyButton();

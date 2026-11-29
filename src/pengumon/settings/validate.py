@@ -8,13 +8,16 @@ live config, the environment, the secret slots) and returns a `Validation` that 
 
 import asyncio
 import copy
+import hmac
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from pydantic import ValidationError
 
+from pengumon import secret_binding as binding
 from pengumon.config import AppConfig
+from pengumon.observability import get_logger
 from pengumon.devices.validation import validate_devices
 from pengumon.notify.settings import SECRET_PREFIX, http_url, webhook_id
 from pengumon.secrets import slot_env_var, slot_path
@@ -29,6 +32,7 @@ from pengumon.settings.plain import plain
 from pengumon.web.settings import theme_warnings
 
 SECRET_MAX_CHARS = 4096
+_log = get_logger("pengumon.settings")
 RETENTION_WARN_DAYS = 7
 
 
@@ -47,6 +51,15 @@ class ValidationContext:
     # candidate(document, secret, problems): the document as a config mapping, a webhook's URL from `secret(slot)`
     secret_value: Callable[[str], Optional[str]]         # a secret slot's value, from its sources
     slots: Callable[[Optional[SettingsDocument]], List[str]]  # the secret slots a document uses
+    # a secret slot's source: "env", "secret_file", "secrets_file" or None (who may only confirm it, not write it)
+    secret_source: Callable[[str], Optional[str]] = lambda slot: None
+    # a save compares a value typed for such a secret with it (counted by binding.CONFIRM_GUARD); validation alone does
+    # not, so it answers no guesses
+    compare_confirmations: bool = False
+    source_key: Callable[[str], Optional[str]] = lambda slot: None  # the slot's record key (SourcePins)
+    # the save came with the right current password (a password is set): a confirmation the wrong-guess lock holds
+    # back goes through (the owner is not locked out by someone else's guesses)
+    owner_confirmed: bool = False
 
 
 @dataclass
@@ -58,7 +71,15 @@ class Validation:
     secret_updates: Dict[str, Any] = field(default_factory=dict)
     secret_removals: List[Tuple[str, ...]] = field(default_factory=list)
     slots: Set[str] = field(default_factory=set)  # slots written or cleared
+    # slots whose value comes from the environment or a secret file and was typed the same: the owner confirms it for
+    # where the save points it (SettingsManager._check_places); nothing is stored for them
+    confirmed: Set[str] = field(default_factory=set)
+    detail: Optional[str] = None  # the refusal's sentence when it is not the usual one (a stale address: 409)
+    locked: Set[str] = field(default_factory=set)  # slots the wrong-guess lock held back (429; nothing compared)
     status: int = 422
+    config: Optional[AppConfig] = None  # the candidate as a config, when it is one
+    # what the save changes that needs the current password while one is in force (SettingsManager.places_moved)
+    moves: List[Dict[str, str]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -114,14 +135,39 @@ def _check_secrets(ctx: ValidationContext, secrets: Mapping[str, str], document:
         if path is None:
             out.errors.append({"where": where, "message": "no such secret"})
             continue
-        variable = slot_env_var(slot)
-        if variable and settings_env.env_value(variable, ctx.environ) is not None:
-            out.errors.append({"where": where, "message": f"set by the environment variable {variable}; "
-                                                          "change it there"})
-            out.status = 400
-            continue
         if not isinstance(value, str):
             out.errors.append({"where": where, "message": "must be text"})
+            continue
+        variable = slot_env_var(slot)
+        source = ctx.secret_source(slot)
+        pinned = variable and settings_env.env_value(variable, ctx.environ) is not None
+        if pinned or source == "secret_file":
+            # A header secret or the ntfy token typed the same as the environment's or the secret file's confirms it
+            # for where this save points it (pengumon.secret_binding); anything else is changed there, not here.
+            given = value.strip()
+            known = ctx.secret_value(slot)
+            confirmable = slot == "ntfy.token" or slot.startswith("webhook_header.")
+            where_from = (f"the environment variable {variable}" if pinned else
+                          f"the secret file pengumon_webhook_{slot[len('webhook_header.'):]}")
+            if confirmable and given and known is not None:
+                if not ctx.compare_confirmations:
+                    continue  # (checked at Save: validation answers no guesses)
+                key = ctx.source_key(slot) or slot
+                if binding.CONFIRM_GUARD.locked(key) and not ctx.owner_confirmed:
+                    out.detail = binding.too_many_wrong(ctx.token_set())
+                    out.errors.append({"where": where, "message": out.detail})
+                    out.locked.add(slot)
+                    out.status = 429
+                    continue
+                if hmac.compare_digest(given.encode("utf-8"), known.encode("utf-8")):
+                    out.confirmed.add(slot)
+                    out.slots.add(slot)
+                    continue
+                binding.CONFIRM_GUARD.wrong(key, _log)
+            out.errors.append({"where": where, "message": (
+                f"not the value of {where_from}: type that same value to send it here, or change it there"
+                if confirmable and given else f"set by {where_from}; change it there")})
+            out.status = 400
             continue
         value = value.strip()
         if slot.startswith("webhook.") and slot[len("webhook."):-len(".url")] not in hook_ids and value:
@@ -134,7 +180,7 @@ def _check_secrets(ctx: ValidationContext, secrets: Mapping[str, str], document:
                 continue
             if slot.endswith(".url"):
                 try:
-                    http_url(value, "the address", allow_query=True)
+                    http_url(value, "the address", allow_query=True, local_link=False)
                 except ValueError as e:
                     out.errors.append({"where": where, "message": str(e)})
                     continue
@@ -358,6 +404,7 @@ async def validate(ctx: ValidationContext, values: Mapping[str, Any], lists: Map
     for entry in found:
         if (entry["where"], entry["message"]) not in known:
             out.errors.append(entry)
+    out.config = built
     if built is not None and not out.errors:
         # a value is stored as the model reads it ("40" as 40, " 22:00" as 22:00), not as it was sent
         for key in values:

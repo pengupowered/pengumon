@@ -609,3 +609,112 @@ def test_with_a_certificate_the_server_speaks_https_and_the_session_cookie_is_se
             server.kill()
     reader.join(timeout=5)
     assert "Serving HTTPS with the certificate" in "".join(lines)
+
+
+# --- the password's rules, and a secrets file that cannot be written -------------------------------------------------
+
+from pengumon.access.manager import MAX_LENGTH, MIN_LENGTH, check_password
+from pengumon.secrets import SECRETS_FILE_DAMAGED
+
+
+@pytest.mark.parametrize("text, detail", [
+    (None, "Enter a password."), (42, "Enter a password."), ("", "Enter a password."), ("   \t ", "Enter a password."),
+    ("seven77", f"at least {MIN_LENGTH} characters"), ("  seven77  ", f"at least {MIN_LENGTH} characters"),  # spaces do not count
+    ("x" * (MAX_LENGTH + 1), f"at most {MAX_LENGTH} characters"),
+    ("line\nbreak-password", "control characters"), ("tab\tin-the-middle", "control characters"),
+    ("nul\x00byte-password", "control characters"), ("delete\x7fcharacter", "control characters"),
+])
+def test_the_password_rules_refuse_with_the_reason(text, detail):
+    with pytest.raises(AccessRefused) as refused:
+        check_password(text)
+    assert refused.value.status == 422 and detail in refused.value.detail
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("e" * MIN_LENGTH, "e" * MIN_LENGTH), ("e" * MAX_LENGTH, "e" * MAX_LENGTH),
+    ("  correct-horse-battery \n", "correct-horse-battery"), ("with spaces inside it", "with spaces inside it"),
+    ("pässwörd-with-umlauts", "pässwörd-with-umlauts"),
+])
+def test_the_password_rules_keep_what_is_allowed_without_the_surrounding_spaces(text, kept):
+    assert check_password(text) == kept
+
+
+async def test_a_refused_password_changes_nothing_at_the_first_start_or_later(app_state, repo, tmp_path):
+    access = await _started(app_state, repo, tmp_path)
+    async with _client() as ac:
+        bad = await ac.post("/api/access/setup", json={"choice": "password", "password": "short"})
+        assert bad.status_code == 422 and "at least 8" in bad.json()["detail"]
+        assert access.pending and security_config.access_token == "" and not security_config.access_hash
+        me = _cookie(await ac.post("/api/access/setup", json={"choice": "password", "password": PASSWORD}))
+        ac.cookies.clear()
+        for password, detail in (("x" * 129, "at most 128"), ("line\nbreak-password", "control characters"), ("", "Enter")):
+            res = await ac.put("/api/access/password", json={"password": password, "current_password": PASSWORD},
+                               headers=me)
+            assert res.status_code == 422 and detail in res.json()["detail"], password
+    assert _holds(PASSWORD)  # still the old one
+
+
+async def _signed_in(app_state, repo, tmp_path):
+    access = await _started(app_state, repo, tmp_path)
+    await access.answer_setup("password", PASSWORD)
+    return access
+
+
+async def test_with_a_damaged_secrets_file_the_read_token_cannot_be_made_or_removed_when_the_start_found_it_so(
+        app_state, repo, tmp_path):
+    secrets_file = tmp_path / "secrets.json"
+    await repo.set_meta(SETUP_KEY, "password")
+    secrets_file.write_text('{"access_hash": ', encoding="utf-8")
+    access = await _started(app_state, repo, tmp_path)
+    assert access.source == "locked"
+    for call in (access.new_read_token, access.remove_read_token, lambda: access.set_password("another-password-1"),
+                 access.remove_password):
+        with pytest.raises(AccessRefused) as refused:
+            await call()
+        assert refused.value.status == 409 and refused.value.detail == SECRETS_FILE_DAMAGED
+    assert secrets_file.read_text(encoding="utf-8") == '{"access_hash": '  # never written over
+
+
+@pytest.mark.parametrize("change", ["new_read_token", "remove_read_token", "set_password", "remove_password"])
+async def test_a_secrets_file_damaged_after_the_start_refuses_every_change_and_leaves_the_sign_in_as_it_was(
+        change, app_state, repo, tmp_path, caplog):
+    """The file was fine at the start and is not now (a half-written copy, an editor): nothing is written over it, the
+    page is told why (500), and the password in force, the read token and the live connections are as they were."""
+    access = await _signed_in(app_state, repo, tmp_path)
+    token = await access.new_read_token()
+    digest, closed = security_config.read_token_hash, access._close_live.closed
+    secrets_file = tmp_path / "secrets.json"
+    secrets_file.write_text('{"access_hash": {"salt": ', encoding="utf-8")
+    call = {"new_read_token": access.new_read_token, "remove_read_token": access.remove_read_token,
+            "set_password": lambda: access.set_password("another-password-1"),
+            "remove_password": access.remove_password}[change]
+    with pytest.raises(AccessRefused) as refused:
+        await call()
+    assert refused.value.status == 500 and refused.value.detail == SECRETS_FILE_DAMAGED
+    assert secrets_file.read_text(encoding="utf-8") == '{"access_hash": {"salt": '
+    assert _holds(PASSWORD) and security_config.read_token_hash == digest == read_token_digest(token)
+    assert access.source == "stored" and access._close_live.closed == closed
+
+
+@pytest.mark.parametrize("change", ["new_read_token", "set_password", "remove_password", "remove_read_token"])
+async def test_a_secrets_file_that_cannot_be_written_refuses_the_change_in_plain_words(
+        change, app_state, repo, tmp_path, monkeypatch, caplog):
+    import logging
+    import pengumon.secrets as secrets_module
+    access = await _signed_in(app_state, repo, tmp_path)
+    await access.new_read_token()
+    digest, before = security_config.read_token_hash, (tmp_path / "secrets.json").read_text(encoding="utf-8")
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(secrets_module, "write_secrets", refuse)
+    call = {"new_read_token": access.new_read_token, "remove_read_token": access.remove_read_token,
+            "set_password": lambda: access.set_password("another-password-1"),
+            "remove_password": access.remove_password}[change]
+    with caplog.at_level(logging.ERROR, logger="pengumon.access"), pytest.raises(AccessRefused) as refused:
+        await call()
+    assert refused.value.status == 500 and "could not be written, so nothing was changed" in refused.value.detail
+    assert (tmp_path / "secrets.json").read_text(encoding="utf-8") == before
+    assert _holds(PASSWORD) and security_config.read_token_hash == digest and access.source == "stored"
+    assert any("secrets.json could not be written: PermissionError" in r.getMessage() for r in caplog.records)
+    assert "Permission denied" not in refused.value.detail  # the page says what to do, not the system's words

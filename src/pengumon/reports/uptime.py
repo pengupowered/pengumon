@@ -2,16 +2,17 @@
 
 import time
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone, tzinfo
+from datetime import date, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 
 from pengumon.incidents.taxonomy import is_service_kind
 from pengumon.probe_interval import UPTIME_MAX_MIN_PROBES, uptime_min_probes
 from pengumon.reports.queries import block_stats, oldest_probe_time
-from pengumon.reports.common import _canonical_order, _targets
+from pengumon.reports.common import canonical_order, config_targets
 from pengumon.reports.settings import UptimeConfig
 from pengumon.timeofday import utc_offset, zone_name
-from pengumon.windows import day_cells, week_cells
+from pengumon.time_windows import day_cells, week_cells
+from pengumon.reports.repository_views import UptimeRepository
 
 
 # block seconds, number of blocks ("1h" is only for the MCP report; "7d", "30d" and "90d": the window in days; its cells
@@ -48,7 +49,7 @@ def block_status(sent: int, ok: int, dead_minutes: int, levels: Optional[UptimeC
     return "ok"
 
 
-async def build_uptime(repository, config, window: str = "24h", now: Optional[float] = None,
+async def build_uptime(repository: "UptimeRepository", config, window: str = "24h", now: Optional[float] = None,
                        tz: tzinfo = timezone.utc) -> Dict[str, Any]:
     """Availability strips for every target: `cells` has one status per block, oldest first. "24h": the 96 blocks of 15
     min (the MCP report's "1h": the last 4) that end with the one that contains now. "7d" and "30d": the window is the last 7 or 30 days ending now (at the
@@ -113,8 +114,8 @@ async def build_uptime(repository, config, window: str = "24h", now: Optional[fl
     levels = uptime_levels(config)  # read now: the levels in force for this request
     # a block's probes follow the interval in force now; a day cell cut by the window is still judged as a whole day's
     min_probes = uptime_min_probes(block_seconds, getattr(getattr(config, "prober", None), "interval_seconds", 1.0))
-    cfg_targets = _targets(config)
-    order = _canonical_order(cfg_targets)
+    cfg_targets = config_targets(config)
+    order = canonical_order(cfg_targets)
     names = {t.id: t.name for t in cfg_targets}
     ids = sorted(by_target, key=lambda t: order.index(t) if t in order else len(order))
     targets = []

@@ -8,15 +8,16 @@ YAML; Import reads such a file back.
 
 - It holds the **listen address, the port and the database path** (`server.host`, `server.port`, `database.db_path`);
   these are read at every start.
-- **The probe interval is a setting since 0.28** (Settings > Probing > Probe every: 1, 2, 5, 10, 30 or 60 s). The first
-  start of 0.28 stores the `prober.interval_seconds` that `config.yaml` sets, once, moved to the nearest of those choices
+- **The probe interval is a setting** (Settings > Probing > Probe every: 1, 2, 5, 10, 30 or 60 s). The first
+  start stores the `prober.interval_seconds` that `config.yaml` sets, once, moved to the nearest of those choices
   (the log says so when it moved); after that the file's value is ignored and the log says that too. In Settings >
   Import it is a normal setting.
-- It is the **bootstrap of the first import**: on the first start of 0.21 or later, Pengumon copies the other
+- It is the **bootstrap of the first import**: on the first start, Pengumon copies the other
   sections of the file into the Settings page, once.
 - After that, **edits to any other part of `config.yaml` are ignored**, and the startup log says so
   (`config.yaml is ignored for settings (managed in the dashboard since <date>)`, with the number of keys that differ).
   Change them on the Settings page. Details: [The other settings](#the-other-settings-managed-in-the-dashboard).
+  Every setting, with its key, default, range and meaning: [settings-reference.md](settings-reference.md).
 
 A new install needs no `config.yaml` at all. `config.example.yaml` is the tracked template for the first import; copy it
 to `config.yaml` (git-ignored) only if you want to start with devices or service checks already listed. Devices,
@@ -46,7 +47,44 @@ the compose files behave as before. Outside a container the default is this comp
 the data directory and the listen address, and the fix when ICMP is not permitted ([probing.md](probing.md)).
 
 `pengumon backup [--to DIR]` copies the database (a consistent snapshot, safe while Pengumon runs), `secrets.json` and
-`sessions.json` into a timestamped folder (default `<data directory>/backups/`). `pengumon version` prints the version.
+`sessions.json` into a timestamped folder (default `<data directory>/backups/`). `pengumon restore <folder>` puts such a
+folder back ([install.md](install.md#restoring-a-backup)). Before it upgrades a database Pengumon makes a backup of its
+own; `PENGUMON_SKIP_UPGRADE_BACKUP=1` turns that off ([install.md](install.md#automatic-backup-before-an-upgrade)).
+`pengumon version` prints the version.
+
+## Environment variables
+
+Every `PENGUMON_*` variable Pengumon reads, in one table. A variable that is empty counts as unset. "In compose" says
+whether `docker-compose.yml` and `compose.release.yaml` pass it into the container from your shell or the `.env` file
+next to them; for the others, add a line to the `environment:` list of an override file
+([security.md](security.md#settings)). Variables that only the maintainer's scripts and the tests read
+(`scripts/deploy.sh`, `scripts/test.sh`, `scripts/install.sh`) are not listed.
+
+| Variable | Default | What it does | In compose |
+|---|---|---|---|
+| `PENGUMON_DATA` | per system (see above) | The data directory: database, `secrets.json`, `sessions.json`, `backups/`. | set by the image |
+| `PENGUMON_CONFIG` | `<data directory>/config.yaml` | The config file read for the bootstrap keys and the one-time import. | set by the image |
+| `PENGUMON_HOST` | `127.0.0.1` | Listen address; wins over `server.host`. `0.0.0.0` reaches the dashboard from the LAN (set a password). | yes (`0.0.0.0`) |
+| `PENGUMON_PORT` | `8000` | Listen port; wins over `server.port`. | yes |
+| `PENGUMON_ACCESS_TOKEN` | none | The dashboard password; wins over the one set on the Settings page ([security.md](security.md)). | yes |
+| `PENGUMON_VIEW_WITHOUT_TOKEN` | the Settings page decides (off) | `1`: others may look but not change anything; `0`: off. Does nothing without a password. | yes |
+| `PENGUMON_SESSION_MAX_AGE_DAYS` | `30` | How long a sign-in lasts; 1 hour (0.0417) to 400 days. | yes |
+| `PENGUMON_ALLOWED_HOSTS` | none | Extra host names the dashboard may be reached under, comma separated (`.example.net` matches subdomains). | yes |
+| `PENGUMON_ALLOWED_ORIGINS` | none | Extra origins allowed to send state-changing requests and open the websocket. | yes |
+| `PENGUMON_MAX_BODY_BYTES` | `262144` | The request body limit. | yes |
+| `PENGUMON_COOKIE_SECURE` | off | `1` when a reverse proxy serves the dashboard over HTTPS: marks the session cookie `Secure`. | yes |
+| `PENGUMON_TRUSTED_PROXIES` | none (headers ignored) | Addresses or networks of a reverse proxy whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. | yes |
+| `PENGUMON_TLS_CERT`, `PENGUMON_TLS_KEY` | none | HTTPS with your own certificate: a PEM certificate and its key, both or neither ([security.md](security.md#https)). | yes |
+| `PENGUMON_LOG_LEVEL` | `info` | Root log level; wins over `server.log_level`. | no |
+| `PENGUMON_LOG_LEVELS` | none | Per-logger levels, for example `pengumon.drivers=debug`; wins over `server.log_levels`. | no |
+| `PENGUMON_LOG_FORMAT` | `text` | `json`: one JSON object per line ([telemetry.md](telemetry.md)). | no |
+| `PENGUMON_NOTIFY_URL`, `PENGUMON_NOTIFY_TOKEN` | none | The ntfy topic address and access token; win over the ones saved on the Settings page ([webhooks.md](webhooks.md)). | yes |
+| `PENGUMON_WEBHOOK_SECRET_<NAME>` | none | The value of the webhook header secret `<name>` (upper case, other characters as `_`; [webhooks.md](webhooks.md)). | no |
+| `PENGUMON_DEVICE_<ID>_USERNAME`, `_PASSWORD`, `_PRIVACY_PASSWORD` | none | A device's sign-in, read once at start; `<ID>` is the device id in upper case with `-` as `_` ([devices.md](devices.md)). | `MODEM` and `ROUTER` only |
+| `PENGUMON_GRAFANA_URL` | none | Adds Grafana links to the page header; wins over `display.grafana_url`. | yes |
+| `PENGUMON_SKIP_UPGRADE_BACKUP` | off | `1` skips the backup made before an upgrade changes the database ([install.md](install.md#automatic-backup-before-an-upgrade)). | yes |
+
+OpenTelemetry export uses the standard `OTEL_*` variables ([telemetry.md](telemetry.md#opentelemetry-export)).
 
 ## Running from the wheel by hand
 
@@ -112,13 +150,24 @@ and `database.db_path` (strictly: a bad one stops the start), and the probe path
 import (`targets:`). Everything else in it is ignored, and the startup log says how many of its keys differ from the
 dashboard ("config.yaml is ignored for settings (managed in the dashboard since <date>); 3 keys differ: ..."). Settings
 > Export writes the stored settings as YAML in this syntax (no secrets), and Settings > Import reads such a file (or a
-whole `config.yaml`) into a draft.
+whole `config.yaml`) into a draft. An export starts with two lines that are not settings, `pengumon_export: 1` (the
+format of the file, a whole number) and `pengumon_version: <the Pengumon that wrote it>`. Import reads a file with or
+without them (a file from before they existed, or a `config.yaml`, has none and is read as format 1) and refuses one whose
+format is newer than this Pengumon reads, saying so.
 
 Variables still win while they are set and not empty, and the page shows those values as "from environment":
 
 - `PENGUMON_LOG_LEVEL` and `PENGUMON_LOG_LEVELS` over `server.log_level` and `server.log_levels`;
 - `PENGUMON_GRAFANA_URL` over `display.grafana_url`;
 - `PENGUMON_NOTIFY_URL` and `PENGUMON_NOTIFY_TOKEN` over the ntfy topic and token.
+
+A secret entered on the page (a device's password, a webhook's header secret, the ntfy token) is only sent where it was
+entered: a new device address, kind, certificate check or SNMP security, a new URL for that webhook, or a new ntfy
+server makes it be entered again. One from the environment or a secret file goes only where it was used before;
+neither a restart nor a new value of the variable moves it, and typing the same value on the page sends it to a new
+place ([security.md](security.md#stored-secrets-go-only-where-they-were-entered)).
+Webhooks, the ntfy address and service checks refuse link-local addresses (169.254.x.x, `fe80::`, in any numeric
+spelling); this computer's `127.0.0.1` is allowed.
 
 Before an upgrade to this version, `pengumon settings check-import --config C --db D [--secrets S]` runs the import on
 copies of the database and secrets.json (the originals are never written) and prints, per key, `same`, `differs` or
@@ -136,7 +185,7 @@ What the first import reads, in `config.yaml` syntax (start from `config.example
 
 ```yaml
 prober:
-  interval_seconds: 1       # one of 1, 2, 5, 10, 30, 60 (a setting since 0.28; the first 0.28 start imports it once)
+  interval_seconds: 1       # one of 1, 2, 5, 10, 30, 60 (imported once, on the first start)
   dns_interval_seconds: 5   # optional: the DNS lookups' own interval (a whole multiple of interval_seconds, not shorter)
   timeout_seconds: 1.0
   hop_status:                    # when a single target turns amber / red on the dashboard (all optional)
@@ -195,6 +244,25 @@ incidents:
   maintenance_end: "06:00"   # the window runs up to, not including, this minute
 ```
 
+### New-device alerts (`alerts.new_devices:`)
+
+An alert when a device Pengumon has not seen before joins the network, or an unmarked one comes back (at most once in
+24 hours), needs a router that lists its clients: an `asuswrt` or `openwrt` device, enabled and with its password
+([clients.md](clients.md#new-devices) has what differs between them). On the Settings page it is Alerts > **New devices**,
+and the Alerts dialog edits the same two switches; both are shown only while such a router is there. Both apply at once.
+The defaults:
+
+```yaml
+alerts:
+  new_devices:
+    enabled: true             # false: devices are still remembered, but nothing is sent
+    follow_quiet_hours: true  # held until quiet hours end, then one message; false: sent at once, even at night
+```
+
+How much an alert says of a device follows `privacy.client_details` (with the default `token`, full details only when a
+password is set); with full details the MAC and IP addresses and names go to the ntfy server and webhooks you configured
+([webhooks.md](webhooks.md#device_new)).
+
 ### The speed test (`speedtest:`)
 
 Off by default. A scheduled download and upload test against Cloudflare, M-Lab or your own LibreSpeed server, with hard
@@ -233,6 +301,7 @@ notification through ntfy or your webhooks). Both settings are optional; these a
 discovery:
   background: true     # false: no background checks (Rediscover in the path editor still works)
   asn_lookup: false    # true: background runs also ask Team Cymru who operates each public hop
+  # daily_check_time: "03:30"   # optional "HH:MM" in the general.timezone time zone; left out: a random minute picked at each start
 ```
 
 A background run sends the traces, the reverse-DNS queries and one ping and one front-page request to each of the

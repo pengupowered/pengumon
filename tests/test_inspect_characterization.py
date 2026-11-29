@@ -1,4 +1,4 @@
-"""Characterization of GET /api/incidents/{id}/inspect, recorded before the inspector moved to pengumon.analysis.
+"""Characterization of GET /api/incidents/{id}/inspect, recorded before the inspector moved to pengumon.incidents.inspector.
 
 Every scenario seeds its own temporary database with fixed absolute timestamps, points the API state at it and
 stores the endpoint's JSON. The result is compared with tests/golden/inspect_characterization/<scenario>.json. The short-window
@@ -20,7 +20,7 @@ from typing import Callable, List, Optional
 
 from httpx import ASGITransport, AsyncClient
 
-from pengumon.analysis import incident as analysis_incident
+from pengumon.incidents import window as incident_window
 from pengumon.db import probes as probes_module
 from pengumon.db.repository import DatabaseRepository
 from pengumon.state import STATE_ATTR, AppState
@@ -30,7 +30,7 @@ from pengumon.lines.docsis import line_sample
 from pengumon.main import app
 from pengumon.devices.snapshots import RouterMetricsSnapshot
 from pengumon.incidents.model import Incident
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.models.probes import ProbeSample
 
 from device_helpers import build_modem, build_router
@@ -99,7 +99,7 @@ def cfg_full():
 
 def incident(start: float, duration: Optional[float] = 30.0, resolved=True, **kw) -> Incident:
     end = None if duration is None else start + duration
-    fields = dict(start_time=start, end_time=end, duration_seconds=duration, cause_code="xfinity_last_mile_coax_drop",
+    fields = dict(start_time=start, end_time=end, duration_seconds=duration, cause_code="access_line_drop",
                   title="Upstream Loss", description="characterization", severity="critical", resolved=resolved,
                   affected_targets=["isp", "cloudflare"], kind="isp_loss")
     fields.update(kw)
@@ -361,7 +361,7 @@ async def run_scenario(name: str, tmp_path, monkeypatch) -> dict:
     SCENARIOS[name](s)
     monkeypatch.setattr(probes_module, "time", SimpleNamespace(time=lambda: NOW, monotonic=__import__("time").monotonic))
     # the inspector's clock: an open incident has lasted until now, and open_incident is inspected 10 s after it began
-    monkeypatch.setattr(analysis_incident, "time", SimpleNamespace(time=lambda: T0 + 10.0))
+    monkeypatch.setattr(incident_window, "time", SimpleNamespace(time=lambda: T0 + 10.0))
     repo = DatabaseRepository(db_path=str(tmp_path / f"{name}.db"))
     await repo.initialize()
     await repo.insert_samples(s.samples)

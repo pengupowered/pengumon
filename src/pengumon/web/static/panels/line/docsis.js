@@ -9,7 +9,6 @@ import { icon, setText, STATUS } from '../../js/dom.js';
 import { gradeOf, levelOfGrade, rangeOf, worstGrade } from '../../js/grades.js';
 import { barMarkup, gaugeText, goodText, segments } from './gauge.js';
 import { has } from '../../js/values.js';
-import './channels.js'; // the adapter's detail view (registers openChannelsModal)
 
 export const DEFAULT_TITLE = 'Cable modem';
 const HISTORY = 60; // readings kept for the error bars (since the page opened)

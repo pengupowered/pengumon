@@ -1,0 +1,219 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1130" width="1400" height="1130" role="img" aria-labelledby="t d">
+<title id="t">Devices, drivers, monitors and capabilities</title>
+<desc id="d">Class diagram: Device polls a Driver and hands the PollResult to a Monitor; the registry, the supervisor and the capability types.</desc>
+<rect x="0" y="0" width="1400" height="1130" fill="#ffffff"/>
+<text x="20" y="28" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="17" text-anchor="start" fill="#1f2328" font-weight="700">Devices: Device, Driver, Monitor and the capability readings</text>
+<text x="20" y="47" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#4b5563">devices/device.py, devices/monitors.py, devices/registry.py, devices/component.py, capabilities/__init__.py, drivers/</text>
+<rect x="30" y="90" width="330" height="152.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="30" y="90" width="330" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="195" y="107" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">DeviceSupervisor</text>
+<text x="38" y="130" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">registry: DeviceRegistry</text>
+<text x="38" y="145.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">_tasks: Dict[str, Task]</text>
+<text x="38" y="161" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">_config  (the live config)</text>
+<line x1="30" y1="170.5" x2="360" y2="170.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="38" y="186.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">build_all(configs)</text>
+<text x="38" y="202" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">apply(configs) -&gt; ApplyResult</text>
+<text x="38" y="217.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">start()</text>
+<text x="38" y="233" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">stop()</text>
+<rect x="30" y="300" width="330" height="214.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="30" y="300" width="330" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="195" y="317" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">DeviceRegistry</text>
+<text x="38" y="340" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">_devices: Tuple[Device, ...]</text>
+<text x="38" y="355.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">errors: Dict[str, str]</text>
+<text x="38" y="371" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">speed_test_running: Callable</text>
+<line x1="30" y1="380.5" x2="360" y2="380.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="38" y="396.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">get(device_id) -&gt; Device | None</text>
+<text x="38" y="412" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">all()</text>
+<text x="38" y="427.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">providing(capability)</text>
+<text x="38" y="443" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">offering(capability)</text>
+<text x="38" y="458.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">primary(capability)</text>
+<text x="38" y="474" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">line_technology()</text>
+<text x="38" y="489.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">replace(devices)</text>
+<text x="38" y="505" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">aclose()</text>
+<rect x="430" y="300" width="330" height="245.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="430" y="300" width="330" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="595" y="317" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">Device</text>
+<text x="438" y="340" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">id: str</text>
+<text x="438" y="355.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">driver: Driver</text>
+<text x="438" y="371" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">monitor: Monitor</text>
+<text x="438" y="386.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">interval_seconds: float</text>
+<text x="438" y="402" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">min_interval_seconds: float</text>
+<text x="438" y="417.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">enabled: bool</text>
+<text x="438" y="433" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">config: DeviceConfig | None</text>
+<line x1="430" y1="442.5" x2="760" y2="442.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="438" y="458.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">run()</text>
+<text x="438" y="474" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">poll(force) -&gt; snapshot</text>
+<text x="438" y="489.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">read_wan_counters() -&gt; WanReading | None</text>
+<text x="438" y="505" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">latest_snapshot</text>
+<text x="438" y="520.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">set_credentials(user, password)</text>
+<text x="438" y="536" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">aclose()</text>
+<rect x="430" y="90" width="330" height="93.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="430" y="90" width="330" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="595" y="107" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«frozen dataclass»</text>
+<text x="595" y="120" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">PollResult</text>
+<text x="438" y="143" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">readings: Mapping[Capability, Reading]</text>
+<text x="438" y="158.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">missing: Mapping[Capability, str]</text>
+<text x="438" y="174" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">gaps: Mapping[str, Gap]</text>
+<rect x="830" y="90" width="230" height="140" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="830" y="90" width="230" height="37" fill="#e4f3ea" stroke="#3d5170" stroke-width="1.3"/>
+<text x="945" y="107" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«enumeration»</text>
+<text x="945" y="120" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">Capability</text>
+<text x="838" y="143" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">WAN_COUNTERS</text>
+<text x="838" y="158.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">ACCESS_LINE</text>
+<text x="838" y="174" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">ROUTER_SYSTEM</text>
+<text x="838" y="189.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">CLIENT_INVENTORY</text>
+<text x="838" y="205" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">MESH</text>
+<text x="838" y="220.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">TRAFFIC_USAGE</text>
+<rect x="1130" y="90" width="250" height="78" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="1130" y="90" width="250" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1255" y="107" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«frozen dataclass»</text>
+<text x="1255" y="120" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">ClientsReading</text>
+<text x="1138" y="143" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">clients: Tuple[Client, ...]</text>
+<text x="1138" y="158.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">online_known: bool</text>
+<rect x="1130" y="220" width="250" height="155.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="1130" y="220" width="250" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1255" y="237" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«frozen dataclass»</text>
+<text x="1255" y="250" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">Client</text>
+<text x="1138" y="273" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">key: str</text>
+<text x="1138" y="288.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">label_parts: Tuple[str, ...]</text>
+<text x="1138" y="304" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">ip, mac: str | None</text>
+<text x="1138" y="319.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">connection: wired | wifi</text>
+<text x="1138" y="335" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">band: str | None</text>
+<text x="1138" y="350.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">node: str | None</text>
+<text x="1138" y="366" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">online: bool</text>
+<rect x="830" y="300" width="280" height="196.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="830" y="300" width="280" height="37" fill="#ece6fa" stroke="#3d5170" stroke-width="1.3"/>
+<text x="970" y="317" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«protocol»</text>
+<text x="970" y="330" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">Driver</text>
+<text x="838" y="353" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">name: ClassVar[str]</text>
+<text x="838" y="368.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">offers: ClassVar[FrozenSet]</text>
+<text x="838" y="384" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">options_model: ClassVar[type]</text>
+<text x="838" y="399.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">default_poll_seconds: ClassVar[float]</text>
+<line x1="830" y1="409" x2="1110" y2="409" stroke="#3d5170" stroke-width="1.1"/>
+<text x="838" y="425" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">from_config(cfg, credentials) -&gt; Driver</text>
+<text x="838" y="440.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">missing_configuration() -&gt; str | None</text>
+<text x="838" y="456" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">set_credentials(user, password)</text>
+<text x="838" y="471.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">poll() -&gt; PollResult</text>
+<text x="838" y="487" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">aclose()</text>
+<rect x="430" y="590" width="330" height="119" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="430" y="590" width="330" height="37" fill="#ece6fa" stroke="#3d5170" stroke-width="1.3"/>
+<text x="595" y="607" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«protocol»</text>
+<text x="595" y="620" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">Monitor</text>
+<text x="438" y="643" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">latest_snapshot: object</text>
+<line x1="430" y1="652.5" x2="760" y2="652.5" stroke="#3d5170" stroke-width="1.1"/>
+<text x="438" y="668.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">on_unconfigured(disabled)</text>
+<text x="438" y="684" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">on_error(ts, error: DriverError)</text>
+<text x="438" y="699.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">on_result(ts, result: PollResult)</text>
+<rect x="830" y="590" width="170" height="142.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="830" y="590" width="170" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="915" y="607" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">AsusWrtDriver</text>
+<text x="838" y="630" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">name = "asuswrt"</text>
+<text x="838" y="645.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">offers:</text>
+<text x="838" y="661" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  wan_counters</text>
+<text x="838" y="676.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  router_system</text>
+<text x="838" y="692" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  client_inventory</text>
+<text x="838" y="707.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  mesh</text>
+<text x="838" y="723" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  traffic_usage</text>
+<rect x="1015" y="590" width="170" height="111.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="1015" y="590" width="170" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1100" y="607" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">OpenWrtDriver</text>
+<text x="1023" y="630" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">name = "openwrt"</text>
+<text x="1023" y="645.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">offers:</text>
+<text x="1023" y="661" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  wan_counters</text>
+<text x="1023" y="676.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  router_system</text>
+<text x="1023" y="692" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  client_inventory</text>
+<rect x="1200" y="590" width="170" height="96" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="1200" y="590" width="170" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1285" y="607" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">SnmpDriver</text>
+<text x="1208" y="630" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">name = "snmp"</text>
+<text x="1208" y="645.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">offers:</text>
+<text x="1208" y="661" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  wan_counters</text>
+<text x="1208" y="676.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  router_system</text>
+<rect x="922" y="800" width="170" height="80.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="922" y="800" width="170" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1007" y="817" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">UpnpIgdDriver</text>
+<text x="930" y="840" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">name = "upnp_igd"</text>
+<text x="930" y="855.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">offers:</text>
+<text x="930" y="871" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  wan_counters</text>
+<rect x="1107" y="800" width="170" height="80.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="1107" y="800" width="170" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1192" y="817" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">XfinityXbDriver</text>
+<text x="1115" y="840" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">name = "xfinity_xb"</text>
+<text x="1115" y="855.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">offers:</text>
+<text x="1115" y="871" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">  access_line</text>
+<line x1="970" y1="496.5" x2="970" y2="560" stroke="#374151" stroke-width="1.3"/>
+<line x1="915" y1="560" x2="1285" y2="560" stroke="#374151" stroke-width="1.3"/>
+<polyline points="915,560 915,577" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polygon points="915,590 908,577 922,577" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="1100,560 1100,577" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polygon points="1100,590 1093,577 1107,577" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="1285,560 1285,577" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polygon points="1285,590 1278,577 1292,577" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="1007,560 1007,787" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polygon points="1007,800 1000,787 1014,787" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="1192,560 1192,787" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polygon points="1192,800 1185,787 1199,787" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="980" y="552" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">5 drivers implement it (no base class: a typing.Protocol)</text>
+<rect x="30" y="790" width="290" height="121.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="30" y="790" width="290" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="175" y="807" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">LineMonitor</text>
+<text x="38" y="830" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">latest_snapshot: DocsisSignalSnapshot</text>
+<text x="38" y="845.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">device_id: str</text>
+<line x1="30" y1="855" x2="320" y2="855" stroke="#3d5170" stroke-width="1.1"/>
+<text x="38" y="871" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">watch_levels(config)</text>
+<text x="38" y="886.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">watch_probes(probe_loss)</text>
+<text x="38" y="902" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">on_result(ts, result)</text>
+<rect x="370" y="790" width="330" height="168" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="370" y="790" width="330" height="24" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="535" y="807" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">RouterMonitor</text>
+<text x="378" y="830" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">latest_snapshot: RouterMetricsSnapshot</text>
+<text x="378" y="845.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">latest_clients: ClientsReading | None</text>
+<text x="378" y="861" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">latest_mesh: MeshReading | None</text>
+<text x="378" y="876.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">wan: WanRates</text>
+<line x1="370" y1="886" x2="700" y2="886" stroke="#3d5170" stroke-width="1.1"/>
+<text x="378" y="902" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">watch_clients(sink)</text>
+<text x="378" y="917.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">watch_load(line_load, busy_load_pct)</text>
+<text x="378" y="933" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">watch_levels(config)</text>
+<text x="378" y="948.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">on_result(ts, result)</text>
+<polyline points="195,242.5 195,300" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="189.5,289 195,300 200.5,289" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="203" y="274.2" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">registry</text>
+<polyline points="376,375.1 430,375.1" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="360,375.1 368,380.6 376,375.1 368,369.6" fill="#374151" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="395" y="367.1" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0..*</text>
+<polyline points="776,338 830,338" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="760,338 768,343.5 776,338 768,332.5" fill="#374151" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="795" y="330" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">driver</text>
+<polyline points="595,545.5 595,590" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="589.5,579 595,590 600.5,579" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="603" y="570.8" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">monitor</text>
+<polyline points="175,790 175,735 555,735 555,722" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polygon points="555,709 562,722 548,722" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="535,790 535,735 635,735 635,722" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polygon points="635,709 642,722 628,722" fill="#ffffff" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="760,118 830,132" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="818.1,135.2 830,132 820.3,124.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="795" y="112" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">keys</text>
+<polyline points="1255,184 1255,220" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="1255,168 1249.5,176 1255,184 1260.5,176" fill="#374151" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="1263" y="197" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0..*</text>
+<polyline points="886,300 886,270 675,270 675,183.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="680.5,194.5 675,183.5 669.5,194.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="850" y="266" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">poll() returns</text>
+<polygon points="30,520 389,520 400,531 400,579 30,579" fill="#fff8d6" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<polyline points="389,520 389,531 400,531" fill="#f1e49a" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="39" y="538" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">Reading is one of WanCounters, SystemReading,</text>
+<text x="39" y="553" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">LineReading, ClientsReading, MeshReading, TrafficReading</text>
+<text x="39" y="568" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">(capabilities/__init__.py: Reading = object).</text>
+<polygon points="470,1010 859,1010 870,1021 870,1084 470,1084" fill="#fff8d6" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<polyline points="859,1010 859,1021 870,1021" fill="#f1e49a" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="479" y="1028" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">devices/registry.py build_device(cfg, ...) picks the monitor:</text>
+<text x="479" y="1043" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">monitor_class() gives LineMonitor for ACCESS_LINE,</text>
+<text x="479" y="1058" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">RouterMonitor for WAN_COUNTERS / ROUTER_SYSTEM,</text>
+<text x="479" y="1073" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">and refuses a driver that offers both.</text>
+<polygon points="30,1010 419,1010 430,1021 430,1069 30,1069" fill="#fff8d6" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<polyline points="419,1010 419,1021 430,1021" fill="#f1e49a" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="39" y="1028" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">DeviceSupervisor builds the devices of the config and</text>
+<text x="39" y="1043" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">keeps one polling task (Device.run) per id; a saved</text>
+<text x="39" y="1058" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">device list is applied live (apply).</text>
+</svg>

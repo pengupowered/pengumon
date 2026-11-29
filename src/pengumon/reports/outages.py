@@ -8,7 +8,7 @@ from pengumon.incidents.outages import Rules, group_outages
 
 def outages_of(rows: Iterable[Dict[str, Any]], config, now: float) -> List[Dict[str, Any]]:
     """The outage summaries (incidents.outages.OutageBuilder.summary) of the window's incident rows, oldest first.
-    The caller passes the real network rows (reports.common._split_incidents)."""
+    The caller passes the real network rows (reports.common.split_incidents)."""
     return group_outages(rows, Rules.from_config(config), now)
 
 

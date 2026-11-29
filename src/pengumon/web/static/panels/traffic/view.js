@@ -219,6 +219,7 @@ export default {
     const stateBox = area('trf-state');
     const noticeBox = area('trf-notices');
     const totalsBox = area('trf-sums');
+    const rangeBox = area('trf-range-bar'); // the range control alone, when no chart is drawn (an empty window)
     const chartBox = area('trf-chart');
     const pickBox = area('trf-pick');
     const cols = area('trf-cols');
@@ -246,7 +247,7 @@ export default {
           }
         });
         if (vm.state !== 'ready') {
-          [noticeBox, pickBox, totalsBox, chartBox, cols].forEach((b) => { b.hidden = true; b._sig = null; });
+          [noticeBox, pickBox, totalsBox, rangeBox, chartBox, cols].forEach((b) => { b.hidden = true; b._sig = null; });
           if (chart) { chart.unmount(); chart = null; chartBox.replaceChildren(); }
           return;
         }
@@ -262,6 +263,8 @@ export default {
           chartBox.replaceChildren();
           chartBox.hidden = true;
         }
+        rangeBox.hidden = !vm.ranges;
+        if (vm.ranges) fillRangeSelect(rangeBox, { options: vm.ranges.map((m) => ({ id: m.arg, words: m.label })), value: vm.ranges.find((m) => m.pressed)?.arg ?? vm.ranges[0].arg, action: 'trafficRange', label: 'Range' });
         pick(pickBox, vm);
         cols.hidden = !vm.clients;
         if (vm.clients && (!prev || prev.clients !== vm.clients)) devicePart.update(vm.clients);

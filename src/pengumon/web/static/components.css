@@ -121,6 +121,47 @@ button.chip[aria-pressed="true"] { color: var(--ink-1); background: var(--accent
 .panel-t { font-size: var(--fs-md); font-weight: var(--fw-semi); white-space: nowrap; }
 .panel-m { font-size: var(--fs-sm); color: var(--ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
 .panel-tools { margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); }
+/* the devices a card's data comes from (js/card-sources.js): solid, the card needs it; dashed "+", it adds a part */
+.src-chips { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+.src-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 9px 1px 7px; border-radius: var(--r-pill);
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); font: inherit; font-size: var(--fs-xs);
+  line-height: 18px; white-space: nowrap; cursor: pointer;
+}
+.src-chip span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.src-chip svg.i { color: var(--ink-3); flex: none; }
+.src-chip:hover, .src-chip[aria-expanded="true"] { background: var(--surface-3); color: var(--ink-1); }
+.src-chip.adds { background: transparent; border-style: dashed; color: var(--ink-3); }
+.src-chip.adds:hover, .src-chip.adds[aria-expanded="true"] { background: var(--surface-2); color: var(--ink-2); }
+.src-plus { font-weight: var(--fw-semi); }
+.src-pop {
+  position: fixed; z-index: var(--z-toast); background: var(--surface-1); color: var(--ink-2); box-shadow: var(--shadow-pop);
+  border-radius: var(--r-md); padding: 12px 14px; font-size: var(--fs-sm); line-height: 1.45;
+}
+.src-pop[hidden] { display: none; }
+.src-pop-t { display: block; color: var(--ink-1); margin-bottom: 2px; }
+.src-pop-lead { margin: 0 0 8px; color: var(--ink-3); font-size: var(--fs-xs); }
+.src-pop-parts { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.src-pop-parts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; }
+.src-pop-part { color: var(--ink-1); }
+.src-pop-kind { font-size: var(--fs-xs); color: var(--ink-3); font-weight: var(--fw-semi); text-transform: uppercase; letter-spacing: .04em; }
+.src-pop-from { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--ink-3); }
+.src-pop-acts { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); }
+/* a reading the device would not give (js/gaps.js): "– Not read" (refused), "– Not given" (absent), "≈ About" (a guess) */
+.gap-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 0 8px 0 7px; border-radius: var(--r-pill); font: inherit;
+  font-size: var(--fs-xs); font-weight: var(--fw-semi); line-height: 18px; white-space: nowrap; cursor: pointer; vertical-align: baseline;
+  border: 1px dashed color-mix(in srgb, var(--warn) 55%, transparent); background: var(--warn-bg); color: var(--warn);
+}
+.gap-chip:hover, .gap-chip[aria-expanded="true"] { border-style: solid; }
+.gap-chip.gap-absent { border-color: var(--line); background: transparent; color: var(--ink-3); }
+.gap-chip.gap-absent:hover, .gap-chip.gap-absent[aria-expanded="true"] { background: var(--surface-2); color: var(--ink-2); }
+.gap-pop p { margin: 0 0 8px; }
+.gap-pop-why { color: var(--ink-2); }
+.gap-pop-k { margin-bottom: 2px !important; font-size: var(--fs-xs); color: var(--ink-3); font-weight: var(--fw-semi); text-transform: uppercase; letter-spacing: .04em; }
+.gap-pop-since { font-size: var(--fs-xs); color: var(--ink-3); }
+.count-gap:empty { display: none; }
+.count-gap { display: block; margin-top: 4px; }
 .panel-b { padding: var(--sp-4); flex: 1; min-width: 0; }
 .panel-f { padding: 10px var(--sp-4); border-top: 1px solid var(--line); display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--ink-3); }
 .panel-menu-btn { color: var(--ink-4); }

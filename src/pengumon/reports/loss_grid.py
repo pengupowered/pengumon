@@ -6,7 +6,7 @@ from typing import Any, Dict, Iterable, Optional
 
 from pengumon.reports.queries import loss_grid_rows
 from pengumon.timeofday import local_hour_start, local_midnight, utc_offset, zone_name
-from pengumon.windows import day_cells
+from pengumon.time_windows import day_cells
 
 
 FOLD_AFTER_DAYS = 31  # more days than this are folded into one row per day of the week

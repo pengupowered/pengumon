@@ -22,7 +22,7 @@ from pengumon.engine.load import CAPACITY_FLOOR_MBPS, CAPACITY_HISTORY_SECONDS, 
 from pengumon.grades import SIGNAL_LEVELS, SIGNAL_WEAK, signal_grade
 from pengumon.incidents.model import LOAD_IMPLAUSIBLE_PCT
 
-# Error kinds that mean the device could not be reached at all (analysis/incident.py UNREACHABLE_KINDS).
+# Error kinds that mean the device could not be reached at all (incidents/inspector.py UNREACHABLE_KINDS).
 _UNREACHABLE_KINDS = frozenset({"timeout", "unreachable"})
 _UNANSWERED = frozenset({"error", "unconfigured"})   # a poll with these statuses carries no readings
 STALL_SECONDS = 60.0         # counters that stood still this long while the router answered: no traffic at all

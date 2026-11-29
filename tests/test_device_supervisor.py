@@ -312,7 +312,7 @@ class _ForgetfulMonitor:
         return ("error", now)
 
 
-async def _rebuild_during_a_poll(host_after):
+async def _rebuild_during_a_poll(host_after, url_after="http://192.0.2.11"):
     from pengumon.devices.device import Device
     clock = [1_000_000.0]  # the fake wall clock: frozen, so the gate can only open by what the code hands over
     drivers = []
@@ -330,7 +330,7 @@ async def _rebuild_during_a_poll(host_after):
         for _ in range(20):
             await asyncio.sleep(0.005)
         assert drivers[0].polls == 1  # the first poll is in flight (blocked in the driver)
-        await sup.apply([_cfg(MODEM, url="http://192.0.2.11")])  # a settings save rebuilds the device mid-poll
+        await sup.apply([_cfg(MODEM, url=url_after)])  # a settings save rebuilds the device mid-poll
         clock[0] += 0.5
         for _ in range(20):
             await asyncio.sleep(0.005)
@@ -342,8 +342,17 @@ async def _rebuild_during_a_poll(host_after):
 
 
 async def test_a_rebuild_during_a_poll_does_not_start_a_second_poll_inside_the_minimum_interval():
-    drivers = await _rebuild_during_a_poll("192.0.2.1")
+    # (the same scheme, host and port: another path, say; the gate goes by the address, not the driver's host)
+    drivers = await _rebuild_during_a_poll("192.0.2.1", url_after="http://192.0.2.10/other")
     assert len(drivers) == 2 and drivers[1].polls == 0
+
+
+async def test_a_rebuild_with_another_port_or_scheme_polls_at_once():
+    """Review 3, F7: an owner fixing the port (or http to https) of a device must get a test of its password at once,
+    not the old address's gate."""
+    for url in ("http://192.0.2.10:8080", "https://192.0.2.10"):
+        drivers = await _rebuild_during_a_poll("192.0.2.1", url_after=url)
+        assert len(drivers) == 2 and drivers[1].polls == 1, url
 
 
 async def test_a_rebuild_with_another_address_polls_at_once():

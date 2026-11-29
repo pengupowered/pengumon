@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pengumon.analysis.incident import hop_impact, inspection_window
+from pengumon.incidents.inspector import hop_impact
 from pengumon.config import AppConfig
 from pengumon.db.repository import DatabaseRepository
 from pengumon.engine import loop as loop_module
@@ -21,6 +21,7 @@ from pengumon.engine.classifier_settings import ClassifierConfig
 from pengumon.engine.loop import dns_due, probe_background_worker
 from pengumon.engine.prober import NetworkProber
 from pengumon.incidents.model import Incident
+from pengumon.incidents.window import inspection_window
 from pengumon.engine.prober_settings import DnsProbeConfig
 from pengumon.incidents.model import SystemDiagnosis
 from pengumon.models.probes import ProbeSample, TargetConfig
@@ -194,12 +195,14 @@ class _RecordingProber:
 
     def __init__(self):
         self.rounds = []
+        self.intervals = []
 
     def probing_problem(self):
         return None
 
-    async def execute_probe_round(self, targets, dns_probes):
+    async def execute_probe_round(self, targets, dns_probes, interval=None):
         self.rounds.append((asyncio.get_running_loop().time(), list(dns_probes)))
+        self.intervals.append(interval)
         return []
 
 
@@ -231,6 +234,7 @@ async def test_the_loop_runs_the_dns_lookups_every_dns_interval_and_the_path_eve
     dns_rounds = [bool(dns) for _, dns in prober.rounds]
     assert len(dns_rounds) >= 8
     assert dns_rounds[:7] == [True, False, False, True, False, False, True]  # due on rounds 0, 3, 6; every round probed
+    assert set(prober.intervals) == {0.1}  # each round is told its interval, so a long path's stagger fits it
     await repo.close()
 
 

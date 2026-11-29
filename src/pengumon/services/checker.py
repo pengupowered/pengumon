@@ -24,7 +24,7 @@ import httpx
 
 from pengumon.drivers.http import CappedBody
 from pengumon.services.settings import ServiceCheckConfig, ServiceChecksConfig
-from pengumon.db.repository import DatabaseRepository
+from pengumon.services.repository_views import CheckerRepository
 from pengumon.incidents.taxonomy import Kind, register_kind
 from pengumon.incidents.model import Incident
 from pengumon.observability.telemetry import service_check_duration, service_up
@@ -135,7 +135,7 @@ class ServiceChecker:
     def __init__(
         self,
         config: ServiceChecksConfig,
-        repository: DatabaseRepository,
+        repository: CheckerRepository,
         on_incident_started: Optional[Callable[[Incident], None]] = None,
         on_incident_resolved: Optional[Callable[[Incident], None]] = None,
         client_factory: Callable[[ServiceCheckConfig], httpx.AsyncClient] = _client_for,

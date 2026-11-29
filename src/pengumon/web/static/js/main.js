@@ -18,6 +18,8 @@ import { initChrome } from './chrome.js';
 import { loadModules } from './panels/index.js';
 import { initUpdateBar } from './update-bar.js';
 import { initPreviewBar } from './device-preview.js';
+import { initCardSources } from './card-sources.js';
+import { initGaps } from './gaps.js';
 
 // What a panel gets: the bus and what the installation has (devices, features).
 function context() {
@@ -41,6 +43,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('setupHint').hidden = !state.devicesKnown || state.devices.length > 0;
   try {
     mountLayout(await loadModules(), context());
+    initCardSources(); // each card's devices, once the cards are there
+    initGaps(); // the "Not read" chips' popover
     initTabs();
   } finally {
     connectWebSocket(); // a panel that fails to mount must not leave the page without live data

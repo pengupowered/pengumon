@@ -25,7 +25,7 @@ from pengumon.lines import docsis
 from pengumon.lines.docsis import DocsisHistory, decode_channels, encode_channels, line_sample, snapshot_from_sample
 from pengumon.main import app
 from pengumon.devices.snapshots import RouterMetricsSnapshot
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 
 DAY = 86400
 # Measured on the live database before v9 (read only): router_metrics with its index, docsis_signals with its index.
@@ -244,17 +244,17 @@ async def test_v9_migration_runs_once_and_a_fresh_database_starts_at_v9(tmp_path
         "WITHOUT ROWID")
 
 
-async def test_an_older_build_does_not_migrate_a_v9_database_back(tmp_path, monkeypatch, caplog):
-    """What an older build's migrate() does (it cannot know v9): it warns and leaves the database alone. Its first
-    retention run then fails on the missing tables (see the plan's v9 note): going back needs the backup."""
+async def test_an_older_build_refuses_a_v9_database_instead_of_migrating_it_back(tmp_path, monkeypatch):
+    """What a build that cannot know v9 does with it: it refuses the database and leaves it alone (builds before the
+    refusal existed only warned, and the first retention run then failed on the missing tables): going back needs
+    the backup."""
     path = str(tmp_path / "v10.db")
     latest = migrations.LATEST_VERSION
     assert await migrations.migrate(path) == latest
     monkeypatch.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:9])
     monkeypatch.setattr(migrations, "LATEST_VERSION", 9)
-    with caplog.at_level(logging.WARNING, logger="pengumon.db"):
-        assert await migrations.migrate(path) == latest
-    assert f"Database schema v{latest} is newer than this build (v9); not migrating" in caplog.text
+    with pytest.raises(migrations.DatabaseTooNew, match=f"schema v{latest}.*up to v9"):
+        await migrations.migrate(path)
     assert not _query(path, "SELECT 1 FROM sqlite_master WHERE name = 'router_metrics'")
 
 

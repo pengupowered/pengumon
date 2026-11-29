@@ -38,11 +38,14 @@ COPY --from=firefox /opt/firefox /opt/firefox
 # Runs read-only with a tmpfs /tmp (scripts/test-ui.sh), so everything that writes (Chromium profile, crash files) goes under /tmp.
 # UI_BROWSER_ARGS: extra Chromium arguments for the project's scripts to use. --no-sandbox because the container (no
 # capabilities, no new privileges) is the sandbox, and Chromium's own cannot start inside it. MOZ_DISABLE_*_SANDBOX: the
-# same for Firefox (its content process cannot chroot here and would never load a page).
+# same for Firefox (its content process cannot chroot here and would never load a page). The utility process too: its
+# sandbox cannot chroot here either, and Firefox crashed it on every exit, so each Firefox run left two core dumps on the
+# host (the "Utility Process" and its "Chroot Helper"; 2 828 of them by 2026-11-22).
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin tester
 USER 10001
 WORKDIR /tmp
-ENV MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+ENV MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 \
+    MOZ_DISABLE_UTILITY_SANDBOX=1
 ENV PGBROWSER=/opt/pgbrowser PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium FIREFOX_EXECUTABLE_PATH=/opt/firefox/firefox UI_BROWSER_ARGS="--no-sandbox" \
     HOME=/tmp XDG_CONFIG_HOME=/tmp/.config XDG_CACHE_HOME=/tmp/.cache
 CMD ["node", "--version"]

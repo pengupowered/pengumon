@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from pengumon.incidents.model import Incident
 from pengumon.services.checker import ServiceChecker, display_url
+from pengumon.services.repository_views import SummaryRepository
 
 HISTORY_PER_SERVICE = 5
 _HISTORY_SCAN = 500  # newest service incidents scanned to find each service's last few
@@ -19,7 +20,7 @@ def _incident(incident: Incident) -> dict:
     }
 
 
-async def service_list(checker: Optional[ServiceChecker], repository) -> List[Dict[str, Any]]:
+async def service_list(checker: Optional[ServiceChecker], repository: "SummaryRepository") -> List[Dict[str, Any]]:
     """Each enabled service, config order: name, how to open it, status (up, degraded, down, unknown), timings,
     the classified error when not up, and its last five outages newest first. [] without service_checks."""
     if checker is None:

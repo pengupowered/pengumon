@@ -1,8 +1,21 @@
 """Shared fixtures."""
 
+import atexit
+import os
+import shutil
+import tempfile
+
 import pytest
 
 from pengumon.db.repository import DatabaseRepository
+
+# The automatic backup before an upgrade (pengumon.backup) really runs in the tests that migrate an old database, so its
+# folders must not land in the real data directory of whoever runs them: this process's data directory is a temporary
+# one (a test that cares sets PENGUMON_DATA itself, with monkeypatch).
+_TEST_DATA = tempfile.mkdtemp(prefix="pengumon-test-data-")
+atexit.register(shutil.rmtree, _TEST_DATA, True)  # each process (xdist worker) removes its own at exit
+os.environ["PENGUMON_DATA"] = _TEST_DATA
+os.environ.pop("PENGUMON_SKIP_UPGRADE_BACKUP", None)
 
 
 @pytest.fixture(autouse=True)

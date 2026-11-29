@@ -3,6 +3,7 @@
  "uses": [
   {
    "part": "Diagnosis: \"busy line\" verdicts and their legend",
+   "label": "\"Busy line\" verdicts (a slow line explained by its load)",
    "capabilities": [
     "wan_counters"
    ]

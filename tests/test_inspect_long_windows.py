@@ -6,20 +6,19 @@ from types import SimpleNamespace
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from pengumon.analysis.incident import (
-    INSPECT_MAX_POINTS,
-    INSPECT_RAW_MAX_SECONDS,
+from pengumon.incidents.inspector import (
     bucketed_samples,
     hop_impact,
     hop_impact_from_stats,
     inspect_incident,
 )
 from pengumon.db import probes as probes_module
+from pengumon.incidents.window import INSPECT_MAX_POINTS, INSPECT_RAW_MAX_SECONDS
 from pengumon.db.repository import DatabaseRepository
 from pengumon.lines.docsis import DocsisHistory, line_sample
 from pengumon.main import app
 from pengumon.incidents.model import Incident
-from pengumon.lines.docsis_model import DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisSignalSnapshot
 from pengumon.models.probes import ProbeSample
 
 TARGET_IDS = ["router", "gateway", "isp"]

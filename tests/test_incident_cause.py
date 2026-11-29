@@ -30,7 +30,6 @@ def test_every_kind_has_a_cause_and_every_cause_code_a_category():
     ("gateway_down", "local_switch_cable_fault", "gateway"),   # the kind decides, not the code
     ("isp_outage", "access_line_drop", "line"),            # the provider's first hop timed out: line or that router
     ("isp_outage", "internet_backbone_transit_loss", "isp"),  # it answered, the internet did not
-    ("isp_loss", "xfinity_last_mile_coax_drop", "line"),   # the legacy cause name reads as the current one
     ("backbone_loss", "internet_backbone_transit_loss", "isp"),
     ("backbone_loss", "access_line_drop", "isp"),          # an older build's code: the kind decides
     ("upstream_latency", "access_line_drop", "isp"),

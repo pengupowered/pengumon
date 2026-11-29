@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 800" width="1240" height="800" role="img" aria-labelledby="t d">
+<title id="t">Pengumon packages and their imports</title>
+<desc id="d">A package diagram of src/pengumon in four layers: entry, interface, feature packages and foundation, with the imports between them.</desc>
+<rect x="0" y="0" width="1240" height="800" fill="#ffffff"/>
+<text x="20" y="28" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="17" text-anchor="start" fill="#1f2328" font-weight="700">Packages of src/pengumon</text>
+<text x="20" y="47" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#4b5563">arrows are runtime imports between packages (ast over the source; imports under TYPE_CHECKING left out)</text>
+<rect x="24" y="66" width="1192" height="100" rx="6" fill="#fafbfc" stroke="#b8c0cc" stroke-width="1.2" stroke-dasharray="7 4"/>
+<text x="34" y="82" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563" font-weight="700">ENTRY</text>
+<rect x="24" y="180" width="1192" height="96" rx="6" fill="#fafbfc" stroke="#b8c0cc" stroke-width="1.2" stroke-dasharray="7 4"/>
+<text x="34" y="196" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563" font-weight="700">INTERFACE</text>
+<rect x="24" y="300" width="1192" height="200" rx="6" fill="#fafbfc" stroke="#b8c0cc" stroke-width="1.2" stroke-dasharray="7 4"/>
+<text x="34" y="316" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563" font-weight="700">FEATURE PACKAGES (each is plugged in as a component, or used by one)</text>
+<rect x="24" y="520" width="1192" height="96" rx="6" fill="#fafbfc" stroke="#b8c0cc" stroke-width="1.2" stroke-dasharray="7 4"/>
+<text x="34" y="536" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563" font-weight="700">FOUNDATION</text>
+<rect x="40" y="90" width="70.1" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="40" y="109" width="340" height="47" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="41.2" y="108.4" width="67.7" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="49" y="104" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">app root</text>
+<text x="48" y="125" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">main.py: create_app, COMPONENTS</text>
+<text x="48" y="140" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">components.py, state.py (AppState)</text>
+<rect x="720" y="90" width="54" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="720" y="109" width="190" height="47" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="721.2" y="108.4" width="51.6" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="729" y="104" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">cli</text>
+<text x="728" y="125" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">cli.py: pengumon run,</text>
+<text x="728" y="140" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">restore, settings check</text>
+<rect x="240" y="204" width="54" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="240" y="223" width="172" height="47" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="241.2" y="222.4" width="51.6" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="249" y="218" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">web</text>
+<text x="248" y="239" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">pages, assets, themes,</text>
+<text x="248" y="254" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">static/ (js, panels)</text>
+<rect x="470" y="204" width="54" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="470" y="223" width="172" height="47" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="471.2" y="222.4" width="51.6" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="479" y="218" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">api</text>
+<text x="478" y="239" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">api/&lt;feature&gt;.py routes,</text>
+<text x="478" y="254" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">ROUTERS in router.py</text>
+<rect x="720" y="204" width="54" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="720" y="223" width="172" height="47" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="721.2" y="222.4" width="51.6" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="729" y="218" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">mcp</text>
+<text x="728" y="239" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">read-only tools,</text>
+<text x="728" y="254" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">POST /mcp</text>
+<rect x="40" y="330" width="66.4" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="40" y="349" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="41.2" y="348.4" width="64" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="49" y="344" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">devices</text>
+<text x="48" y="365" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">Device, monitors,</text>
+<text x="48" y="380" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">registry, summaries</text>
+<rect x="230" y="330" width="59" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="230" y="349" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="231.2" y="348.4" width="56.6" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="239" y="344" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">engine</text>
+<text x="238" y="365" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">prober, loop, classifier,</text>
+<text x="238" y="380" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">path, discovery</text>
+<rect x="420" y="330" width="54.2" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="420" y="349" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="421.2" y="348.4" width="51.8" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="429" y="344" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">notify</text>
+<text x="428" y="365" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">Notifier, policy,</text>
+<text x="428" y="380" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">scheduler, delivery</text>
+<rect x="610" y="330" width="71.4" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="610" y="349" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="611.2" y="348.4" width="69" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="619" y="344" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">services</text>
+<text x="618" y="365" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">host service checks</text>
+<text x="618" y="380" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">(optional component)</text>
+<rect x="800" y="330" width="79.9" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="800" y="349" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="801.2" y="348.4" width="77.5" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="809" y="344" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">speedtest</text>
+<text x="808" y="365" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">scheduled speed test</text>
+<text x="808" y="380" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">(optional component)</text>
+<rect x="990" y="330" width="69" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="990" y="349" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="991.2" y="348.4" width="66.6" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="999" y="344" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">settings</text>
+<text x="998" y="365" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">manager, hub, registry,</text>
+<text x="998" y="380" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">validation, transfer</text>
+<rect x="40" y="416" width="60.6" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="40" y="435" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="41.2" y="434.4" width="58.2" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="49" y="430" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">clients</text>
+<text x="48" y="451" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">seen devices, names</text>
+<text x="48" y="466" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">(optional component)</text>
+<rect x="230" y="416" width="54" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="230" y="435" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="231.2" y="434.4" width="51.6" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="239" y="430" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">live</text>
+<text x="238" y="451" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">LiveStreamMessage,</text>
+<text x="238" y="466" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">/ws broadcaster</text>
+<rect x="420" y="416" width="75.4" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="420" y="435" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="421.2" y="434.4" width="73" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="429" y="430" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">incidents</text>
+<text x="428" y="451" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">Incident, outages,</text>
+<text x="428" y="466" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">evidence, inspector</text>
+<rect x="800" y="416" width="62.7" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="800" y="435" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="801.2" y="434.4" width="60.3" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="809" y="430" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">reports</text>
+<text x="808" y="451" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">reliability, dossier,</text>
+<text x="808" y="466" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">AI pack, redaction</text>
+<rect x="990" y="416" width="62.4" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="990" y="435" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="991.2" y="434.4" width="60" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="999" y="430" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">access</text>
+<text x="998" y="451" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">sign-in password,</text>
+<text x="998" y="466" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">read token</text>
+<rect x="40" y="546" width="54" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="40" y="565" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="41.2" y="564.4" width="51.6" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="49" y="560" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">db</text>
+<text x="48" y="581" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">repository, migrations,</text>
+<text x="48" y="596" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">rollups, retention</text>
+<rect x="230" y="546" width="63.5" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="230" y="565" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="231.2" y="564.4" width="61.1" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="239" y="560" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">models</text>
+<text x="238" y="581" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">ProbeSample,</text>
+<text x="238" y="596" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">TargetStats, TargetConfig</text>
+<rect x="420" y="546" width="90.7" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="420" y="565" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="421.2" y="564.4" width="88.3" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="429" y="560" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">capabilities</text>
+<text x="428" y="581" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">Capability, PollResult,</text>
+<text x="428" y="596" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">Driver protocol</text>
+<rect x="610" y="546" width="61.6" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="610" y="565" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="611.2" y="564.4" width="59.2" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="619" y="560" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">drivers</text>
+<text x="618" y="581" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">ASUS, OpenWrt, SNMP,</text>
+<text x="618" y="596" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">UPnP IGD, Xfinity XB</text>
+<rect x="800" y="546" width="54" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="800" y="565" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="801.2" y="564.4" width="51.6" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="809" y="560" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">lines</text>
+<text x="808" y="581" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">access-line types</text>
+<text x="808" y="596" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">(DOCSIS) and wording</text>
+<rect x="990" y="546" width="99.2" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="990" y="565" width="172" height="43" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="991.2" y="564.4" width="96.8" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="999" y="560" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">observability</text>
+<text x="998" y="581" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">logs, telemetry,</text>
+<text x="998" y="596" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">gauges, /metrics</text>
+<polyline points="720,132.5 380,132.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="391,127 380,132.5 391,138" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="312,156 312,190 556,190 556,223" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="550.5,212 556,223 561.5,212" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="142,156 142,190 296,190 296,223" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="290.5,212 296,223 301.5,212" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="470,246.5 412,246.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="423,241 412,246.5 423,252" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="642,246.5 720,246.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="709,252 720,246.5 709,241" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="58,156 58,300" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="52.5,289 58,300 63.5,289" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="68" y="232" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">COMPONENTS in main.py:</text>
+<text x="68" y="247" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">9 of the 11 feature packages</text>
+<polyline points="556,270 556,300" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="550.5,289 556,300 561.5,289" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="564" y="290" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">11 of 11</text>
+<polyline points="806,270 806,300" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="800.5,289 806,300 811.5,289" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="814" y="290" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">6 of 11</text>
+<polyline points="402,370.5 420,370.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="409,376 420,370.5 409,365" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="610,370.5 592,370.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="603,365 592,370.5 603,376" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="886,349 886,318 536,318 536,349" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="530.5,338 536,349 541.5,338" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="367.6,392 367.6,435" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="362.1,424 367.6,435 373.1,424" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="307.4,435 307.4,403 126,403 126,392" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="131.5,403 126,392 120.5,403" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="506,392 506,435" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="500.5,424 506,435 511.5,424" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="800,456.5 592,456.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="603,451 592,456.5 603,462" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="1076,392 1076,435" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="1070.5,424 1076,435 1081.5,424" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="620,500 620,520" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="614.5,509 620,520 625.5,509" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="632" y="514" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">imported by every feature package, and by api, mcp, web and the app root</text>
+<polyline points="212,586.5 230,586.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="219,592 230,586.5 219,581" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="610,586.5 592,586.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="603,581 592,586.5 603,592" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polyline points="800,586.5 782,586.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="793,581 782,586.5 793,592" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="24,632 1205,632 1216,643 1216,736 24,736" fill="#fff8d6" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<polyline points="1205,632 1205,643 1216,643" fill="#f1e49a" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="33" y="650" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">Not a strict layering. Examples that point up: db imports settings and incidents; observability (the gauges) imports devices, live,</text>
+<text x="33" y="665" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">settings and speedtest; settings (the appliers, the registry) imports engine, notify, services and web; engine imports live, notify, settings and</text>
+<text x="33" y="680" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">speedtest. config.py imports the settings models of 15 packages. Only main.py imports the api package (tests/test_module_layout.py).</text>
+<text x="33" y="695" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">Band arrows count the packages reached: api imports all 11 feature packages, COMPONENTS in main.py 9 (not access, reports),</text>
+<text x="33" y="710" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">mcp 6 (devices, engine, incidents, reports, services, speedtest). Small root modules (paths, secrets, timeofday, grades,</text>
+<text x="33" y="725" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">time_windows, system_service, probe_interval, yamlsafe, security) are helpers used by several packages and are not drawn.</text>
+</svg>

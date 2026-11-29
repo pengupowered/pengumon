@@ -5,6 +5,7 @@
 
 import { zoneParams } from '../../js/clock.js';
 import { stripBars, stripStyle } from '../../js/spike-strip.js';
+import { getJson } from '../../js/api.js';
 
 let data = null; // { hours, body }
 let sink = () => {};
@@ -34,9 +35,7 @@ export function loadSpikes(hours) {
 async function read(hours) {
   const mine = ++seq;
   try {
-    const res = await fetch(`/api/latency-spikes?hours=${hours}&${zoneParams()}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = await res.json();
+    const body = await getJson(`/api/latency-spikes?hours=${hours}&${zoneParams()}`);
     if (mine === seq) { data = { hours, body }; sink(); }
   } catch (err) {
     if (mine === seq) console.warn(`Latency spikes could not be read: ${err.message}`);
@@ -52,7 +51,7 @@ const STAGE_PHRASE = {
 };
 
 // "2 min", "90 s": the wait as the setting is in force.
-export function afterWords(seconds) {
+function afterWords(seconds) {
   const s = Number(seconds);
   return s >= 60 && s % 60 === 0 ? `${s / 60} min` : `${Number(s.toFixed(1))} s`; // (as the server words it: reports/spikes.py after_words)
 }

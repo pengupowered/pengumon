@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 842" width="1400" height="842" role="img" aria-labelledby="t d">
+<title id="t">The page&#x27;s update loop</title>
+<desc id="d">Sequence diagram: a live message arrives over /ws, is put back together, published on the bus and drawn by the cards; a new incidents_version makes the incidents card fetch the list over REST.</desc>
+<rect x="0" y="0" width="1400" height="842" fill="#ffffff"/>
+<text x="20" y="28" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="17" text-anchor="start" fill="#1f2328" font-weight="700">Sequence: the dashboard's update loop (one message a second, plus REST when a version changes)</text>
+<text x="20" y="47" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#4b5563">js/live.js, js/live-delta.js, js/bus.js, panels/diagnosis/model.js, js/cards.js, panels/&lt;id&gt;/view.js, panels/incidents/</text>
+<rect x="34.2" y="64" width="111.6" height="44" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="90" y="82" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="middle" fill="#1f2328" font-weight="700">Server</text>
+<text x="90" y="98" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="10" text-anchor="middle" fill="#4b5563">live/ws.py, api/</text>
+<rect x="223.7" y="64" width="84" height="44" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="265.7" y="82" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="middle" fill="#1f2328" font-weight="700">live.js</text>
+<text x="265.7" y="98" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="10" text-anchor="middle" fill="#4b5563">onmessage</text>
+<rect x="391.7" y="64" width="99.4" height="44" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="441.4" y="82" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="middle" fill="#1f2328" font-weight="700">live-delta.js</text>
+<text x="441.4" y="98" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="10" text-anchor="middle" fill="#4b5563">rebuildWindows</text>
+<rect x="575.1" y="64" width="84" height="44" fill="#fdeede" stroke="#3d5170" stroke-width="1.3"/>
+<text x="617.1" y="82" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="middle" fill="#1f2328" font-weight="700">bus.js</text>
+<text x="617.1" y="98" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="10" text-anchor="middle" fill="#4b5563">topics</text>
+<rect x="715.7" y="64" width="154.3" height="44" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="792.9" y="82" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="middle" fill="#1f2328" font-weight="700">panel model</text>
+<text x="792.9" y="98" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="10" text-anchor="middle" fill="#4b5563">e.g. diagnosis/model.js</text>
+<rect x="903.6" y="64" width="129.9" height="44" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="968.6" y="82" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="middle" fill="#1f2328" font-weight="700">card handle</text>
+<text x="968.6" y="98" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="10" text-anchor="middle" fill="#4b5563">cards.js createCard</text>
+<rect x="1073.2" y="64" width="142.1" height="44" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1144.3" y="82" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="middle" fill="#1f2328" font-weight="700">view</text>
+<text x="1144.3" y="98" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="10" text-anchor="middle" fill="#4b5563">view.js or theme view</text>
+<rect x="1258.1" y="64" width="123.8" height="44" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1320" y="82" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="middle" fill="#1f2328" font-weight="700">incidents panel</text>
+<text x="1320" y="98" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="10" text-anchor="middle" fill="#4b5563">incidents/panel.js</text>
+<line x1="90" y1="108" x2="90" y2="816" stroke="#6b7280" stroke-width="1.1" stroke-dasharray="4 4"/>
+<line x1="265.7" y1="108" x2="265.7" y2="816" stroke="#6b7280" stroke-width="1.1" stroke-dasharray="4 4"/>
+<line x1="441.4" y1="108" x2="441.4" y2="816" stroke="#6b7280" stroke-width="1.1" stroke-dasharray="4 4"/>
+<line x1="617.1" y1="108" x2="617.1" y2="816" stroke="#6b7280" stroke-width="1.1" stroke-dasharray="4 4"/>
+<line x1="792.9" y1="108" x2="792.9" y2="816" stroke="#6b7280" stroke-width="1.1" stroke-dasharray="4 4"/>
+<line x1="968.6" y1="108" x2="968.6" y2="816" stroke="#6b7280" stroke-width="1.1" stroke-dasharray="4 4"/>
+<line x1="1144.3" y1="108" x2="1144.3" y2="816" stroke="#6b7280" stroke-width="1.1" stroke-dasharray="4 4"/>
+<line x1="1320" y1="108" x2="1320" y2="816" stroke="#6b7280" stroke-width="1.1" stroke-dasharray="4 4"/>
+<rect x="261.7" y="143" width="8" height="191" fill="#dbe7fb" stroke="#3d5170" stroke-width="1.1"/>
+<rect x="1140.3" y="451" width="8" height="70" fill="#dbe7fb" stroke="#3d5170" stroke-width="1.1"/>
+<rect x="964.6" y="416" width="8" height="127" fill="#dbe7fb" stroke="#3d5170" stroke-width="1.1"/>
+<rect x="788.9" y="330" width="8" height="235" fill="#dbe7fb" stroke="#3d5170" stroke-width="1.1"/>
+<rect x="86" y="652" width="8" height="32" fill="#dbe7fb" stroke="#3d5170" stroke-width="1.1"/>
+<rect x="613.1" y="296" width="8" height="510" fill="#dbe7fb" stroke="#3d5170" stroke-width="1.1"/>
+<rect x="1316" y="617" width="8" height="189" fill="#dbe7fb" stroke="#3d5170" stroke-width="1.1"/>
+<rect x="60" y="187" width="587.1" height="135" fill="none" stroke="#6b7280" stroke-width="1.2"/>
+<polygon points="60,187 89,187 89,199 82,205 60,205" fill="#eef0f3" stroke="#6b7280" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="66" y="200" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700">alt</text>
+<text x="97" y="200" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563" font-style="italic" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">a tail does not follow what is held (a gap)</text>
+<rect x="587.1" y="581" width="762.9" height="163" fill="none" stroke="#6b7280" stroke-width="1.2"/>
+<polygon points="587.1,581 619.3,581 619.3,593 612.3,599 587.1,599" fill="#eef0f3" stroke="#6b7280" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="593.1" y="594" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700">opt</text>
+<text x="627.3" y="594" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563" font-style="italic" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">incidents_version in the message changed</text>
+<line x1="60" y1="251" x2="647.1" y2="251" stroke="#6b7280" stroke-width="1.1" stroke-dasharray="6 4"/>
+<text x="68" y="263" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563" font-style="italic">it follows: the whole recent_latencies window is back in place</text>
+<line x1="90" y1="149" x2="261.7" y2="149" stroke="#374151" stroke-width="1.3"/>
+<polyline points="251.7,144.5 261.7,149 251.7,153.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="89.1" y="131" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1</text>
+<text x="103.1" y="131" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">JSON text over /ws?delta=1</text>
+<text x="175.9" y="144" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">(once a second while connected)</text>
+<line x1="269.7" y1="171" x2="432.4" y2="171" stroke="#374151" stroke-width="1.3"/>
+<polygon points="441.4,171 431.4,166.5 431.4,175.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="261.3" y="166" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">2</text>
+<text x="275.3" y="166" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">rebuildWindows(data, windows)</text>
+<line x1="261.7" y1="229" x2="90" y2="229" stroke="#374151" stroke-width="1.3"/>
+<polyline points="100,224.5 90,229 100,233.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="40.1" y="224" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">3</text>
+<text x="54.1" y="224" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">send {"resync": true}; this message is dropped</text>
+<line x1="269.7" y1="302" x2="604.1" y2="302" stroke="#374151" stroke-width="1.3"/>
+<polygon points="613.1,302 603.1,297.5 603.1,306.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="268.2" y="284" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">4</text>
+<text x="282.2" y="284" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">publishAll(data): publishIfChanged(topic, value) for each key</text>
+<text x="441.4" y="297" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">(a list is published every time), then publish('message', data)</text>
+<line x1="621.1" y1="336" x2="779.9" y2="336" stroke="#374151" stroke-width="1.3"/>
+<polygon points="788.9,336 778.9,331.5 778.9,340.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="576.3" y="331" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">5</text>
+<text x="590.3" y="331" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">calls the subscribed fn: 'diagnosis', 'targets'</text>
+<polyline points="796.9,371 830.9,371 830.9,389 806.9,389" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="806.9,384.5 796.9,389 806.9,393.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="838.9" y="375" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">6</text>
+<text x="852.9" y="375" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">build the view model: every value formatted;</text>
+<text x="838.9" y="388" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">a part is a new object only when it changed</text>
+<line x1="796.9" y1="422" x2="955.6" y2="422" stroke="#374151" stroke-width="1.3"/>
+<polygon points="964.6,422 954.6,417.5 954.6,426.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="843.1" y="417" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">7</text>
+<text x="857.1" y="417" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">update(vm)</text>
+<line x1="972.6" y1="457" x2="1131.3" y2="457" stroke="#374151" stroke-width="1.3"/>
+<polygon points="1140.3,457 1130.3,452.5 1130.3,461.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="1003.3" y="439" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">8</text>
+<text x="1017.3" y="439" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">update(vm, prev)</text>
+<text x="1056.4" y="452" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">(a card off screen with offscreen 'defer' keeps only the latest vm)</text>
+<polyline points="1140.3,479 1106.3,479 1106.3,497 1130.3,497" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<polygon points="1130.3,492.5 1140.3,497 1130.3,501.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="1098.3" y="483" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">patch the DOM nodes that changed (focus and scroll stay)</text>
+<text x="773.5" y="483" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="end" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">9</text>
+<line x1="1140.3" y1="517" x2="972.6" y2="517" stroke="#374151" stroke-width="1.3" stroke-dasharray="6 4"/>
+<polyline points="982.6,512.5 972.6,517 982.6,521.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="1056.4" y="512" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563" font-style="italic" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke"></text>
+<line x1="964.6" y1="539" x2="796.9" y2="539" stroke="#374151" stroke-width="1.3" stroke-dasharray="6 4"/>
+<polyline points="806.9,534.5 796.9,539 806.9,543.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="880.7" y="534" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563" font-style="italic" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke"></text>
+<line x1="788.9" y1="561" x2="621.1" y2="561" stroke="#374151" stroke-width="1.3" stroke-dasharray="6 4"/>
+<polyline points="631.1,556.5 621.1,561 631.1,565.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="705" y="556" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563" font-style="italic" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke"></text>
+<line x1="621.1" y1="623" x2="1307" y2="623" stroke="#374151" stroke-width="1.3"/>
+<polygon points="1316,623 1306,618.5 1306,627.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="839.9" y="618" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">10</text>
+<text x="861.9" y="618" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">calls the subscribed fn: 'incidents_version'</text>
+<line x1="1316" y1="658" x2="103" y2="658" stroke="#374151" stroke-width="1.3"/>
+<polygon points="94,658 104,653.5 104,662.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="566.9" y="640" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">11</text>
+<text x="588.9" y="640" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">fetch GET /api/incidents?since=...&amp;fields=list</text>
+<text x="705" y="653" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">and GET /api/outages, /api/latency-spikes</text>
+<line x1="94" y1="680" x2="1316" y2="680" stroke="#374151" stroke-width="1.3" stroke-dasharray="6 4"/>
+<polyline points="1306,675.5 1316,680 1306,684.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="705" y="675" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563" font-style="italic" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">JSON (compressed above 1 KiB)</text>
+<line x1="1316" y1="702" x2="977.6" y2="702" stroke="#374151" stroke-width="1.3"/>
+<polygon points="968.6,702 978.6,697.5 978.6,706.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="991.4" y="697" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">12</text>
+<text x="1013.4" y="697" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">update(vm)  (the same path: card -&gt; view -&gt; DOM)</text>
+<line x1="1316" y1="724" x2="630.1" y2="724" stroke="#374151" stroke-width="1.3"/>
+<polygon points="621.1,724 631.1,719.5 631.1,728.5" fill="#374151" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="745.9" y="719" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" font-weight="700" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">13</text>
+<text x="767.9" y="719" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">publish('incidents:list', list)  (the latency chart shades the incident windows)</text>
+<polygon points="164,758 940.3,758 950.3,768 950.3,798 164,798" fill="#fff8d6" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="172" y="774" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">A hidden tab: only topics subscribed with { every: true } are published, and only when changed; the newest message is held and published,</text>
+<text x="172" y="788" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">followed by 'tab:resumed', when the tab is shown again. A dead socket (no message for 10 s) is closed and opened again after 2 s.</text>
+</svg>

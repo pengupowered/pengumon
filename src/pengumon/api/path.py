@@ -30,7 +30,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from pengumon.api.common import StateDep
+from pengumon.api.common import StateDep, require_path_manager, require_prober
 from pengumon.db.path import PathConflict
 from pengumon.engine.icmp_base import IcmpUnavailable
 from pengumon.engine.icmp_packet import ip_literal
@@ -38,12 +38,12 @@ from pengumon.engine.icmp_select import resolve_address
 from pengumon.engine.netinfo import is_no_ipv6_error, needs_route_check
 from pengumon.engine.device_links import device_matches
 from pengumon.engine.discovery.draft import address_key
-from pengumon.engine.path import PathDraft, PathError, PathManager, PathUpdate, hop_dict, path_manager
+from pengumon.engine.path import PathDraft, PathError, PathManager, PathUpdate, hop_dict
 from pengumon.engine.path_preview import PreviewBusy
 from pengumon.engine.probe_rules import refused_address, socket_hop_problem
 from pengumon.models.hosts import validate_host
 from pengumon.models.probes import ProbeType, TargetConfig, probe_identity
-from pengumon.security import can_edit, rate_limit
+from pengumon.security import can_edit, rate_limit, require_editor
 from pengumon.yamlsafe import IMPORT_MAX_BYTES, IMPORT_MAX_DEPTH, check_yaml_plain, load_plain  # noqa: F401
 
 router = APIRouter(prefix="/api")
@@ -52,9 +52,7 @@ _EDIT_RATE = rate_limit("path", 20, 60)  # applying a path and deleting a remove
 
 
 def _manager(state) -> PathManager:
-    manager = path_manager(state)
-    if manager is None:
-        raise HTTPException(status_code=503, detail="Engine not ready")
+    manager = require_path_manager(state)
     return manager
 
 
@@ -132,8 +130,7 @@ async def test_hop(req: PathTestRequest, state: StateDep):
     of "tcp" or "http" the same attempt the prober makes (NetworkProber.socket_attempt): kinds reply, refused, timeout,
     tls, http_error, bad_answer, not_allowed (a loopback, link-local or special-purpose address: 400 for a literal),
     with "status" and "connect_ms" (HTTP). Only the status code and the timings come back, never headers or a body."""
-    if not state.prober:
-        raise HTTPException(status_code=503, detail="Prober engine initializing")
+    require_prober(state)
     if req.probe == "icmp":
         return await probe_address(state.prober, req.address, req.family)
     try:
@@ -214,8 +211,7 @@ async def start_preview(draft: PathDraft, request: Request, state: StateDep):
     """Probes the draft's hops that are not probed live yet, once a second for 30 s, recording nothing. A client's
     new preview stops its previous one; 429 while two others run."""
     manager = _manager(state)
-    if not state.prober:
-        raise HTTPException(status_code=503, detail="Prober engine initializing")
+    require_prober(state)
     targets = draft.targets()
     problem = socket_hop_problem(targets)  # a loopback TCP hop is refused here as an apply would refuse it
     if problem:
@@ -260,8 +256,7 @@ async def get_version(request: Request, state: StateDep, revision: int = Path(..
     history). A link to a device that is no longer configured is dropped, as an import drops it. Editors only: a kept
     version is a whole path document, as the export (in the viewer policy's deny list) is, with hops the dashboard no
     longer shows; restoring it is an edit anyway (the settings twin, GET /api/settings/versions/{n}, does the same)."""
-    if not can_edit(request):
-        raise HTTPException(status_code=401, detail="Sign in to read a kept version")
+    require_editor(request, "Sign in to read a kept version")
     manager = _manager(state)
     hops = await manager.repository.path_version(revision)
     if hops is None:

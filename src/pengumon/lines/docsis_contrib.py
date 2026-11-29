@@ -19,7 +19,7 @@ from pengumon.lines.docsis import (
     is_degraded, judge_errors, snapshot_from_sample,
 )
 
-# Error kinds that mean the modem could not be reached at all (analysis/incident.py UNREACHABLE_KINDS); a refused
+# Error kinds that mean the modem could not be reached at all (incidents/inspector.py UNREACHABLE_KINDS); a refused
 # login or an unreadable page says the modem answered. A row without a kind (from before schema v7) counts.
 _UNREACHABLE_KINDS = frozenset({"timeout", "unreachable"})
 _POLL_WORDS = {"auth": "auth refused", "unreachable": "unreachable", "timeout": "timed out",

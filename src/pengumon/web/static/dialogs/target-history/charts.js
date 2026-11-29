@@ -8,6 +8,7 @@ import { token } from '../../js/chart-theme.js';
 import { num } from './figures.js';
 import { axisLabel, distinctTicks, stepWords } from '../../js/ranges.js';
 import { LIVE, T } from './state.js';
+import { makeChart as chartOf } from '../../js/chart.js';
 
 // The clock for a day or less, date and clock to a week, dates to 90 days, months beyond (the axis and the tooltip's title
 // name the bucket: a long range's bucket is hours wide)
@@ -46,14 +47,11 @@ const MARKS = {
 };
 
 export function makeChart(id, type, yTitle, yExtra) {
-  return new Chart(document.getElementById(id), {
+  return chartOf(document.getElementById(id), {
     type,
     plugins: [MARKS],
     data: { datasets: [] },
     options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
       parsing: false,
       interaction: { mode: 'nearest', axis: 'x', intersect: false },
       scales: {

@@ -154,7 +154,7 @@ class _Prober:
     def probing_problem(self):
         return None
 
-    async def execute_probe_round(self, targets, dns_probes):
+    async def execute_probe_round(self, targets, dns_probes, interval=None):
         if self.sleeps:
             await asyncio.sleep(self.sleeps.pop(0))
         return []

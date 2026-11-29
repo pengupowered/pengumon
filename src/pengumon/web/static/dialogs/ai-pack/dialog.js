@@ -13,6 +13,7 @@ import { copyText } from '../../js/clipboard.js';
 import { keepKeyboard, openModal } from '../../js/modal.js';
 import { zoneParams } from '../../js/clock.js';
 import { rangeOptions } from '../../js/ranges.js';
+import { request } from '../../js/api.js';
 
 const AI_PACK_URL = '/api/ai-pack';
 const DEBOUNCE_MS = 600;
@@ -102,7 +103,7 @@ function query(c) {
 
 // Builds the pack for the selected choices. The previous preview stays on screen (dimmed, Copy and Download off, so a text
 // made for other choices is never copied) until the new one arrives; a failure leaves it and says so in the footer.
-export async function fetchAiPack() {
+async function fetchAiPack() {
   clearTimeout(timer);
   if (!$('aiPackModal').classList.contains('active')) return;
   const made = choices();
@@ -113,7 +114,7 @@ export async function fetchAiPack() {
   setBusy(true);
   say(shown ? 'Updating the preview...' : 'Building the pack...');
   try {
-    const res = await fetch(`${AI_PACK_URL}?${query(made)}`, { signal: inflight.signal });
+    const res = await request(`${AI_PACK_URL}?${query(made)}`, { signal: inflight.signal });
     if (res.status === 429) {
       const wait = Math.min(30, Math.max(2, Number(res.headers.get('Retry-After')) || 5));
       say(`Busy, retrying in ${wait} s. The text above is still the earlier choice, so Copy and Download are off.`);
@@ -121,7 +122,7 @@ export async function fetchAiPack() {
       return;
     }
     if (!res.ok) throw new Error(REFUSALS[res.status] || `HTTP ${res.status}`);
-    const data = await res.json();
+    const data = res.data;
     if (mine !== seq) return;
     renderAnswer(data, made);
     setBusy(false);
@@ -165,7 +166,7 @@ export function openAiPackModal(el) {
   fetchAiPack();
 }
 
-export async function copyAiPack() {
+async function copyAiPack() {
   const area = $('aiPackText');
   if (!area.value || !same(shown, wanted)) return;
   const copied = await copyText(area.value);
@@ -173,7 +174,7 @@ export async function copyAiPack() {
   say(copied ? `Copied ${tokensText(area.value.length)} tokens. Paste it into the chat.` : 'The browser would not copy. The text is selected: press Ctrl+C (Cmd+C).', !copied);
 }
 
-export function downloadAiPack() {
+function downloadAiPack() {
   const text = $('aiPackText').value;
   if (!text || !same(shown, wanted)) return;
   const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));

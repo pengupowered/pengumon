@@ -12,7 +12,7 @@ Database:
 Listen address:
     PENGUMON_HOST / PENGUMON_PORT, else `server.host` / `server.port` in the config, else 127.0.0.1 and 8000.
 
-Nothing here creates a directory except ensure_data_dir(); the callers that write do that.
+Nothing here creates a directory except ensure_data_dir() and temp_dir(); the callers that write do that.
 """
 
 import os
@@ -57,6 +57,23 @@ def ensure_data_dir(env: Optional[Mapping[str, str]] = None) -> Path:
     """Creates the data directory if it is missing (mode 0700 where the system has modes) and returns it."""
     path = data_dir(env)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return path
+
+
+TEMP_FOLDER = ".tmp"  # scratch space in the data directory (Dockerfile: SQLITE_TMPDIR=/app/data/.tmp)
+
+
+def temp_dir(env: Optional[Mapping[str, str]] = None) -> Optional[Path]:
+    """<data directory>/.tmp (created, mode 0700) for scratch files that can be large, such as a copy of the database.
+    It is on disk: in the container /tmp and /var/tmp are memory, counted against the container's memory limit, and a
+    database copy there ended in an out-of-memory kill of the app. The image points SQLite's own temporary files here
+    too (SQLITE_TMPDIR), so main creates it at start. None when the data directory does not exist (a command run where
+    Pengumon never ran): the system's temporary directory then."""
+    base = data_dir(env)
+    if not base.is_dir():
+        return None
+    path = base / TEMP_FOLDER
+    path.mkdir(mode=0o700, exist_ok=True)
     return path
 
 

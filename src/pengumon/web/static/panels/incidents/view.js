@@ -22,22 +22,40 @@ function timelineMarkup(t) {
   const span = (value) => `${value.toFixed(2)}%`;
   return t.lanes.map((lane) => `<div class="tl-lane" data-item="lane-${esc(lane.key)}"><span class="tl-l" data-v="lane">${esc(lane.word)}</span><div class="tl-track" style="${cutsStyle(t.cuts)}">${lane.bars.map((b) => `<button type="button" class="tl-bar st-${b.level}${b.expected ? ' exp' : ''}${b.ongoing ? ' ongoing' : ''}"`
     + ` style="left:${span(b.left)};width:${span(b.width)}" data-item="bar-${numText(b.id)}" data-v="tip" data-action="inspectIncident" data-arg="${numText(b.id)}" data-tip="${esc(b.tip)}" aria-label="${esc(b.aria)}"></button>`).join('')}</div></div>`).join('')
-    + `<div class="tl-axis"><span></span><div data-v="days">${t.days.map((d) => `<span style="--at:${(d.at * 100).toFixed(3)}%">${esc(d.label)}</span>`).join('')}</div></div>`
+    + `<div class="tl-axis"><span></span><div data-v="days">${t.days.map((d) => `<span data-at="${d.at}" style="--at:${(d.at * 100).toFixed(3)}%">${esc(d.label)}</span>`).join('')}</div></div>`
     + `<div class="tl-now" style="--now:${t.now.toFixed(4)}"></div>`
     + (t.window ? `<div class="tl-win" style="--a:${t.window.from.toFixed(4)};--b:${t.window.to.toFixed(4)}" aria-hidden="true"></div>` : '');
 }
 
-// The timeline in its box (a part: another view can draw it into a box of its own).
+// The label at the window's start belongs to a day or month the window only begins: when the next label is closer than its
+// width (a phone's lane is about 250 px, and a label is 30 or more), it would be written over, so it is left out. This
+// needs the drawn widths, so it is the view's: it measures after drawing, and again when the lane changes width.
+function dropCrowdedFirst(box) {
+  const labels = [...box.querySelectorAll('[data-v=days] span')];
+  if (labels.length > 1 && labels[0].dataset.at === '0' && labels[0].getBoundingClientRect().right > labels[1].getBoundingClientRect().left) labels[0].remove();
+}
+
+// The timeline in its box (a part: another view can put it in a box of its own).
 function timeline(box) {
+  let last = null;
+  let width = -1;
+  const draw = () => {
+    box.hidden = !last;
+    if (!last) return;
+    const had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.item : null;
+    kit.html(box, timelineMarkup(last));
+    dropCrowdedFirst(box);
+    width = box.clientWidth;
+    if (had && !box.contains(document.activeElement)) box.querySelector(`[data-item="${had}"]`)?.focus({ preventScroll: true });
+  };
+  const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (last && box.clientWidth !== width) draw(); }) : null;
+  watch?.observe(box);
   return {
     update(vm) {
-      box.hidden = !vm.timeline;
-      if (!vm.timeline) return;
-      const had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.item : null;
-      kit.html(box, timelineMarkup(vm.timeline));
-      if (had && !box.contains(document.activeElement)) box.querySelector(`[data-item="${had}"]`)?.focus({ preventScroll: true });
+      last = vm.timeline;
+      draw();
     },
-    unmount() {}
+    unmount() { watch?.disconnect(); }
   };
 }
 

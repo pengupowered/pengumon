@@ -134,11 +134,13 @@ export function ignoringPing(targets) {
 }
 
 // How every panel says it (the path's node, Hop details, Uptime, target history, the report): the word, and why.
-export const IGNORES_PING = 'Ignores ping';
+export const IGNORES_PING = 'No ping answer';
+// The same state in a line: what a node's note, the path editor's card and the uptime strip's place say.
+export const IGNORES_PING_LINE = 'doesn\'t answer ping — normal for some routers';
 export const IGNORES_PING_WHY = 'This hop does not answer ping, but the hops after it do, so traffic passes through it: many provider '
   + 'routers ignore or rate-limit ping. What this part of the path adds shows on the next hop that answers.';
 // Where a strip of uptime blocks would be (Uptime, target history): it would only be red, and its loss counts nowhere.
-const IGNORES_PING_STRIP = `${IGNORES_PING} · traffic passes, not counted as an outage`;
+const IGNORES_PING_STRIP = 'Doesn\'t answer ping — normal for some routers, not counted as an outage';
 
 // An IPv6 target while this host has no IPv6 (no route, or none in the OS): not probed, so no samples, no loss and no
 // verdict. The server decides it (engine/prober.py, re-checked every few minutes) and flags the target of the live topic
@@ -153,7 +155,7 @@ const NO_IPV6_STRIP = `${NO_IPV6} · not probed, not counted`;
 // The same for a hop the owner probes by TCP or HTTP: it does not answer that probe (kind stays 'ping': the matrix's
 // unprobed logic is the same)
 export const IGNORES_PROBE = { kind: 'ping', word: 'Ignores the probe', why: 'This hop does not answer its TCP probe, but the hops after it do, so traffic passes through it.', strip: 'Ignores the probe · traffic passes, not counted as an outage', meta: 'ignores the probe · traffic passes' };
-const IGNORES = { kind: 'ping', word: IGNORES_PING, why: IGNORES_PING_WHY, strip: IGNORES_PING_STRIP, meta: 'ignores ping · traffic passes' };
+const IGNORES = { kind: 'ping', word: IGNORES_PING, why: IGNORES_PING_WHY, strip: IGNORES_PING_STRIP, meta: IGNORES_PING_LINE };
 export const NO_PINGS_WHY = 'This computer cannot send pings right now, so nothing is measured: the hops are not down, they are not probed. '
   + 'The status at the top says why and how to fix it.';
 const NO_PINGS = { kind: 'host', word: 'Not probed', why: NO_PINGS_WHY, strip: 'Not probed · this computer cannot send pings', meta: 'not probed · pings not allowed' };
@@ -227,6 +229,11 @@ export function pathNodes(targets, { collapseIsp = false } = {}) {
   const live = targets.filter((t) => t.enabled !== false);
   const quiet = quietTargets(live);
   const nodes = [];
+  // The targets with the `id` the label helpers read, made once per message (not per node): copying every target is
+  // the page's main cost per live message here, and most messages need no node's member names (only a node of several
+  // targets does).
+  let withIds = null;
+  const asIds = (list) => { withIds ||= new Map(live.map((t) => [t, withId(t)])); return list.map((t) => withIds.get(t)); };
   STAGES.forEach((stage) => {
     let list = live.filter((t) => stage.cats.includes(t.category));
     if (!list.length && stage.fallback) list = live.filter((t) => stage.fallback.includes(t.category));
@@ -260,13 +267,15 @@ export function pathNodes(targets, { collapseIsp = false } = {}) {
       const ignored = group.filter((t) => quiet.get(t.target_id) === IGNORES).length;
       const unprobed = group.length - heard.length - ignored;
       const runName = `${status === 'up' ? `${group.length} hops, ${heard.length < group.length ? `${heard.length} answer` : 'all answer'}` : `worst: ${worst.name}`}`
-        + `${ignored ? ` · ${ignored} ignore${ignored > 1 ? '' : 's'} ping` : ''}${unprobed ? ` · ${unprobed} not probed (no IPv6)` : ''}`;
+        + `${ignored ? ` · ${ignored} ${ignored > 1 ? 'don\'t' : 'doesn\'t'} answer ping` : ''}${unprobed ? ` · ${unprobed} not probed (no IPv6)` : ''}`;
       // a node of several targets opens their history together (dialogs/target-history): the members with the names
       // this node gives them, and the rule of the node's figure (the median, or the last hop that answers)
       let history = null;
+      let figNames = null; // the Internet figure's member names: its history's, and the node's name
       if (fig || run) {
-        const labels = fig ? null : shortLabels(live.map(withId));
-        const names = fig ? memberNames(group.map(withId), live.map(withId)) : group.map((t) => labels[t.target_id] || t.name);
+        const labels = fig ? null : shortLabels(asIds(live));
+        figNames = fig ? memberNames(asIds(group), asIds(live)) : null;
+        const names = fig ? figNames : group.map((t) => labels[t.target_id] || t.name);
         const what = group[0].category === 'dns' ? 'DNS lookups' : 'public servers';
         history = {
           title: fig ? `${kind} · median of ${group.length} ${what}` : `${kind} · ${group.length} hops`,
@@ -277,7 +286,7 @@ export function pathNodes(targets, { collapseIsp = false } = {}) {
       nodes.push({
         key: `${stage.kind}:${each ? (run ? `group:${group[0].target_id}` : worst.target_id) : run ? 'run' : part ? `group:${group[0].group}` : ''}`, kind: stage.kind,
         label: each ? `${stage.kind} hop ${gi + 1}` : kind, icon: stage.icon, count: group.length,
-        name: fig ? memberNames(group.map(withId), live.map(withId)).join(', ') : run ? runName : worst.name,
+        name: fig ? figNames.join(', ') : run ? runName : worst.name,
         title: fig ? `Median of ${group.map((t) => t.name).join(', ')}` : run ? group.map((t) => t.name).join('\n') : worst.name,
         target: (run && status === 'up' ? rep : worst).target_id, history, level: silent ? 'unknown' : STATE[status] || 'unknown', status, quiet: silent,
         quietWords: silent ? quietWords(quiet, group[0].target_id) : null,

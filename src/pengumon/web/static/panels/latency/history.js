@@ -14,14 +14,15 @@ import { settingsValues, val } from '../../js/settings-values.js';
 import { primaryDevice } from '../../js/devices.js';
 import { applyTabs, selectTab } from '../../js/tabs.js';
 import { allStoredWords, fillRangeSelect, loadFromOldest, longBucket, onRetentionChange, rangeOptions, retentionDays, stepWords } from '../../js/ranges.js';
+import { request } from '../../js/api.js';
 
 let requestSeq = 0;
 
 // Fetches /api/history in its compact form (field names once, one array per row). Null when the request fails.
 async function fetchSamples(query) {
-  const res = await fetch(`/api/history?${query}&compact=true`);
-  if (!res.ok) return null;
-  const { fields, rows } = await res.json();
+  const { ok, data } = await request(`/api/history?${query}&compact=true`);
+  if (!ok) return null;
+  const { fields, rows } = data;
   return rows.map((row) => {
     const s = {};
     for (let i = 0; i < fields.length; i++) s[fields[i]] = row[i];
@@ -91,9 +92,9 @@ async function attachLoadOverlay(seq, times, startTime, endTime, tolerance) {
   const device = primaryDevice('wan_counters');
   if (!times.length || !device) return;
   try {
-    const res = await fetch(`/api/devices/${encodeURIComponent(device.id)}/history?start_time=${startTime}&end_time=${endTime}`);
-    if (!res.ok) return;
-    const snaps = (await res.json()).filter((r) => has(r.wan_rx_rate_mbps));
+    const { ok, data } = await request(`/api/devices/${encodeURIComponent(device.id)}/history?start_time=${startTime}&end_time=${endTime}`);
+    if (!ok) return;
+    const snaps = data.filter((r) => has(r.wan_rx_rate_mbps));
     if (!snaps.length || seq !== requestSeq) return;
     let j = 0;
     view.wan = view.times.map((t) => { // (the points the live feed added while this was fetched are in view.times too)
@@ -123,9 +124,10 @@ export function markRange(mode = state.currentMode) {
 const label = (text) => { document.getElementById('chartModeLabel').textContent = text; };
 const span = (seconds) => (seconds >= 86400 * 2 ? `${Math.round(seconds / 86400)} d` : seconds >= 3600 ? `${seconds / 3600} h` : `${seconds / 60} min`);
 const per = stepWords;
-// Seconds per bucket of each range: 7 d and 30 d keep about 700 points a line (the server reads the coarser tiers); past 30 d
-// the width is the span over about 720, in whole quarter hours (a stored tier), so every range draws 400-800 points.
-export const bucketFor = (seconds) => (seconds > 2592000 ? longBucket(seconds) : seconds >= 2592000 ? 3600 : seconds >= 604800 ? 900 : seconds >= 86400 ? 60 : seconds >= 3600 ? 10 : 2);
+// Seconds per bucket of each range: 24 h, 7 d and 30 d keep about 700 points a line (the server reads the coarser tiers;
+// 24 h at 2 min rather than 1 min halves the answer of what was the dashboard's slowest request); past 30 d the width is the span
+// over about 720, in whole quarter hours (a stored tier), so every range draws 400-800 points.
+const bucketFor = (seconds) => (seconds > 2592000 ? longBucket(seconds) : seconds >= 2592000 ? 3600 : seconds >= 604800 ? 900 : seconds >= 86400 ? 120 : seconds >= 3600 ? 10 : 2);
 
 export function setTimeRange(mode) {
   state.currentMode = mode;

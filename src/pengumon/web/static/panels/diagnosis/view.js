@@ -7,7 +7,7 @@
 
 import { kit } from '../../js/cards.js';
 import { setBadge, setClass, setText } from '../../js/dom.js';
-import { sparkSvg } from '../../js/sparkline.js';
+import { patchSpark, sparkStyle, sparkSvg } from '../../js/sparkline.js';
 
 const { escapeHtml, icon } = kit;
 
@@ -69,7 +69,9 @@ function skeleton() {
   return `<li class="origin"><span class="origin-ic">${icon('host')}</span><b class="origin-t">This host</b><span class="origin-m">connecting…</span></li>${node.repeat(3)}`;
 }
 
-// One node and the link before it, patched: the three boxes of figures are rewritten only when their HTML differs
+const sameSamples = (a, b) => !!a && a.length === b.length && a.every((v, i) => v === b[i]);
+
+// One node and the link before it, patched: the three boxes of figures are rewritten only when their inputs changed
 // (rewriting identical HTML still rebuilds the nodes and, for the sparkline, its SVG). The status is its icon and its word (.st-word, also its
 // title), and a figure's name is span.lbl, so a theme can show them its way (docs/themes.md, "Restyling a card").
 function paintNode(el, link, n, painted) {
@@ -89,15 +91,27 @@ function paintNode(el, link, n, painted) {
   const st = el.querySelector('.node-st');
   kit.status(st, n.level, n.word, { icon: n.statusIcon, wordClass: 'st-word' });
   if (st.title !== n.word) st.title = n.word;
-  const val = n.value.word ? `<b class="node-word" data-v="value">${escapeHtml(n.value.word)}</b>` : `<b class="num" data-v="value">${escapeHtml(n.value.num)}</b><span>${escapeHtml(n.value.unit)}</span>`;
-  const meta = n.quiet ? `<span title="${escapeHtml(n.quiet.why)}" data-v="quiet">${escapeHtml(n.quiet.text)}</span>`
-    : `<span class="${n.loss.bad ? 'bad' : ''}"><span class="lbl">loss</span> <b class="num" data-v="loss">${escapeHtml(n.loss.text)}</b></span>${n.jitter !== null ? `<span><span class="lbl">jitter</span> <b class="num" data-v="jitter">${escapeHtml(n.jitter)}</b></span>` : ''}`;
-  const spark = sparkSvg(n.spark, n.level, { id: n.key }); // the same samples give the same markup (its gradient id is the node's)
+  // The three boxes are built only when their inputs changed since the last message (the strings and the sparkline's SVG
+  // were built every second and then compared: the figures change, but the sparkline's samples and the loss and jitter
+  // mostly do not).
   const last = painted.get(el) || {};
-  if (last.val !== val) el.querySelector('.node-val').innerHTML = val;
-  if (last.meta !== meta) el.querySelector('.node-meta').innerHTML = meta;
-  if (last.spark !== spark) el.querySelector('.node-spark').innerHTML = spark;
-  painted.set(el, { val, meta, spark });
+  const jitter = n.jitter;
+  const valKey = n.value.word ? `w${n.value.word}` : `n${n.value.num}\u0000${n.value.unit}`;
+  const metaKey = n.quiet ? `q${n.quiet.why}\u0000${n.quiet.text}` : `l${n.loss.bad ? 1 : 0}${n.loss.text}\u0000${jitter}`;
+  const style = sparkStyle();
+  const next = { valKey, metaKey, level: n.level, key: n.key, samples: n.spark, style };
+  if (last.valKey !== valKey) el.querySelector('.node-val').innerHTML = n.value.word ? `<b class="node-word" data-v="value">${escapeHtml(n.value.word)}</b>` : `<b class="num" data-v="value">${escapeHtml(n.value.num)}</b><span>${escapeHtml(n.value.unit)}</span>`;
+  if (last.metaKey !== metaKey) {
+    el.querySelector('.node-meta').innerHTML = n.quiet ? `<span title="${escapeHtml(n.quiet.why)}" data-v="quiet">${escapeHtml(n.quiet.text)}</span>`
+      : `<span class="${n.loss.bad ? 'bad' : ''}"><span class="lbl">loss</span> <b class="num" data-v="loss">${escapeHtml(n.loss.text)}</b></span>${jitter !== null ? `<span><span class="lbl">jitter</span> <b class="num" data-v="jitter">${escapeHtml(jitter)}</b></span>` : ''}`;
+  }
+  if (last.level !== n.level || last.key !== n.key || last.style !== style || !sameSamples(last.samples, n.spark)) {
+    const box = el.querySelector('.node-spark');
+    // the line moves with every message: its paths are set in place when the box holds the same series (patchSpark),
+    // else the markup is written whole
+    if (!patchSpark(box, n.spark, n.level, n.key)) box.innerHTML = sparkSvg(n.spark, n.level, { id: n.key });
+  }
+  painted.set(el, next);
   setClass(link, `link st-${n.link.level}${n.link.broken ? ' broken' : ''}`);
   const cut = link.querySelector('.cut');
   if (cut.hidden !== !n.link.broken) cut.hidden = !n.link.broken;

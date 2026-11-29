@@ -13,7 +13,7 @@ answer passes the scan of secrets in URLs, whatever field carries it.
 What else is hidden depends on `mcp.real_names` (Settings > Sign-in, on by default). On: the tools show what the
 dashboard shows the same caller: hops and devices by their names, host names, home addresses and the path trace as
 traced, free text as the classifier wrote it, and connected clients as `privacy.client_details` allows this caller
-(`client_details` below, set per request by api/mcp.py from api.clients.privacy_mode: "full" names and addresses, or
+(`client_details` below, set per request by api/mcp.py from clients.privacy.privacy_mode: "full" names and addresses, or
 "masked" a maker and the last four characters of the hardware address; hardware addresses are shown only in "full").
 Off: every string of an answer also passes the Vague scan's patterns (`scrubbed`: home addresses, MACs, home host
 names), free text passes the hops' redactor at Vague (a hop by its role word, reports.contributions.hop_redactor), the
@@ -34,7 +34,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from pydantic_core import to_jsonable_python
 
-from pengumon.analysis.incident import inspect_incident as run_inspection
+from pengumon.incidents.inspector import inspect_incident as run_inspection
 from pengumon.capabilities import Capability
 from pengumon.devices.samples import line_history, router_history
 from pengumon.devices import traffic as router_traffic
@@ -54,6 +54,7 @@ from pengumon.speedtest.grade import bufferbloat_grade
 from pengumon.speedtest.schedule import month_bounds
 from pengumon.timeofday import viewer_zone, zone as named_zone
 from pengumon.speedtest.quality import confidence, headline
+from pengumon.mcp.repository_views import ToolsRepository
 
 
 class ToolFailure(Exception):
@@ -145,7 +146,7 @@ _MAC_RULES = tuple((re.compile(pattern, re.IGNORECASE), repl) for rule, pattern,
                    if rule == "mac")
 _NET = tuple((re.compile(pattern, re.IGNORECASE), repl) for _, pattern, repl in SCAN_RULES[VAGUE])  # all of them
 
-# What the caller of this request may see of the connected clients ("full" or "masked": api.clients.privacy_mode,
+# What the caller of this request may see of the connected clients ("full" or "masked": clients.privacy.privacy_mode,
 # which the route works out and protocol.handle sets). Masked unless said: a read token, or no password set.
 client_details: ContextVar[str] = ContextVar("mcp_client_details", default="masked")
 
@@ -301,7 +302,7 @@ def _spikes_field(spikes: Dict[str, Any]) -> Dict[str, Any]:
                     "Expected ones (a busy line) are left out of count."}
 
 
-async def _outage_ids(repo, rules: Rules, incidents, now: float) -> Dict[int, int]:
+async def _outage_ids(repo: "ToolsRepository", rules: Rules, incidents, now: float) -> Dict[int, int]:
     """Incident id -> outage id for these incidents (an incident in no outage is left out)."""
     if not incidents:
         return {}

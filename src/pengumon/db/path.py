@@ -30,6 +30,9 @@ PATH_DEVICES_LINKED_KEY = "path_devices_linked"
 PATH_DRIFT_KEY = "path_drift"
 MAX_VERSIONS = 50
 SUMMARY_MAX = 300
+# The summary of the first stored version, written by the migration that started keeping versions (v014, which keeps its
+# own copy of the text); the replay reads it to tell that version from an applied edit.
+BASELINE_SUMMARY = "The path as it was when Pengumon started keeping versions"
 ADDRESS_CHANGED = "address_changed"
 PROBE_CHANGED = "probe_changed"
 # Deleting a removed hop's history: (table, time column, column units per batch). Each batch is its own write

@@ -21,7 +21,9 @@ Contents: [before you start](#before-you-start), [how Pengumon talks to devices]
   SNMP, UPnP) and whether you will write the driver. It saves you building something that exists, or that needs a
   different approach. Someone with the same device may already have notes.
 - **Look for a standard first.** A device that answers SNMP, UPnP or OpenWrt's interface is already covered by a generic
-  driver ([supported devices](devices.md#supported-devices)): you may only need to configure it.
+  driver ([supported devices](devices.md#supported-devices)): you may only need to configure it. In the dashboard that is
+  Settings > Devices and services > Add a device > **My router isn't listed**, which says what UPnP and SNMP give and do not
+  give, and links here for a device neither one reads.
 - **Read-only, always.** A driver reads state. It must never change the device's settings, reboot it or log other
   users out. Call only requests that report state, and say so in the module's docstring (the OpenWrt driver keeps
   a list of the calls it may make, `READ_METHODS` in `drivers/openwrt.py`, and refuses any other).
@@ -91,6 +93,7 @@ other code without being in the protocol, so a driver that leaves them out can b
 | `label` | **Required in practice.** What the device is, in words a person uses ("ASUS router"). The Settings schema (`settings/schema.py`, `driver_spec`) reads it directly, and the dashboard shows it. |
 | `url_schemes` | Optional; default `("http", "https")`. SNMP has `("snmp",)`. |
 | `default_username` | Optional; used when the entry sets no `username` (OpenWrt has `root`; otherwise `admin`). |
+| `picker` | A dict for the Settings "Add a device" picker: `order`, `icon`, `models`, `gives`, `tested` (how it was tested, in short words, as the devices.md row says), `tested_level` (`"good"` for real hardware, else `""`), and for a generic standard (SNMP, UPnP) `generic: True` and `gets` (what it gives and does not give). Every built-in driver has one (a test checks); one without it still gets a card, with no text. |
 | `needs_sign_in` | Optional; default `True`. A device read without a password (UPnP's `upnp_igd`) sets `False`: the Settings page and the device setup then ask for no user name or password, and a password posted to it is refused. |
 | `min_poll_seconds` | Optional; the least time between two reads. A shorter interval is raised to it with a warning, and the runner enforces it for every caller, backs off after failures and stops after a refused login. Use it only for a device that is easily upset (the Xfinity gateway has 600 s). |
 | `line_technology` | Required for a driver that offers `access_line` (`"docsis"`). |
@@ -141,7 +144,7 @@ Rules that follow from the code:
 each technology is in `lines/__init__.py` (`WORDING`).
 
 - **Another cable modem** (a different brand of DOCSIS modem) needs only a driver that returns `LineReading(technology="docsis", channels=...)`
-  with `DocsisChannel` rows (`lines/docsis_model.py`) and sets `line_technology = "docsis"`. Everything else follows.
+  with `DocsisChannel` rows (`capabilities/docsis.py`) and sets `line_technology = "docsis"`. Everything else follows.
 - **Fiber, DSL and other lines** are new technologies. That is real work: the reading model, a monitor, the judging rules,
   the wording, the panel and a contribution to the Ask AI pack (`TECHNOLOGY_CONTRIBUTIONS` in `reports/contributions.py`,
   [ai-pack.md](ai-pack.md#adding-a-module-developers)). Do not start with the code: open an issue with a sample of what
@@ -234,7 +237,7 @@ and in `drivers/__init__.py`:
 
 ```python
 from pengumon.drivers.example_router import ExampleRouterDriver
-DRIVERS = {driver.name: driver for driver in (AsusWrtDriver, ExampleRouterDriver, OpenWrtDriver, SnmpDriver, XfinityXbDriver)}
+DRIVERS = {driver.name: driver for driver in (AsusWrtDriver, ExampleRouterDriver, OpenWrtDriver, SnmpDriver, UpnpIgdDriver, XfinityXbDriver)}
 ```
 
 Points that matter when you adapt it:
@@ -534,7 +537,9 @@ and no password, token or cookie. A new metric needs an entry in [telemetry.md](
 - [ ] `pack_notes` (if any) state only what the code establishes; the anonymized text names no vendor; the contract
       tests in `tests/test_contributions.py` pass and list your driver.
 - [ ] [devices.md](devices.md) has a section for the driver (what it reads, what it needs on the device, its limits) and
-      a row in the supported-devices table, and the README's table has the row too.
+      a row in the supported-devices table, and the README's table has the row too. The Settings "Add a device" picker has a
+      card for the driver (the `picker` attribute: what it gives and how it was tested, in the words of that row); a test fails
+      until it is there.
 - [ ] You tried it on your own device, and say in the pull request which model and firmware, and what you saw in the
       dashboard. Describe, in your own words, what you could not test.
 - [ ] No new dependency (agree on one in the issue first), and no version or `CHANGELOG.md` change (the maintainers do

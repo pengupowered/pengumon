@@ -148,6 +148,9 @@ class Setting:
     also_in: Tuple[str, ...] = ()  # other sections that render the same value (asn_lookup: privacy too)
     choice_labels: Optional[Dict[str, str]] = None  # stored choice -> the words the page shows ("critical": "Critical incidents only")
     empty: Optional[str] = None  # what an empty (None) value means, in words ("learned from the router's traffic")
+    # shown on the page only while this feature (capabilities.features.FEATURES) is available: an enabled device that
+    # provides it, with its password ("clients": a router that lists its connected devices). The value is kept either way.
+    feature: Optional[str] = None
 
     def resolve(self) -> Tuple[Type[BaseModel], str, FieldInfo]:
         """(section model, field name, field)."""
@@ -288,6 +291,14 @@ SETTINGS: Tuple[Setting, ...] = tuple(
         _s("service_checks.notify_after_seconds", "Alert when a host app has been down for",
            "A host app must fail this long before an alert goes out, so restarts stay quiet.", "Host apps",
            **_MINUTES),
+        _s("alerts.new_devices.enabled", "Alert me about new devices",
+           "A device Pengumon has not seen before joins the network: an alert to the server channels, with its details "
+           "(Settings > Privacy decides how much). The devices already here when it first read the client list are "
+           "learned without alerts.", "New devices",
+           feature="clients"),
+        _s("alerts.new_devices.follow_quiet_hours", "Follow quiet hours",
+           "On: held until quiet hours end, then sent together in one message. Off: sent at once, even at night.",
+           "New devices", feature="clients"),
     ])
     + _entries("line", [
         _s("line.isp_name", "ISP name", "Names the outage report for your ISP."),
@@ -530,7 +541,7 @@ SETTINGS: Tuple[Setting, ...] = tuple(
            choice_labels={"debug": "Everything (for debugging)", "info": "Normal", "warning": "Warnings and errors",
                           "error": "Errors only", "critical": "Critical errors only"}),
         _s("server.log_levels", "Per-logger levels",
-           "For experts debugging one part, e.g. pengumon.devices=debug,uvicorn.access=warning.", "Logging",
+           "For experts debugging one part, e.g. pengumon.devices=debug,uvicorn.access=info.", "Logging",
            env="PENGUMON_LOG_LEVELS"),
     ])
 )

@@ -17,7 +17,7 @@ from pengumon.db.repository import DatabaseRepository
 from pengumon.db.samples import DeviceSample, MeshCount
 from pengumon.incidents.spikes import LatencySpike
 from pengumon.lines import docsis
-from pengumon.lines.docsis_model import DocsisChannel
+from pengumon.capabilities.docsis import DocsisChannel
 from pengumon.reports import ai_pack
 from pengumon.reports.ai_findings import LocalClock
 from pengumon.reports.ai_pack import render_pack

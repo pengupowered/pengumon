@@ -1,5 +1,6 @@
-<!-- The first-run question: who can open this dashboard (dialog.js opens it while /api/info says access_setup). One
-     question, answered once by whoever opens the dashboard first; Settings > Sign-in changes the answer later. -->
+<!-- The first run: who can open this dashboard (dialog.js opens it while /api/info says access_setup), then, while no path
+     has been applied, a second step that shows the discovered network path (path-step.js). The question is answered once by
+     whoever opens the dashboard first; Settings > Sign-in changes the answer later. -->
 <div class="modal" id="accessSetupModal" role="dialog" aria-modal="true" aria-labelledby="accessSetupTitle" aria-describedby="accessSetupLead">
   <div class="modal-content" style="--w: 560px">
     <header class="modal-h"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><h2 class="modal-t" id="accessSetupTitle" tabindex="-1">Who can open this dashboard?</h2></header>
@@ -31,5 +32,22 @@
       </div>
       <footer class="modal-f"><button type="submit" class="btn primary" id="btnAccessSetup"><svg class="i" aria-hidden="true"><use href="#i-ok"/></svg><span>Continue</span></button></footer>
     </form>
+    <div id="accessSetupPathStep" hidden>
+      <div class="modal-b">
+        <div class="fr-steps" aria-label="Step 2 of 2">
+          <span class="dotn ok"><svg class="i sm" aria-hidden="true"><use href="#i-ok"/></svg></span><span>Who can open</span><span class="bar"></span>
+          <span class="dotn on">2</span><span><b>Your network path</b></span>
+        </div>
+        <p class="lead-p" id="accessSetupPathLead" aria-live="polite"></p>
+        <div id="accessSetupPathBody" aria-live="polite"></div>
+        <p class="fine" id="accessSetupPathFine" hidden>Some provider routers never answer ping. Pengumon notices that by itself once it probes them and shows them in grey, not as an outage. You can change any of this later with <b>Edit</b> on Path health.</p>
+        <p class="as-err" id="accessSetupPathError" role="alert"></p>
+      </div>
+      <footer class="modal-f">
+        <button type="button" class="btn left" id="btnPathLater" data-action="accessPathLater">Decide later</button>
+        <button type="button" class="btn" id="btnPathEdit" data-action="openPathEditor" data-arg="" disabled><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg><span>Edit…</span></button>
+        <button type="button" class="btn primary" id="btnPathUse" data-action="accessPathUse" disabled><svg class="i" aria-hidden="true"><use href="#i-ok"/></svg><span>Use this path</span></button>
+      </footer>
+    </div>
   </div>
 </div>

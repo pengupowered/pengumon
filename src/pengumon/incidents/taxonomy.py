@@ -73,7 +73,6 @@ CAUSE_CODES: Dict[str, str] = {
     "gateway_unreachable": "gateway",  # loss at the gateway's home-side address while the router answers
     "double_nat_congestion": "gateway",  # delay at the gateway (gateway_latency); older builds also raised it for its loss
     "access_line_drop": "line",  # loss from the provider's first hop on, the gateway answering: line or first router
-    "xfinity_last_mile_coax_drop": "line",  # legacy name of access_line_drop; read as access_line_drop (LEGACY_CAUSES)
     "dns_resolver_failure": "dns",
     "internet_backbone_transit_loss": "isp",
     "target_specific_outage": "internet",
@@ -82,12 +81,21 @@ CAUSE_CODES: Dict[str, str] = {
     "speed_test": "load",  # the delay a speed test causes (rules.apply_speedtest)
     "service_unavailable": "service",  # an app on this host stopped answering its health check (services/checker.py)
 }
-# Cause codes renamed since; stored and incoming values are read as the new name (schema v8 renames stored rows).
-LEGACY_CAUSES = {"xfinity_last_mile_coax_drop": "access_line_drop"}
 # Older builds recorded an isp_outage whose first provider hop still answered (the public targets timed out) as
 # access_line_drop too. Its description, written by the classifier, says so in these words; such a row is read as the
 # provider's network (isp), not the line. Stored rows keep their cause code.
 LEGACY_BACKBONE_OUTAGE_TEXT = "but public internet traffic is timing out"
+
+# The cause codes a webhook or ntfy alert can carry (`cause` in docs/webhooks.md): the ones of a fault, which opens a
+# network incident. They are public: 1.x never renames or removes one without a deprecation (docs/compatibility.md), and
+# tests/contracts/alerts.json lists them. The other codes of CAUSE_CODES are internal and never reach `cause`: "nominal"
+# (a healthy diagnosis), "load_induced_latency" and "speed_test" (the "busy" verdicts, which are not incidents) and
+# "service_unavailable" (an app check; its alerts are service_down and service_up, with `cause` null).
+ALERT_CAUSES: Tuple[str, ...] = (
+    "local_wifi_mesh_drop", "local_switch_cable_fault", "gateway_unreachable", "double_nat_congestion",
+    "access_line_drop", "dns_resolver_failure", "internet_backbone_transit_loss", "target_specific_outage",
+    "unknown_outage",
+)
 
 # What the classifier can diagnose. Fixed when this module loads: kinds that features register are not in it.
 IncidentKind = Literal[tuple(KINDS)]
@@ -116,16 +124,12 @@ def is_service_kind(kind: Optional[str]) -> bool:
     return k is not None and k.scope == "service"
 
 
-def current_cause(code: str) -> str:
-    return LEGACY_CAUSES.get(code, code)
-
-
 def incident_cause(kind: Optional[str], cause_code: str, description: Optional[str] = None) -> str:
     """The cause category of an incident, from its kind where that says enough, from its cause code otherwise.
     `description`: the stored one, which tells an older isp_outage of the provider's network from one of the line
     (LEGACY_BACKBONE_OUTAGE_TEXT); without it such a row counts as the line."""
     k = KINDS.get(kind or "")
-    code = current_cause(cause_code)
+    code = cause_code
     if kind == "isp_outage" and code == "access_line_drop" and description and LEGACY_BACKBONE_OUTAGE_TEXT in description:
         return "isp"
     return (k.cause if k else None) or CAUSE_CODES.get(code, "unknown")

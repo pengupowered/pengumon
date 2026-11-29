@@ -2,7 +2,7 @@
 // both cut their cells the same way: a cell's width follows the hours it holds in the range (the first and last are cut).
 
 const holdText = (h) => { const m = Math.round(h * 60); return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 60)} h`; };
-export const spikesText = (n) => `${n} spike${n === 1 ? '' : 's'}`;
+const spikesText = (n) => `${n} spike${n === 1 ? '' : 's'}`;
 
 // The columns of a strip of days: a day's width follows the hours it holds in the range (a cut first or last day is narrower).
 export function stripStyle(days) {

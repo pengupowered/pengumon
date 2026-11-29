@@ -26,7 +26,14 @@ async def register(ctx: Context) -> Optional[Component]:
         manager = getattr(ctx.state, "settings", None)  # W1's SettingsManager; None where the store is not running (tests)
         return manager.secret_value if manager is not None else None
 
-    notifier = Notifier.build(config.notifications, store, policy=policy(), secret_value=secret_value())
+    def bound():
+        """The token and the header secrets only where they were entered for (pengumon.secret_binding)."""
+        manager = getattr(ctx.state, "settings", None)
+        if manager is None:
+            return {}
+        return {"token_for": manager.ntfy_token_for, "header_for": manager.header_secret_for}
+
+    notifier = Notifier.build(config.notifications, store, policy=policy(), secret_value=secret_value(), **bound())
     channels = notifier.channels()
     log = get_logger("pengumon")  # the app's lifecycle logger name
     log.info(f"Incident notifications enabled: {_describe(notifier)}." if channels
@@ -38,7 +45,7 @@ async def register(ctx: Context) -> Optional[Component]:
         @hub.on(keys=["notifications.public_url", "general.timezone"], prefixes=["alerts.", "incidents."], lists=["webhooks"],
                 slots=["ntfy.", "webhook.", "webhook_header."], name="notify.reconfigure")
         def _reconfigure(change) -> None:
-            built = build_channels(config.notifications, store, secret_value=secret_value())
+            built = build_channels(config.notifications, store, secret_value=secret_value(), **bound())
             notifier.reconfigure(built.url, built.token, built.senders, config.notifications.public_url, policy())
             log.info(f"Notifications reconfigured: {_describe(notifier)}.")
 

@@ -10,11 +10,11 @@ step 5 of docs/superpowers/plans/2026-10-31-device-capabilities.md.
 """
 
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 from pengumon.capabilities import (
-    Capability, ClientsReading, DriverError, LineReading, MeshReading, PollResult, SystemReading, TrafficReading,
-    WanCounters,
+    Capability, ClientsReading, DriverError, Gap, LineReading, MeshReading, PollResult, SystemReading,
+    TrafficReading, WanCounters,
 )
 from pengumon.devices import traffic
 from pengumon.devices.events import EventTracker
@@ -29,10 +29,11 @@ from pengumon.lines.docsis import (
 )
 from pengumon.lines.levels import LineSignalConfig
 from pengumon.devices.snapshots import RouterMetricsSnapshot
-from pengumon.lines.docsis_model import DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisSignalSnapshot
 from pengumon.observability import StateLog, get_logger
 from pengumon.observability.telemetry import line_errors, line_restarts, router_restarts
 from pengumon.timeofday import viewer_zone
+from pengumon.devices.repository_views import MonitorsRepository
 
 # The router levels (the Settings page's router_levels: section, pengumon.devices.levels) a monitor grades by until
 # watch_levels hands it the live config; never changed.
@@ -60,6 +61,14 @@ class UnconfiguredMessages:
 
     disabled: str
     missing_credentials: str
+
+
+def _device_inserter(repository: "MonitorsRepository"):
+    """How a router monitor stores its polls: buffered with the probe samples (db/devices.py buffer_device_sample) where the
+    repository does that, else written at once."""
+    if repository is None:
+        return None
+    return getattr(repository, "buffer_device_sample", None) or repository.insert_device_sample
 
 
 class _Store:
@@ -91,7 +100,7 @@ class LineMonitor:
     """The access line (today: DOCSIS) as a DocsisSignalSnapshot. Error snapshots are stored too: an unreadable
     modem during an incident is evidence."""
 
-    def __init__(self, repository=None, *, messages: UnconfiguredMessages, role: str = "gateway",
+    def __init__(self, repository: "MonitorsRepository | None" = None, *, messages: UnconfiguredMessages, role: str = "gateway",
                  device_id: Optional[str] = None):
         """`device_id`: the device this monitor belongs to, which its snapshots are stored under (needed with a
         repository)."""
@@ -209,7 +218,7 @@ class RouterMonitor:
     """WAN rates and router system data as a RouterMetricsSnapshot. A rate the router could not measure is None,
     never 0: load learning and the charts must not see a quiet line that wasn't there."""
 
-    def __init__(self, repository=None, *, messages: UnconfiguredMessages, model: Optional[str] = None,
+    def __init__(self, repository: "MonitorsRepository | None" = None, *, messages: UnconfiguredMessages, model: Optional[str] = None,
                  wan: Optional[WanRates] = None, role: str = "router", device_id: Optional[str] = None):
         self.latest_snapshot: Optional[RouterMetricsSnapshot] = None
         self.device_id = device_id
@@ -217,7 +226,7 @@ class RouterMonitor:
         self._messages = messages
         self._model = model
         self._role = role
-        self._store = _Store("router snapshots", repository.insert_device_sample if repository is not None else None,
+        self._store = _Store("router snapshots", _device_inserter(repository),
                              device_sample, device_id)
         # The client list and the mesh, kept in memory only (the API serves them; the live feed never sees them). A
         # poll that did not read the client list leaves the last reading in place; `clients_at` says how old it is.
@@ -235,10 +244,41 @@ class RouterMonitor:
         self._events = EventTracker(device_id) if device_id else None
         self._event_log = StateLog(get_logger("pengumon.devices", **({"device": device_id} if device_id else {})),
                                    "Storing device events or traffic")
+        # who hears each client list (clients/seen.py SeenDevices.observe), set by watch_clients
+        self._clients_sink: Optional[Callable[..., Awaitable[None]]] = None
+        self._sink_log = StateLog(get_logger("pengumon.devices", **({"device": device_id} if device_id else {})),
+                                  "Telling the seen devices")
         # The traffic statistics (TRAFFIC_USAGE): why there are none, as the driver last said (None: no reason known),
         # and when some were last stored.
         self.traffic_reason: Optional[str] = None
         self.traffic_read_at: Optional[float] = None
+        # The readings the driver could not read (PollResult.gaps): each with the time it was first seen, unchanged
+        # since; and the time of the first poll that read anything (a gap seen then is "since Pengumon started").
+        self._gaps: Dict[str, Tuple[Gap, float]] = {}
+        self._first_result_at: Optional[float] = None
+
+    def watch_clients(self, sink: Optional[Callable[..., Awaitable[None]]]) -> None:
+        """Tells `sink(device_id, ts, reading, mesh)` (async) every client list this monitor reads; None stops it."""
+        self._clients_sink = sink
+
+    def _keep_clients(self, ts: float, clients: ClientsReading, mesh: Optional[MeshReading]) -> None:
+        self.latest_clients, self.clients_at = clients, ts
+        self.latest_mesh = mesh
+
+    async def _tell_clients(self, ts: float, clients: ClientsReading, mesh: Optional[MeshReading]) -> None:
+        if self._clients_sink is None or not self.device_id:
+            return
+        try:
+            await self._clients_sink(self.device_id, ts, clients, mesh)
+        except Exception as ex:
+            self._sink_log.failure(type(ex).__name__)
+        else:
+            self._sink_log.success()
+
+    async def take_clients(self, ts: float, clients: ClientsReading, mesh: Optional[MeshReading]) -> None:
+        """Takes a client list as a poll would (for the UI tests' fake routers): kept, and told to the sink."""
+        self._keep_clients(ts, clients, mesh)
+        await self._tell_clients(ts, clients, mesh)
 
     def watch_levels(self, config) -> None:
         """Grades by `config.router_levels` as it is at each poll (the live config: a saved level applies at the next
@@ -302,9 +342,9 @@ class RouterMonitor:
         clients = result.readings.get(Capability.CLIENT_INVENTORY)
         mesh = result.readings.get(Capability.MESH)
         clients = clients if isinstance(clients, ClientsReading) else None
+        mesh = mesh if isinstance(mesh, MeshReading) else None
         if clients is not None:
-            self.latest_clients, self.clients_at = clients, ts
-            self.latest_mesh = mesh if isinstance(mesh, MeshReading) else None
+            self._keep_clients(ts, clients, mesh)
         graded = self.ranges
         grades = known_grades(cpu=graded["cpu"].grade(system.cpu_pct), mem=graded["mem"].grade(system.mem_pct),
                               wan_rx=graded["wan_rx"].grade(rx_pct), wan_tx=graded["wan_tx"].grade(tx_pct))
@@ -328,18 +368,36 @@ class RouterMonitor:
             grades=grades,
             model_name=self._model or system.model,
             status="warning" if warning else "healthy",
+            gaps=self._gaps_of(ts, result.gaps),
         )
         if fresh_system is not None:  # (before the row is stored: the first one after a start compares with the last)
             await self._device_events(ts, fresh_system)
         await self._store(self.latest_snapshot, clients=clients, system=fresh_system)
         await self._traffic(result)
-        if clients is not None and isinstance(mesh, MeshReading) and self.device_id:
+        if clients is not None and mesh is not None and self.device_id:
             await self._store_mesh(mesh_counts(self.device_id, ts, mesh))
+        if clients is not None:
+            await self._tell_clients(ts, clients, mesh)
         return self.latest_snapshot
+
+    def _gaps_of(self, ts: float, gaps: Mapping[str, Gap]) -> Dict[str, Dict[str, Any]]:
+        """The snapshot's `gaps`: per reading, the driver's Gap with `since` (when this same gap was first seen; a gap
+        that went away or changed starts again) and `since_start` (it has been there since the first poll that read
+        anything, i.e. since Pengumon started reading the device)."""
+        if self._first_result_at is None:
+            self._first_result_at = ts
+        kept: Dict[str, Tuple[Gap, float]] = {}
+        for name, gap in gaps.items():
+            seen = self._gaps.get(name)
+            kept[name] = (gap, seen[1] if seen is not None and seen[0] == gap else ts)
+        self._gaps = kept
+        return {name: {"kind": gap.kind, "why": gap.why, "fix": gap.fix, "since": since,
+                       "since_start": since == self._first_result_at}
+                for name, (gap, since) in kept.items()}
 
     def _latest_extras(self, ts: float, system: SystemReading) -> Dict[str, object]:
         """The uptime, CPU temperature and WAN link speed for the snapshot: this poll's, else the last ones read (the
-        uptime counted on from its reading)."""
+        uptime counted on from its reading), and when the link speed was read (`wan_link_read_at`)."""
         for name in ("uptime_s", "cpu_temp_c", "wan_link_mbps"):
             value = getattr(system, name)
             if value is not None:
@@ -347,6 +405,8 @@ class RouterMonitor:
         out: Dict[str, object] = {}
         for name, (at, value) in self._extras.items():
             out[name] = int(value + max(0.0, ts - at)) if name == "uptime_s" else value
+            if name == "wan_link_mbps":
+                out["wan_link_read_at"] = at
         return out
 
     async def _device_events(self, ts: float, system: SystemReading) -> None:

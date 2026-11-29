@@ -79,7 +79,8 @@ def test_the_storage_gauges_stay_out_without_a_repository():
     assert _read("pengumon.db.file.size", SimpleNamespace(repository=None)) == []
 
 
-async def test_retention_counts_the_rows_it_removes_by_table_and_the_pages_it_frees(tmp_path):
+async def test_retention_counts_the_rows_it_removes_by_table_and_the_pages_it_frees(tmp_path, monkeypatch):
+    monkeypatch.setattr("pengumon.db.core.PRUNE_VACUUM_MIN_PAGES", 0)  # (this small run is vacuumed: the default leaves it)
     repo = DatabaseRepository(db_path=str(tmp_path / "p.db"), sample_flush_seconds=0)
     await repo.initialize()
     old = time.time() - 30 * DAY

@@ -56,12 +56,17 @@ class Receiver:
 
     def __init__(self):
         self.held = {}
+        self.base = {}  # target id -> the last message's target that carried the fixed fields (a slim socket)
         self.gap = False
 
     def take(self, text):
         data = json.loads(text)
-        out, held = [], {}
+        out, held, base = [], {}, {}
         for t in data["targets"]:
+            if "name" not in t and t["target_id"] not in self.base:
+                self.gap = True  # slim, and the fixed fields were never held
+                return None
+            base[t["target_id"]] = self.base[t["target_id"]] if "name" not in t else t
             window = t.get("recent_latencies")
             if window is None:
                 was = self.held.get(t["target_id"])
@@ -74,8 +79,8 @@ class Receiver:
                     self.gap = True
                     return None
             held[t["target_id"]] = (window, t["sent"])
-            out.append({k: v for k, v in t.items() if not k.startswith("latency_")} | {"recent_latencies": window})
-        self.held = held
+            out.append({k: v for k, v in (base[t["target_id"]] | t).items() if not k.startswith("latency_")} | {"recent_latencies": window})
+        self.held, self.base = held, base
         return out
 
 
@@ -345,6 +350,11 @@ def test_the_websocket_route_opts_in_with_the_query_flag_and_answers_a_resync():
     before = set(map(id, ws_manager._seen))
     with client.websocket_connect("/ws", headers=origin):
         assert set(map(id, ws_manager._seen)) == before  # a plain connection is not a delta one
+    with client.websocket_connect("/ws?delta=1", headers=origin):
+        assert not ws_manager._slim  # delta alone is as it was: every field in every message
+    with client.websocket_connect("/ws?delta=1&slim=1", headers=origin):
+        assert len(ws_manager._slim) == 1 and ws_manager._slim <= set(ws_manager._seen)
+    assert not ws_manager._slim  # (and a closed connection is forgotten)
 
 
 class _CodedSocket(FakeSocket):
@@ -367,3 +377,76 @@ async def test_a_connection_over_the_cap_is_refused_with_1013_and_not_added(monk
     assert manager.active_connections == held and not any(s.closed for s in held)
     manager.disconnect(held[0])  # a place frees up
     assert await manager.connect(_CodedSocket()) is True
+
+
+# --- slim connections (?delta=1&slim=1): a target's fixed fields only when they changed -------------------------------
+
+FIXED = ("name", "category", "address", "enabled", "color", "group", "short_label", "ignores_ping", "ipv6_unavailable",
+         "probing_unavailable", "probe", "probe_label", "probe_note")
+
+
+async def test_a_slim_connection_gets_the_fixed_fields_once_and_the_receiver_ends_with_the_full_message():
+    manager, slim, plain, recv = ConnectionManager(), FakeSocket(), FakeSocket(), Receiver()
+    await manager.connect(slim, delta=True, slim=True)
+    await manager.connect(plain, delta=True)
+    a = stat(color="#f778ba", short_label="ISP hop 2", probe_note="a ping, about right")
+    for tick in range(8):
+        probe(a, float(tick))
+        msg = message(a)
+        await manager.broadcast(msg)
+        assert recv.take(slim.sent[-1]) == full_targets(msg), tick
+    first, second = json.loads(slim.sent[0])["targets"][0], json.loads(slim.sent[1])["targets"][0]
+    assert all(f in first for f in FIXED) and not any(f in second for f in FIXED)
+    assert second["target_id"] == "a" and second["sent"] == 2 and second["status"] == "up" and "latency_tail" in second
+    # a delta connection without slim is as before: every field, every message
+    assert all(f in json.loads(plain.sent[1])["targets"][0] for f in FIXED)
+    assert len(slim.sent[1]) < len(plain.sent[1]) * 0.7
+
+
+async def test_a_slim_connection_is_sent_the_fixed_fields_again_when_one_changes_or_it_asks():
+    manager, sock = ConnectionManager(clock=Clock()), FakeSocket()
+    await manager.connect(sock, delta=True, slim=True)
+    a = stat(color="#112233")
+    probe(a, 1.0)
+    await manager.broadcast(message(a))
+    probe(a, 2.0)
+    await manager.broadcast(message(a))
+    assert "name" not in json.loads(sock.sent[-1])["targets"][0]
+    for change in ({"name": "Renamed"}, {"color": None}, {"ignores_ping": True}, {"probe_note": "now a note"}):
+        for field, value in change.items():
+            setattr(a, field, value)
+        probe(a, 3.0)
+        msg = message(a)
+        await manager.broadcast(msg)
+        sent = json.loads(sock.sent[-1])["targets"][0]
+        assert all(f in sent for f in FIXED), change  # all of them, not only the one that changed
+    probe(a, 4.0)
+    await manager.broadcast(message(a))
+    assert "name" not in json.loads(sock.sent[-1])["targets"][0]  # unchanged again: left out
+    manager.request_full(sock)
+    probe(a, 5.0)
+    await manager.broadcast(message(a))
+    assert all(f in json.loads(sock.sent[-1])["targets"][0] for f in FIXED) and "recent_latencies" in json.loads(sock.sent[-1])["targets"][0]
+
+
+async def test_a_target_that_appears_later_comes_with_its_fixed_fields_on_a_slim_connection():
+    manager, sock, recv = ConnectionManager(), FakeSocket(), Receiver()
+    await manager.connect(sock, delta=True, slim=True)
+    a, b = stat("a"), stat("b")
+    probe(a, 1.0)
+    await manager.broadcast(message(a))
+    assert recv.take(sock.sent[-1]) is not None
+    probe(a, 2.0)
+    probe(b, 1.0)
+    msg = message(a, b)
+    await manager.broadcast(msg)
+    assert recv.take(sock.sent[-1]) == full_targets(msg) and not recv.gap
+
+
+def test_slim_without_delta_is_ignored_and_a_slim_receiver_with_nothing_held_sees_a_gap():
+    manager = ConnectionManager()
+    asyncio.run(manager.connect(FakeSocket(), delta=False, slim=True))
+    assert not manager._slim
+    recv = Receiver()
+    assert recv.take(json.dumps({"targets": [{"target_id": "a", "sent": 3, "latency_tail": [1.0], "latency_drop": 0, "latency_len": 1}]})) is None
+    assert recv.gap

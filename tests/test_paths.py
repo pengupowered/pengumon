@@ -44,6 +44,20 @@ def test_ensure_data_dir_creates_it_private(tmp_path):
     assert_mode(target, 0o700)
 
 
+def test_temp_dir_is_a_private_folder_in_the_data_directory(tmp_path):
+    """On disk beside the data, never the container's memory /tmp (the image's SQLITE_TMPDIR points here)."""
+    env = {"PENGUMON_DATA": str(tmp_path)}
+    assert paths.temp_dir(env) == tmp_path / ".tmp"
+    assert_mode(tmp_path / ".tmp", 0o700)
+    assert paths.temp_dir(env) == tmp_path / ".tmp"  # again: already there
+
+
+def test_temp_dir_is_none_without_a_data_directory_and_creates_nothing(tmp_path):
+    missing = tmp_path / "never-ran"
+    assert paths.temp_dir({"PENGUMON_DATA": str(missing)}) is None
+    assert not missing.exists()
+
+
 def test_config_defaults_to_the_data_directory():
     assert paths.config_path({"PENGUMON_DATA": "/srv/pg"}) == Path("/srv/pg/config.yaml")
     assert paths.config_path({"PENGUMON_DATA": "/srv/pg", "PENGUMON_CONFIG": "/etc/pg.yaml"}) == Path("/etc/pg.yaml")

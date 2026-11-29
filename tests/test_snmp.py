@@ -564,3 +564,25 @@ async def test_the_uptime_is_a_system_reading_in_seconds():
         assert system.uptime_s == 5_000 and system.uptime_wrap_s == 2**32 / 100
     finally:
         await device.aclose()
+
+
+async def test_an_agent_without_cpu_or_ram_tables_says_so_on_the_card_and_one_with_them_says_nothing():
+    """The card's "Not given" chip (capabilities.Gap, kind "absent"): only for a reading the agent has no table for,
+    never for a CPU % that just needs a second reading."""
+    _, port = await start_agent(router_mib())
+    device = snmp_driver(port)
+    try:
+        assert (await device.driver.poll()).gaps == {}
+    finally:
+        await device.aclose()
+    bare = router_mib(processors=())
+    del bare[HR_STORAGE_TYPE + (1,)]  # no RAM row
+    agent, port = await start_agent(bare)
+    device = snmp_driver(port)
+    try:
+        result = await device.driver.poll()
+    finally:
+        await device.aclose()
+    assert set(result.gaps) == {"cpu", "mem"} and {g.kind for g in result.gaps.values()} == {"absent"}
+    assert "processor load" in result.gaps["cpu"].why and "RAM" in result.gaps["mem"].why
+    assert Capability.ROUTER_SYSTEM in result.missing  # (the card still shows the WAN traffic)

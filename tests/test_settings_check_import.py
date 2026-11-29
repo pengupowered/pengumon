@@ -41,12 +41,15 @@ async def _run(capsys, *args) -> tuple:
 
 
 async def test_a_clean_config_comes_across_unchanged_and_the_originals_are_untouched(tmp_path, capsys, monkeypatch):
-    # The command makes its copies in a folder of its own (tempfile.mkdtemp), so two runs never share one; this test
-    # looks for leftovers in a temp directory of its own too, not in the machine's, where a parallel worker's run
-    # (or anything else) makes and removes folders of the same name pattern.
+    # The command makes its copies in a folder of its own (tempfile.mkdtemp), so two runs never share one, in the data
+    # directory's .tmp (disk; in the container /tmp is memory), never the system's temp directory (here a scratch
+    # folder of the test's own, so a parallel worker's folders of the same name pattern do not count).
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setenv("PENGUMON_DATA", str(data))
     made, real_mkdtemp = [], tempfile.mkdtemp
     monkeypatch.setattr(tempfile, "mkdtemp", lambda *a, **k: made.append(real_mkdtemp(*a, **k)) or made[-1])
     db, secrets = await _backup(tmp_path)
@@ -59,13 +62,15 @@ async def test_a_clean_config_comes_across_unchanged_and_the_originals_are_untou
     assert "classifier.busy_load_pct: same" in out and "list devices (set in config.yaml): 2 item(s)" in out
     assert "list webhooks (set in config.yaml): 1 item(s) before, 1 after" in out
     assert "note: prober.ping_count_per_probe: does nothing; dropped" in out
-    assert "secrets.json (copy): webhook_urls +1 entries, webhooks +1 entries" in out
+    # (bound: the moved header secret to the webhook that names it, the stored device password to its device:
+    # pengumon.secret_binding)
+    assert "secrets.json (copy): bound +2 entries, webhook_urls +1 entries, webhooks +1 entries" in out
     assert f"migration: schema v{LATEST_VERSION} -> v{LATEST_VERSION}" in out and "import report: 0 entries" in out
     for value in PLANTED:
         assert value not in out, value
     assert (_digest(db), _digest(secrets), sorted(p.name for p in db.parent.iterdir())) == before
-    assert set(scratch.glob("pengumon-check-import-*")) == temp_before == set()  # copies deleted
-    assert len(made) == 1 and Path(made[0]).parent == scratch and not Path(made[0]).exists()  # it did make one there
+    assert set(scratch.glob("pengumon-check-import-*")) == temp_before == set()  # nothing in the system's
+    assert len(made) == 1 and Path(made[0]).parent == data / ".tmp" and not Path(made[0]).exists()  # made, deleted
     repo = DatabaseRepository(db_path=str(db))
     await repo.initialize()
     assert not await repo.settings_initialized()

@@ -1,4 +1,4 @@
-"""v6: incident kind, backfilled once from the titles. `backfill_incident_kinds` also runs on every start."""
+"""v6: incident kind, backfilled once from the titles. """
 
 import aiosqlite
 
@@ -61,8 +61,7 @@ async def migrate(db: aiosqlite.Connection):
 
 
 async def backfill_incident_kinds(db: aiosqlite.Connection) -> int:
-    """Gives every incident without a kind the one its title implies; idempotent, so it also runs on every start
-    (an older build still running against the database writes incidents with kind NULL). Returns the count."""
+    """Gives every incident without a kind the one its title implies; Returns the count."""
     async with db.execute("SELECT id, title, cause_code FROM incidents WHERE kind IS NULL") as cursor:
         rows = await cursor.fetchall()
     await db.executemany("UPDATE incidents SET kind = ? WHERE id = ?",

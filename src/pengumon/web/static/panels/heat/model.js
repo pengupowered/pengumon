@@ -15,6 +15,7 @@ import { zoneParams } from '../../js/clock.js';
 import { fillRangeSelect, onRetentionChange, rangeOptions, retentionDays } from '../../js/ranges.js';
 import standard from './view.js';
 import { everyWhileVisible } from '../../js/timers.js';
+import { getJson } from '../../js/api.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const hh = (h) => `${String(h % 24).padStart(2, '0')}:00`;
@@ -126,9 +127,7 @@ function renderHeat(grid) {
 
 async function load() {
   try {
-    const res = await fetch(`/api/report/loss-grid?days=${windowDays()}&${zoneParams()}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    renderHeat(await res.json());
+    renderHeat(await getJson(`/api/report/loss-grid?days=${windowDays()}&${zoneParams()}`));
   } catch (e) {
     if (card) card.update({ state: 'error', error: `Could not load the loss grid: ${e.message}` });
   }

@@ -3,12 +3,14 @@
  "uses": [
   {
    "part": "Incident inspector: the cable line's readings in the incident",
+   "label": "In an incident's details: the cable line's readings",
    "capabilities": [
     "access_line"
    ]
   },
   {
    "part": "Incident inspector: the router's figures, restarts and link changes",
+   "label": "In an incident's details: the router's figures, restarts and link changes",
    "capabilities": [
     "wan_counters",
     "router_system"
@@ -16,6 +18,7 @@
   },
   {
    "part": "Incident inspector: the Internet use of the incident's hours",
+   "label": "In an incident's details: the Internet use of its hours",
    "capabilities": [
     "traffic_usage"
    ]

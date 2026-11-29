@@ -2,6 +2,7 @@
 // the inspector (inspector.js).
 
 import { localFormat } from '../../js/clock.js';
+import { formatDuration } from '../../js/format.js';
 import { CAUSE_SHORT } from '../../js/roles.js';
 
 // Where an incident's fault sat, as a word (js/path-api.js CAUSES, in the timeline's lane order).
@@ -12,12 +13,8 @@ export function levelOfIncident(inc) {
   return inc.severity === 'critical' ? 'crit' : 'warn';
 }
 
-export function formatDuration(seconds) {
-  if (seconds === null || seconds === undefined) return '-';
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${String(Math.round(seconds % 60)).padStart(2, '0')}s`;
-  return `${Math.floor(seconds / 3600)}h ${String(Math.round((seconds % 3600) / 60)).padStart(2, '0')}m`;
-}
+// A span of an incident ("45s", "1m 05s", "2h 05m"): the fine shape of js/format.js formatDuration.
+export const incidentDuration = (seconds) => formatDuration(seconds, { fine: true });
 
 // How long an incident lasted, as people felt it: the loss span (the server's loss_seconds, first to last lost probe plus
 // one probe interval) when probes were lost, else the recorded duration. The recorded one runs from detection to
@@ -27,12 +24,12 @@ export function formatDuration(seconds) {
 export function durationOf(inc) {
   const open = inc.duration_seconds === null || inc.duration_seconds === undefined;
   if (open) return { text: 'active', long: 'in progress', title: '', lost: false };
-  const recorded = formatDuration(inc.duration_seconds);
+  const recorded = incidentDuration(inc.duration_seconds);
   if (!(inc.loss_seconds > 0)) {
     const why = inc.loss_seconds === 0 ? 'no probe was lost (raised on latency)' : 'no stored probes to read the loss from';
     return { text: recorded, long: recorded, title: `Incident open ${recorded}, from detection to recovery; ${why}`, lost: false };
   }
-  const lost = formatDuration(inc.loss_seconds);
+  const lost = incidentDuration(inc.loss_seconds);
   return { text: `${lost} lost`, long: `Loss ${lost} · incident ${recorded}`, lost: true,
     title: `Probes lost for ${lost} (first to last lost probe). The incident was open ${recorded}: it is detected a few seconds after the loss starts and closes a few seconds after it ends.` };
 }

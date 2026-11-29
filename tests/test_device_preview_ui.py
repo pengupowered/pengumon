@@ -56,6 +56,34 @@ def test_every_declaration_names_real_capabilities_and_says_what_the_part_is():
     for pid, _, uses in found:
         for use in uses:
             assert use["part"].strip() and set(use["capabilities"]) <= CAPABILITIES and use["capabilities"], (pid, use)
+            # the plain words a card's device chip shows (js/card-sources.js): no vendor's name, no developer's prefix
+            assert use.get("label", "").strip(), (pid, use)
+            assert not re.search(r"asus|xfinity|aimesh|^(router|speed|latency) card|^diagnosis:|^incident inspector:",
+                                 use["label"], re.IGNORECASE), (pid, use)
+
+
+async def test_the_page_carries_each_cards_declarations_for_its_device_chips():
+    """<body data-sources>: {panel id: [{label, capabilities, needed}]}, `needed` for the whole-card part only (without
+    the device the card is not on the dashboard); the chips are made from it (js/card-sources.js)."""
+    import json
+    from html import unescape
+
+    from httpx import ASGITransport, AsyncClient
+
+    from pengumon.main import app
+    from pengumon.state import STATE_ATTR, AppState
+    setattr(app.state, STATE_ATTR, AppState())
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            html = (await ac.get("/")).text
+    finally:
+        delattr(app.state, STATE_ATTR)
+    raw = re.search(r"<body\b[^>]*\bdata-sources='([^']*)'", html).group(1)
+    sources = json.loads(unescape(raw))
+    assert [u["needed"] for u in sources["router"]] == [True, False, False, False]
+    assert [u["needed"] for u in sources["speed"]] == [False] and [u["needed"] for u in sources["traffic"]] == [True]
+    assert sources["line"][0] == {"label": "The whole card: signal levels, errors and channels",
+                                  "capabilities": ["access_line"], "needed": True}
 
 
 def test_the_check_finds_a_capability_asked_for_in_each_way():

@@ -1,6 +1,7 @@
 // Reading the history of the target (or the members of the group) for the range, and drawing it: the charts, the 24 hour
 // strips and the figures. A newer request (another range, target or view) owns the charts: older answers are dropped.
 
+import { getJson } from '../../js/api.js';
 import { badge } from '../../js/dom.js';
 import { escapeHtml } from '../../js/escape.js';
 import { loadFromOldest } from '../../js/ranges.js';
@@ -14,12 +15,6 @@ import { liveQuiet, renderGroupUptime, renderUptime } from './strips.js';
 import { lossBar, paintMarks, setRange, tint } from './charts.js';
 import { lossOf, num, per, setStats, stateBadge, unit } from './figures.js';
 import { bucketOf, rangeList, T, win } from './state.js';
-
-async function getJson(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
 
 // `quiet`: the live refresh every 5 s. It does not set "Loading...", which a screen reader would announce each time.
 export async function load(quiet = false) {

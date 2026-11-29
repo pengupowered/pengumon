@@ -20,11 +20,20 @@ const strangerSees = async (base) => {
   const res = await fetch(`${loopback(base)}/`, { redirect: "manual", headers: { Accept: "text/html" } });
   return res.status === 303 ? res.headers.get("location") : String(res.status);
 };
+// The server answers "POST /api/discovery" six times a minute and each page load asks once (the banner and the path step share
+// the one request), so the steps that reload often have the page answer it with the id of the one run the server holds
+// (the same discovery, read for real by GET /api/discovery/<id>).
+let RUN_ID = "";
+const runStubs = async (page, extra = {}) => {
+  RUN_ID ||= await page.evaluate(async () => (await (await fetch("/api/discovery", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ asn_lookup: false, snmp: false, first_run: true }) })).json()).id);
+  return { "POST /api/access/setup": { status: 200, body: { mode: "open" } }, "POST /api/discovery": { body: { id: RUN_ID } }, ...extra };
+};
 const setupOpen = (until) => until((m) => document.getElementById(m).classList.contains("active") && document.getElementById(m).contains(document.activeElement), MODAL);
 
 export const steps = [
   ["a fresh install asks who can open the dashboard: Anyone is preselected, a password is offered, it fits a phone and keeps the keyboard", async (ctx) => {
-    const { click, eq, ok, page, phone, until } = ctx;
+    const { click, eq, ok, page, phone, stubFetch, until } = ctx;
+    await stubFetch(await runStubs(page)); // (the reloads below, and the phone's, then do not each start a discovery: see runStubs)
     await setupOpen(until);
     eq("the question", (await ctx.text("#accessSetupTitle")).trim(), "Who can open this dashboard?");
     eq("Anyone is chosen", await page.$eval("#accessChoiceOpen", (e) => e.checked), true);
@@ -52,6 +61,8 @@ export const steps = [
         .every((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= document.documentElement.clientWidth; })));
     });
     await setupOpen(until);
+    await stubFetch(null); // (the steps below that need the page as the server answers it)
+    await setupOpen(until);
   }],
 
   ["a group of radio buttons is one stop for the dialog's keyboard trap: Shift+Tab from the checked choice (not the first button) wraps to the last control, Tab from the last returns to it", async (ctx) => {
@@ -70,18 +81,114 @@ export const steps = [
     await until(() => document.getElementById("accessSetupPassword").hidden);
   }],
 
-  ["Anyone on my home network is one click: Continue closes the question (the server's answer stood in)", async (ctx) => {
+  ["Anyone on my home network is one click: Continue answers the question (the server's answer stood in) and opens the second step, Check your network path", async (ctx) => {
     const { click, eq, ok, page, stubFetch, until } = ctx;
-    await stubFetch({ "POST /api/access/setup": { status: 200, body: { mode: "open" } } });
+    await stubFetch(await runStubs(page));
     await setupOpen(until);
     await click("#btnAccessSetup");
-    await until((m) => !document.getElementById(m).classList.contains("active"), MODAL);
     await ctx.waitText("#toast", /Anyone on your home network can open the dashboard/);
-    eq("what was sent", JSON.stringify((await page.evaluate(() => window.__stubbed)).map(([k, b]) => [k, JSON.parse(b)])),
+    await until(() => !document.getElementById("accessSetupPathStep").hidden);
+    ok("the dialog stays open on the second step", await ctx.modalOpen(MODAL));
+    eq("its title", (await ctx.text("#accessSetupTitle")).trim(), "Check your network path");
+    eq("the question is gone", await page.$eval("#accessSetupForm", (e) => e.hidden), true);
+    eq("what was sent", JSON.stringify((await page.evaluate(() => window.__stubbed)).filter(([k]) => k === "POST /api/access/setup").map(([k, b]) => [k, JSON.parse(b)])),
       JSON.stringify([["POST /api/access/setup", { choice: "open" }]]));
+    ok("the one first-run discovery was asked for once, without the operator lookup", await page.evaluate(() => window.__fetched.filter(([k]) => k === "POST /api/discovery").map(([, b]) => b).join("|") === JSON.stringify({ asn_lookup: false, snmp: false, first_run: true })));
+    await until(() => !document.getElementById("btnPathUse").disabled);
     await stubFetch(null);
     await setupOpen(until); // the stand-in answered, not the server: the question is still open
     ok("still asked", await ctx.modalOpen(MODAL));
+    eq("on the first step again", await page.$eval("#accessSetupPathStep", (e) => e.hidden), true);
+  }],
+
+  ["the path step groups what discovery found as your home, your provider (collapsed) and beyond, with Use this path, Edit… and Decide later; it fits a phone; Decide later leaves the banner as the reminder and applies nothing", async (ctx) => {
+    const { click, eq, ok, page, phone, shots, stubFetch, text, until } = ctx;
+    await stubFetch(await runStubs(page));
+    await setupOpen(until);
+    await click("#btnAccessSetup");
+    await until(() => !document.getElementById("accessSetupPathStep").hidden && !document.getElementById("btnPathUse").disabled);
+    eq("three groups", await page.$$eval("#accessSetupPathBody .pg-t", (els) => els.map((e) => e.textContent).join()), "Your home,Your provider,Beyond");
+    const found = Number((await text("#accessSetupPathLead")).match(/found (\d+) stops/)[1]);
+    const rows = await page.$$eval("#accessSetupPathBody .pg-rows li", (els) => els.length);
+    eq("the lead counts the rows", found, rows);
+    ok("the provider's stops are collapsed", await page.$eval("#accessPathProvider", (d) => !d.open && /^Show the \d+ provider stops?/.test(d.querySelector("summary").textContent)));
+    ok("the home group says Sure or Likely for each stop and names the router at its address", /Router/.test(await text("#accessSetupPathBody .pg:first-child .pg-rows")) && /192\.168\.1\.1/.test(await text("#accessSetupPathBody .pg:first-child .pg-rows")));
+    eq("the three buttons, in order", await page.$$eval("#accessSetupPathStep .modal-f .btn", (els) => els.map((e) => e.textContent.trim()).join("|")), "Decide later|Edit…|Use this path");
+    eq("Edit… opens the editor on this discovery", await page.$eval("#btnPathEdit", (b) => `${b.dataset.action}|${/^discovery:\w+$/.test(b.dataset.arg)}`), "openPathEditor|true");
+    ok("the note about routers that ignore ping", /Some provider routers never answer ping/.test(await text("#accessSetupPathFine")));
+    await click("#accessPathProvider summary");
+    ok("a click shows the provider's stops", await page.$eval("#accessPathProvider", (d) => d.open && d.querySelectorAll(".pg-rows li").length >= 2));
+    await click("#accessPathProvider summary");
+    await shots("first-run-path");
+    await phone(async () => { // (the page loads again at the phone's size: the question first)
+      await setupOpen(until);
+      await click("#btnAccessSetup");
+      await until(() => !document.getElementById("accessSetupPathStep").hidden && !document.getElementById("btnPathUse").disabled);
+      ok("no sideways scroll on a phone", await ctx.noSideScroll(MODAL));
+      eq("the three buttons and every group fit a phone (the ones that do not)", await page.evaluate(() => [...document.querySelectorAll("#accessSetupPathStep .modal-f .btn, #accessSetupPathBody .pg")]
+        .filter((e) => { const r = e.getBoundingClientRect(); return !(r.width > 0 && r.left >= 0 && r.right <= document.documentElement.clientWidth); })
+        .map((e) => `${e.className}|${e.textContent.trim().slice(0, 20)}|${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}/${document.documentElement.clientWidth}`).join(";")), "");
+    });
+    await setupOpen(until);
+    await click("#btnAccessSetup");
+    await until(() => !document.getElementById("accessSetupPathStep").hidden && !document.getElementById("btnPathUse").disabled);
+    await click("#btnPathLater");
+    await until((m) => !document.getElementById(m).classList.contains("active"), MODAL);
+    await ctx.waitText("#pathBanner", /Pengumon found your network path/);
+    ok("the banner stays as the reminder, with Review", await page.$eval("#pathBanner [data-action=openPathEditor]", (b) => /^discovery:/.test(b.dataset.arg)));
+    ok("nothing was applied", !(await page.evaluate(() => window.__fetched.some(([k]) => k === "PUT /api/path"))));
+    eq("the path is still at revision 0", (await page.evaluate(async () => (await (await fetch("/api/path")).json()).revision)), 0);
+    await stubFetch(null);
+    await setupOpen(until);
+  }],
+
+  ["the path step while discovery still runs says so and offers only Decide later; when it fails it says so and offers Edit… (the live path) and Decide later", async (ctx) => {
+    const { click, eq, ok, page, stubFetch, text, until } = ctx;
+    const stubs = (run) => runStubs(page, { "POST /api/discovery": { body: { id: "slow1" } }, "GET /api/discovery/slow1": { body: run } });
+    await stubFetch(await stubs({ id: "slow1", state: "running", progress: "Tracing the hops to 1.1.1.1", draft: { hops: [] }, notes: [] }));
+    await setupOpen(until);
+    await click("#btnAccessSetup");
+    await until(() => !document.getElementById("accessSetupPathStep").hidden);
+    await ctx.waitText("#accessPathProgress", /Tracing the hops to 1\.1\.1\.1/);
+    eq("Use this path and Edit… wait for the result", await page.$$eval("#btnPathUse, #btnPathEdit", (bs) => bs.map((b) => b.disabled).join()), "true,true");
+    eq("Decide later is there", await page.$eval("#btnPathLater", (b) => b.disabled), false);
+    eq("no groups yet", await page.$$eval("#accessSetupPathBody .pg", (els) => els.length), 0);
+    await stubFetch(await stubs({ id: "slow1", state: "failed", progress: "Discovery failed: RuntimeError", draft: { hops: [] }, notes: [] }));
+    await setupOpen(until);
+    await click("#btnAccessSetup");
+    await until(() => !document.getElementById("accessSetupPathStep").hidden && !document.getElementById("btnPathEdit").disabled);
+    ok("it says the trace failed and why", /could not trace your network path/.test(await text("#accessSetupPathLead")) && /Discovery failed: RuntimeError/.test(await text("#accessSetupPathBody")));
+    eq("Use this path is off, Edit… and Decide later are on", await page.$$eval("#btnPathUse, #btnPathEdit, #btnPathLater", (bs) => bs.map((b) => b.disabled).join()), "false,false,true"); // (in page order: Decide later, Edit…, Use this path)
+    eq("Edit… opens the live path", await page.$eval("#btnPathEdit", (b) => b.dataset.arg), "");
+    await click("#btnPathEdit");
+    await until((m) => !document.getElementById(m).classList.contains("active"), MODAL);
+    await until(() => document.getElementById("pathEditorModal").classList.contains("active") && document.querySelectorAll("#pathEditorHops .pe-hop").length > 0);
+    ok("the path editor shows the path, no discovery draft", !/draft from discovery/.test(await text("#pathEditorMeta")));
+    await click("[data-action=cancelPathEditor]");
+    await stubFetch(null);
+  }],
+
+  ["Use this path applies the draft as found and the dashboard then shows it; the first-run banner is gone", async (ctx) => {
+    const { click, eq, ok, page, stubFetch, until } = ctx;
+    await stubFetch(await runStubs(page));
+    await setupOpen(until);
+    await click("#btnAccessSetup");
+    await until(() => !document.getElementById("accessSetupPathStep").hidden && !document.getElementById("btnPathUse").disabled);
+    const names = await page.$$eval("#accessSetupPathBody .pg-rows li .ad", (els) => els.map((e) => e.textContent).sort());
+    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), click("#btnPathUse")]); // the dashboard reloads
+    await ctx.layoutMounted();
+    const path = await page.evaluate(async () => (await (await fetch("/api/path")).json()));
+    ok(`the path is applied (revision ${path.revision})`, path.revision === 1);
+    eq("the hops are the ones shown", path.hops.map((h) => h.address).sort().join(), names.join());
+    ok("the draft's groups survive (the public servers are one node)", path.hops.filter((h) => h.category === "public" && h.group === "internet").length >= 2);
+    ok("no banner", await page.$eval("#pathBanner", (e) => e.hidden));
+    await setupOpen(until); // the stand-in is still there and the server's question open: asked again
+    await click("#btnAccessSetup"); // with a path applied there is no second step: the answer closes the dialog
+    await ctx.waitText("#toast", /Anyone on your home network can open the dashboard/);
+    await until((m) => !document.getElementById(m).classList.contains("active"), MODAL);
+    ok("and no second step", await page.$eval("#accessSetupPathStep", (e) => e.hidden));
+    await stubFetch(null);
+    await setupOpen(until);
   }],
 
   ["Only people with a password: this browser stays signed in, the password is shown once with Copy, another browser gets the sign-in page", async (ctx) => {
@@ -303,6 +410,44 @@ export const steps = [
     await click("#btnSettingsSave");
     await until(() => document.querySelector("#btnSettingsSave").textContent.trim() === "Save" && !document.getElementById("settingsFields").disabled);
     eq("off: the sign-in again", await viewers(), 401);
+  }],
+
+  ["Settings > Alerts: a new webhook is saved only with the current password, which a bar above Save asks for; removing it asks nothing", async (ctx) => {
+    // A browser left signed in must not leave an alert channel behind that outlives a password change (security review
+    // 2, M2): adding or re-pointing an alert destination needs the current password, as letting others look does.
+    const { click, eq, ok, page, until } = ctx;
+    const notes = () => document.getElementById("settingsNotes").textContent;
+    const savedNow = () => document.querySelector("#btnSettingsSave").textContent.trim() === "Save" && !document.getElementById("settingsFields").disabled;
+    const hooks = () => page.evaluate(async () => (await (await fetch("/api/settings", { cache: "no-store" })).json()).lists.webhooks.items.length);
+    const before = await hooks();
+    await click("#settingsRail [data-arg=alerts]");
+    await click("[data-list=webhooks] [data-la=add]");
+    const card = "[data-list=webhooks] .set-card:last-of-type";
+    // (no retry: a late redraw keeps an open box, review 5 R4)
+    await click(`${card} .set-slot[data-slot^='webhook.'] [data-action=settingsSecretReplace]`);
+    await page.type(`${card} .set-slot[data-slot^='webhook.'] input[type=password]`, "https://hooks.example.test/T000/smoke-hook");
+    await until(() => !document.getElementById("btnSettingsSave").disabled);
+    ok("no bar before Save", await page.$eval("#settingsCurrent", (e) => e.hidden));
+    ctx.expectStatus(403);
+    await click("#btnSettingsSave");
+    await until(() => !document.getElementById("settingsCurrent").hidden);
+    ctx.expectStatus();
+    ok("the bar says why", /Enter the current password to change where alerts go/.test(await ctx.text("#settingsCurrentText")));
+    ok("the note says it was not saved", /Not saved/.test(await page.evaluate(notes)));
+    eq("the focus is in its box", await page.evaluate(() => document.activeElement?.id), "settingsCurrentPw");
+    eq("nothing was saved", await hooks(), before);
+    await ctx.shots("settings-current-password");
+    await page.type("#settingsCurrentPw", FIRST_PASSWORD);
+    await page.keyboard.press("Enter"); // the bar's own Save
+    await until(savedNow);
+    eq("saved with the password", await hooks(), before + 1);
+    ok("the bar is gone, and empty", await page.$eval("#settingsCurrent", (e) => e.hidden) && await page.$eval("#settingsCurrentPw", (e) => e.value === ""));
+    await click("[data-list=webhooks] .set-card:last-of-type [data-la=remove]");
+    await until(() => !document.getElementById("btnSettingsSave").disabled);
+    await click("#btnSettingsSave");
+    await until(savedNow);
+    eq("removing a webhook asks nothing", await hooks(), before);
+    ok("and shows no bar", await page.$eval("#settingsCurrent", (e) => e.hidden));
   }],
 
   ["Settings > Sign-in: Remove asks for the current password, then opens the dashboard to everyone again", async (ctx) => {

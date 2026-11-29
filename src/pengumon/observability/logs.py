@@ -12,10 +12,11 @@ Context values are identifiers, outcomes and measurements: never credentials, an
 
 Configuration (environment wins over the setting):
   PENGUMON_LOG_LEVEL   root level (the server.log_level setting; default info)
-  PENGUMON_LOG_LEVELS  per-logger levels, "pengumon.devices=debug,uvicorn.access=warning"
+  PENGUMON_LOG_LEVELS  per-logger levels, "pengumon.devices=debug,uvicorn.access=info"
   PENGUMON_LOG_FORMAT  "text" (default) or "json"
 """
 
+import functools
 import json
 import logging
 import os
@@ -33,7 +34,12 @@ CONTEXT_ATTR = "pengumon_context"
 TEXT_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 # Loggers that are too chatty at INFO for a service that runs for months: httpx logs every request. websockets' client
 # logs its handshake at DEBUG, request line and all: an M-Lab test's URL carries its access token in the query.
-DEFAULT_LEVELS = {"httpx": "WARNING", "httpcore": "WARNING", "websockets.client": "INFO"}
+# aiosqlite logs every statement at DEBUG with the values it writes (client names, MACs, settings): kept at WARNING unless
+# the log_levels setting names it, and even then DbValuesFilter keeps the statement and hides the values.
+# uvicorn.access: a line per HTTP request with the caller's address and the full URL, off unless named (1.0): the
+# dashboard's requests are noise, the lines keep viewers' addresses, and the request spans already cover requests.
+DEFAULT_LEVELS = {"httpx": "WARNING", "httpcore": "WARNING", "websockets.client": "INFO", "aiosqlite": "WARNING",
+                  "uvicorn.access": "WARNING"}
 # `websockets` logs every header of a handshake at DEBUG ("< cookie: ...", "> set-cookie: ..."), on the logger it is
 # given: uvicorn gives it `uvicorn.error`, so each /ws connection would put the browser's session cookie, or a bearer
 # token, into the log. These loggers get SecretHeaderFilter, whatever their level.
@@ -155,6 +161,36 @@ class UrlPathFilter(logging.Filter):
         return True
 
 
+class DbValuesFilter(logging.Filter):
+    """Keeps a statement in aiosqlite's DEBUG lines ("executing <the call>", "operation <the call> completed") and hides
+    the values it was called with: the call is a functools.partial of the sqlite3 method, the SQL text and its
+    parameters, and the parameters are the household's data. Acts on records of the aiosqlite loggers only."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not record.name.startswith("aiosqlite") or not record.args:
+            return True
+        args = record.args if isinstance(record.args, tuple) else (record.args,)
+        record.args = tuple(_without_values(a) for a in args)
+        return True
+
+
+def _without_values(arg: Any) -> Any:
+    """A functools.partial as "execute('SELECT ...', [values hidden])": the method's name, the SQL text (its first
+    argument, when it is one), and nothing of the rest."""
+    if not isinstance(arg, functools.partial):
+        return arg
+    name = getattr(arg.func, "__name__", "call")
+    sql = arg.args[0] if arg.args and isinstance(arg.args[0], str) else None
+    hidden = len(arg.args) > (1 if sql is not None else 0) or bool(arg.keywords)
+    parts = ([repr(sql)] if sql is not None else []) + (["[values hidden]"] if hidden else [])
+    return f"{name}({', '.join(parts)})"
+
+
+DB_VALUE_LOGGERS = ("aiosqlite",)
+_DB_VALUES = DbValuesFilter()
+for _name in DB_VALUE_LOGGERS:
+    logging.getLogger(_name).addFilter(_DB_VALUES)
+
 _URL = re.compile(r"(https?://[^/\s\"'?#<>]+)[^\s\"'<>]*")
 URL_LOGGERS = ("httpx", "httpcore")
 for _name in URL_LOGGERS:
@@ -214,6 +250,7 @@ def setup_logging(level: Optional[str] = None, *, levels: Optional[str] = None, 
     handler.setFormatter(JsonFormatter() if fmt == "json" else TextFormatter())
     handler.addFilter(TraceContextFilter())
     handler.addFilter(SecretHeaderFilter())  # on the handler too: a child logger of the filtered ones is not covered
+    handler.addFilter(DbValuesFilter())
 
     root = logging.getLogger()
     for existing in [h for h in root.handlers if h.get_name() == HANDLER_NAME]:

@@ -3,6 +3,7 @@
 
 import { mountLine } from './model.js';
 import './help.js';
+import './channels.js'; // the adapter's detail view (registers openChannelsModal); it imports docsis.js, so docsis.js cannot import it
 
 export default {
   id: 'line',

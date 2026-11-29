@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Set
 import aiosqlite
 
 from pengumon.incidents.loss import loss_span, probe_window
-from pengumon.incidents.taxonomy import CAUSE_CODES, ISP_LINE_KINDS, current_cause, kinds_in_scope
+from pengumon.incidents.taxonomy import CAUSE_CODES, ISP_LINE_KINDS, kinds_in_scope
 from pengumon.incidents.model import Incident
 from pengumon.models.probes import PathTraceHop
 
@@ -143,7 +143,7 @@ class IncidentQueries:
         except (ValueError, TypeError):  # not JSON, NULL, or not a list
             targets = []
             fallbacks.append("affected targets")
-        cause = current_cause(r["cause_code"]) if isinstance(r["cause_code"], str) else None
+        cause = r["cause_code"] if isinstance(r["cause_code"], str) else None
         if cause not in CAUSE_CODES:
             cause = "unknown_outage"
             fallbacks.append(f"cause {r['cause_code']!r}")

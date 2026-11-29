@@ -12,14 +12,15 @@ import { icon, setBadge, STATUS } from '../../js/dom.js';
 import { shortLabels } from '../../js/path.js';
 import { bus } from '../../js/bus.js';
 import { primaryDevice } from '../../js/devices.js';
-import { causeOf, durationOf, formatDuration, levelOfIncident, loadChip, whenText } from './incidents.js';
+import { causeOf, durationOf, incidentDuration, levelOfIncident, loadChip, whenText } from './incidents.js';
 import { renderTracks } from './inspector-charts.js';
 import { has } from '../../js/values.js';
+import { getJson } from '../../js/api.js';
 
 const LANE_CELLS = 90;
 const $ = (id) => document.getElementById(id);
 const clock = (ts, seconds = false) => formatClock(ts * 1000, false, seconds);
-const sign = (s) => `${s < 0 ? '−' : '+'}${formatDuration(Math.abs(Math.round(s)))}`;
+const sign = (s) => `${s < 0 ? '−' : '+'}${incidentDuration(Math.abs(Math.round(s)))}`;
 const isLost = (s) => s.success === 0 || (s.packet_loss_pct || 0) > 0 || s.latency_ms === null;
 // A hop lost probes when its counts say so: loss_pct is rounded to 0.1 %, and one lost probe in thousands rounds to 0.
 const lostOf = (h) => Math.max(0, h.sent - h.received);
@@ -96,7 +97,7 @@ function renderLanes(data, inc) {
   const before = Math.round(data.event_start - ws);
   const after = Math.round(data.window_end - data.event_end);
   $('inspLanes').innerHTML = `${rows}<span></span><div class="lane-axis"><span style="left:0">${sign(-before)}</span><span style="left:${at(data.event_start)}">start</span><span style="left:${at(data.event_end)}">end</span><span style="left:100%">${sign(after)}</span></div>`;
-  $('inspLanesNote').textContent = `per hop, ${formatDuration(before)} before to ${formatDuration(after)} after`;
+  $('inspLanesNote').textContent = `per hop, ${incidentDuration(before)} before to ${incidentDuration(after)} after`;
 }
 
 // ---------- What happened ----------
@@ -286,9 +287,7 @@ export async function inspectIncident(incidentId) {
   $('inspHopTableBody').innerHTML = '<tr><td colspan="7" class="muted">Loading hop impact...</td></tr>';
   $('btnInspAskAi').dataset.arg = String(incidentId); // Ask AI covers this incident
   try {
-    const res = await fetch(`/api/incidents/${incidentId}/inspect`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const data = await getJson(`/api/incidents/${incidentId}/inspect`);
     if (mine !== inspectSeq) return;
     const inc = data.incident;
     const minute = data.hop_resolution === 'minute';

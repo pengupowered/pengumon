@@ -8,24 +8,14 @@ gauge that has an `otel` name must collect synchronously; one that is Prometheus
 """
 
 import time
-from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, List
 
 from pengumon import __version__
 from pengumon.live.ws import ws_manager
+from pengumon.observability.gauge_type import Gauge, Sample
+from pengumon.observability.module_gauges import MODULE_GAUGES
 from pengumon.observability.runtime import loop_monitor, process_stats
-
-Sample = Tuple[Dict[str, str], Optional[float]]
-
-
-@dataclass(frozen=True)
-class Gauge:
-    prom: str  # Prometheus metric name
-    otel: Optional[str]  # OTel instrument name; None: not exported over OTLP
-    unit: str  # OTel unit
-    help: str
-    collect: Callable[[Any], Union[List[Sample], Awaitable[List[Sample]]]]
-    otel_drop: Tuple[str, ...] = ()  # labels the Prometheus text carries that the OTel attributes leave out
+from pengumon.speedtest.gauges import SPEED_GAUGES
 
 
 _STATUS_VALUE = {"up": 0, "degraded": 1, "down": 2}
@@ -212,11 +202,7 @@ GAUGES: List[Gauge] = [
 ]
 
 
-# The gauges of the device modules (cable line, line load, router, Wi-Fi and mesh) live in their own table.
-from pengumon.observability.module_gauges import MODULE_GAUGES  # noqa: E402  (it needs Gauge, defined above)
-
+# The gauges of the device modules (cable line, line load, router, Wi-Fi and mesh) and of the speed test live in their own
+# tables.
 GAUGES += MODULE_GAUGES
-
-from pengumon.speedtest.gauges import SPEED_GAUGES  # noqa: E402  (likewise)
-
 GAUGES += SPEED_GAUGES

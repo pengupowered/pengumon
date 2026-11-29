@@ -1,6 +1,5 @@
 """The gauges of the device modules (cable line, line load, router, Wi-Fi and mesh), in one table that `gauges.py`
-appends to GAUGES at its end (import `pengumon.observability.gauges` first, never this module on its own: it needs
-`Gauge` from there).
+appends to GAUGES at its end.
 
 Each gauge reads the latest state of the devices that offer a capability (`state.devices.providing`), synchronously, as
 the export-thread rule in `gauges.py` requires. A device without a reading yet (not polled, error, not configured)
@@ -15,8 +14,8 @@ from pengumon.capabilities import BAND_2G, BAND_5G, BAND_6G, Capability, Clients
 from pengumon.devices.snapshots import RouterMetricsSnapshot
 from pengumon.grades import CRITICAL, SIGNAL_LEVELS, WARN
 from pengumon.lines.docsis import NO_READING_STATUSES
-from pengumon.lines.docsis_model import DocsisSignalSnapshot
-from pengumon.observability.gauges import Gauge, Sample
+from pengumon.capabilities.docsis import DocsisSignalSnapshot
+from pengumon.observability.gauge_type import Gauge, Sample
 
 WEAK_SIGNAL_DBM = SIGNAL_LEVELS[-1][0]  # at or below this a client's signal is "Weak"
 _BANDS = {BAND_2G: "2g", BAND_5G: "5g", BAND_6G: "6g"}  # any other band: "other"

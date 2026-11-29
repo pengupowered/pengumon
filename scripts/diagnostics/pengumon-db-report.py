@@ -34,9 +34,6 @@ if "rollup_1m" in tables:
     lo, hi, n = c.execute("select min(minute), max(minute), count(*) from rollup_1m").fetchone()
     if n:
         print("rollup_1m: %s rows, %.1f days of history" % ("{:,}".format(n), (hi - lo) / 1440.0))
-for t in tables:
-    if t.startswith("docsis"):
-        cols = [r[1] for r in c.execute("pragma table_info(%s)" % t)]
-        tcol = next((x for x in ("timestamp", "ts") if x in cols), None)
-        if tcol:
-            print("%s rows in last 60s: %d" % (t, c.execute("select count(*) from %s where %s > ?" % (t, tcol), (now - 60,)).fetchone()[0]))
+for t in ("device_samples", "line_samples"):  # the devices' polls (since v9; the docsis_* tables are gone)
+    if t in tables:
+        print("%s rows in last 60s: %d" % (t, c.execute("select count(*) from %s where ts > ?" % t, (now - 60,)).fetchone()[0]))

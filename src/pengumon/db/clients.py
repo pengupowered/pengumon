@@ -1,12 +1,28 @@
 """Client and mesh-node counts (schema v10): aggregates only; and the names given to clients in Pengumon (v20)."""
 
 import time
-from dataclasses import astuple
-from typing import Dict, List, Optional, Tuple
+from dataclasses import astuple, dataclass
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from pengumon.db.device_tiers import device_parts, mesh_parts
 from pengumon.db.samples import MeshCount
 from pengumon.db.schema import UPSERT_MESH_ROLLUP_15M_FROM_SAMPLES
+
+
+@dataclass
+class SeenDevice:
+    """One row of seen_devices (schema v26). Mutable: clients/seen.py changes it in memory and stores it whole."""
+    key: str
+    maker: Optional[str]
+    mac_suffix: str
+    private: bool
+    first_seen: float
+    last_seen: Optional[float]
+    state: str  # "new" or "known"
+    learned: bool = False
+    known_at: Optional[float] = None
+    alerted_at: Optional[float] = None
+    alert_pending: bool = False
 
 
 class ClientQueries:
@@ -24,6 +40,37 @@ class ClientQueries:
                                  (mac, name, time.time()))
             else:
                 await db.execute("DELETE FROM client_names WHERE mac = ?", (mac,))
+
+    async def get_seen_devices(self) -> List[SeenDevice]:
+        """Every row of seen_devices."""
+        async with self._db.read() as db:
+            async with db.execute("SELECT key, maker, mac_suffix, private, first_seen, last_seen, state, learned, "
+                                  "known_at, alerted_at, alert_pending FROM seen_devices") as cursor:
+                return [SeenDevice(k, maker, suffix, bool(private), first, last, state, bool(learned), known, alerted,
+                                   bool(pending))
+                        for k, maker, suffix, private, first, last, state, learned, known, alerted, pending
+                        in await cursor.fetchall()]
+
+    async def put_seen_devices(self, rows: Sequence[SeenDevice], meta: Optional[Tuple[str, str]] = None) -> None:
+        """Stores each whole row (insert or replace), in one transaction, with a `meta` row (key, value) when one is given
+        (a router's baseline marker: it must be stored with the rows it counts, or not at all)."""
+        if not rows and meta is None:
+            return
+        async with self._db.write() as db:
+            if meta is not None:
+                await db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", meta)
+            await db.executemany(
+                "INSERT OR REPLACE INTO seen_devices (key, maker, mac_suffix, private, first_seen, last_seen, state, "
+                "learned, known_at, alerted_at, alert_pending) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(r.key, r.maker, r.mac_suffix, int(r.private), r.first_seen, r.last_seen, r.state, int(r.learned),
+                  r.known_at, r.alerted_at, int(r.alert_pending)) for r in rows])
+
+    async def delete_seen_devices(self, keys: Sequence[str]) -> None:
+        """Deletes the rows with these keys."""
+        if not keys:
+            return
+        async with self._db.write() as db:
+            await db.executemany("DELETE FROM seen_devices WHERE key = ?", [(k,) for k in keys])
 
     async def insert_mesh_counts(self, counts: List[MeshCount]):
         """Stores the per-node client counts of one client-list reading, and recomputes the quarter hours they fall in
@@ -48,6 +95,7 @@ class ClientQueries:
         device (db/device_tiers.py); while raw covers the range the answer is exactly the raw one. Where a tier is read,
         a bucket narrower than the tier (60 s, 900 s) is widened to it and the range start is rounded out to the
         whole minute (quarter) it falls in."""
+        await self.flush_device_samples()
         async with self._db.read() as db:
             async with db.execute("SELECT MIN(minute) FROM device_rollup_1m WHERE device_id = ?", (device_id,)) as c:
                 floor = (await c.fetchone())[0]

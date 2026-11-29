@@ -96,7 +96,7 @@ def _read(name, devices):
 async def test_the_failure_and_backoff_gauges_follow_the_polls():
     failing = _device("fail_a", FakeDriver([httpx.ConnectTimeout("t")] * 3 + [GOOD]), min_interval_seconds=5.0)
     healthy = _device("fail_b", FakeDriver([GOOD]), min_interval_seconds=5.0)
-    plain = _device("fail_c", FakeDriver([httpx.ConnectTimeout("t")] * 3))  # no minimum interval: never backs off
+    plain = _device("fail_c", FakeDriver([httpx.ConnectTimeout("t")] * 3))  # no minimum interval: backs off from its second timeout in a row
     clock = failing._clock
     for device in (failing, plain):
         for _ in range(3):
@@ -105,7 +105,7 @@ async def test_the_failure_and_backoff_gauges_follow_the_polls():
     await healthy.poll(force=True)
     assert _read("pengumon.device.failures", [failing, healthy, plain]) == {"fail_a": 3, "fail_b": 0, "fail_c": 3}
     backoff = _read("pengumon.device.backoff", [failing, healthy, plain])
-    assert backoff == {"fail_a": 70.0, "fail_b": 0.0, "fail_c": 0.0}  # 10 s * 2**3, less the interval
+    assert backoff == {"fail_a": 70.0, "fail_b": 0.0, "fail_c": 30.0}  # fail_a: 10 s * 2**3, fail_c: 10 s * 2**2, less the interval
     clock.now += 100
     await failing.poll(force=True)  # a good poll ends it
     assert _read("pengumon.device.backoff", [failing]) == {"fail_a": 0.0}

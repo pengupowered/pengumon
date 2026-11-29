@@ -1,6 +1,6 @@
 """The outage-rules replay: the stored raw probe samples run again through the real classifier with candidate rules.
 
-`python -m pengumon.engine.replay` is the subprocess the Settings preview starts (pengumon.settings.preview): one JSON
+`python -m pengumon.engine.replay` is the subprocess the Settings preview starts (pengumon.settings.rules_preview): one JSON
 document on stdin (see `run_replay` for its keys), JSON lines on stdout: `{"progress": 0.42}` while it runs, then one
 `{"result": {...}}`. It runs at a low priority in a process of its own because a replay of a week of samples takes
 about fifteen seconds of CPU (over two minutes before the calm rounds were skipped), and a thread would hold the GIL
@@ -47,7 +47,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import quote
 
-from pengumon.db.migrations.v014_path_versions import BASELINE_SUMMARY
+from pengumon.db.path import BASELINE_SUMMARY
 from pengumon.engine import load as load_module
 from pengumon.engine.classifier.metrics import round_metrics
 from pengumon.engine.classifier_settings import ClassifierConfig

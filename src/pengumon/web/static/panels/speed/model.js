@@ -11,6 +11,7 @@ import standard from './view.js';
 import { chartOf, lastResult, nextText, PROVIDERS, problem, RANGE_DAYS, rangeList, runBlock, TEST_LIMIT, usageText } from './result.js';
 import { everyWhileVisible, whenVisible } from '../../js/timers.js';
 import { onRetentionChange } from '../../js/ranges.js';
+import { getJson, request } from '../../js/api.js';
 
 const POLL_MS = 60000;
 const RUNNING_POLL_MS = 3000;
@@ -115,9 +116,7 @@ export async function refresh() {
   try {
     // as far back as the longest range reaches (the test retention), at least 30 days, as many tests as one answer holds
     const hours = Math.min(8760, Math.max(720, Math.max(...RANGE_DAYS()) * 24));
-    const res = await fetch(`/api/speedtests?hours=${hours}&limit=${TEST_LIMIT}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = await res.json();
+    const body = await getJson(`/api/speedtests?hours=${hours}&limit=${TEST_LIMIT}`);
     data = body && Array.isArray(body.tests) ? body : null;
     failed = !data;
     if (data && data.running) starting = false; // the server has it now
@@ -135,18 +134,15 @@ async function runNow() {
   note = null;
   render();
   try {
-    const res = await fetch('/api/speedtests/run', { method: 'POST' });
-    if (res.status === 202) {
+    const run = await request('/api/speedtests/run', { method: 'POST', parse: false });
+    if (run.status === 202) {
       await refresh();
       starting = false; // a test the server already finished is in the answer; one it still runs shows as running
       render();
       return;
     }
-    let reason = `The speed test did not start (HTTP ${res.status}).`;
-    try {
-      const body = await res.json();
-      if (body && body.reason) reason = `The speed test did not start: ${body.reason}.`;
-    } catch (e) { /* keep the status text */ }
+    let reason = `The speed test did not start (HTTP ${run.status}).`;
+    if (run.data && run.data.reason) reason = `The speed test did not start: ${run.data.reason}.`;
     note = { level: 'warn', text: reason };
   } catch (e) {
     note = { level: 'warn', text: 'The speed test did not start: the server could not be reached.' };

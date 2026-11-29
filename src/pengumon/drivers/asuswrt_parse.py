@@ -304,7 +304,8 @@ def _parse_client_list(text: str) -> Optional[ClientsReading]:
         return None
     entries = [(k, v) for k, v in cl_data.items() if isinstance(v, dict)][:MAX_CLIENTS]
     flags = [v.get("isOnline") == "1" or v.get("online") == "1" for _, v in entries]
-    if entries and not any(flags):
+    guessed = bool(entries) and not any(flags)
+    if guessed:
         flags = [True] * len(entries)  # same fallback as _parse_clients
     clients = []
     for (key, v), online in zip(entries, flags):
@@ -329,7 +330,7 @@ def _parse_client_list(text: str) -> Optional[ClientsReading]:
             connected_s=_connected_seconds(v.get("wlConnectTime")) if online and wifi else None,
             online=online,
         ))
-    return ClientsReading(tuple(clients))
+    return ClientsReading(tuple(clients), online_known=not guessed)
 
 
 def _cfg_nodes(text: str) -> object:

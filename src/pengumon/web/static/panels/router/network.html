@@ -8,6 +8,7 @@
       <section class="sect clients-only"><h3 class="section-t"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg>Clients
           <span class="tools"><label class="check"><input type="checkbox" id="clientsShowOffline" data-change="toggleOfflineClients"> Show offline</label></span></h3>
           <p class="fine top" id="clientsPrivacyNote" hidden></p>
+          <div class="clients-note" id="clientsBaselineNote" hidden><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span></span></div>
           <div class="chips" id="clientsChips" role="group" aria-label="Filter the clients"></div>
           <p class="fine top" id="clientsNodeFilter" aria-live="polite"></p>
           <table class="dlist clients">
@@ -19,6 +20,8 @@
                 <th scope="col"><button type="button" class="clients-sort" data-action="sortClients" data-arg="rssi_dbm">Signal</button> <button type="button" class="info" data-action="toggleHelp" data-help="clients.signal" aria-label="About signal strength"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button></th>
                 <th scope="col"><button type="button" class="clients-sort" data-action="sortClients" data-arg="link_tx_mbps">Link speed</button> <button type="button" class="info" data-action="toggleHelp" data-help="clients.speed" aria-label="About link speed"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button></th>
                 <th scope="col"><button type="button" class="clients-sort" data-action="sortClients" data-arg="connected_s">Connected</button> <button type="button" class="info" data-action="toggleHelp" data-help="clients.connected" aria-label="About connected time"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button></th>
+                <th scope="col" class="seen-only" hidden>First / last seen</th>
+                <th scope="col" class="seen-only" hidden><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody id="clientsBody"><tr><td colspan="6" class="clients-empty">Loading clients...</td></tr></tbody>

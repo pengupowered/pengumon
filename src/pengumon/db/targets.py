@@ -1,7 +1,6 @@
 """Targets added from the dashboard before the probe path moved into the database (custom_targets, schema v3).
 
-Read once, by the one-time import of the path (pengumon.engine.path); nothing writes the table any more. It is kept,
-unchanged, so an older build started on this database still finds the targets it had.
+Read once, by the one-time import of the path (pengumon.engine.path); nothing writes the table any more.
 """
 
 import logging

@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+import sqlite3
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -79,10 +80,13 @@ class ProbeQueries:
             _log.warning(f"Sample buffer full ({SAMPLE_BUFFER_MAX} samples) while writes fail: dropping the oldest")
 
     async def flush_samples(self):
-        """Writes any buffered samples. Called before reads and on shutdown."""
+        """Writes any buffered samples, and the router polls that wait with them (buffer_device_sample), in one
+        transaction. Called by the probe loop, before reads and on shutdown."""
         if not self._sample_buffer:
+            await self.flush_device_samples()  # (no probes waiting: the polls still must not wait for them)
             return
         batch, self._sample_buffer = self._sample_buffer, []
+        devices, self._device_buffer = self._device_buffer, []
         self._last_flush = started = time.monotonic()
         try:
             async with self._db.write() as db:
@@ -103,8 +107,11 @@ class ProbeQueries:
                 # the quarters of the minutes just written, from rollup_1m
                 await db.execute(upsert_rollup_15m_from_1m(dead_minute_probes(self.probe_interval_seconds)),
                                  (first_minute // 15 * 15, (last_minute // 15 + 1) * 15))
+                if devices:  # (after the probes' statements, which opened the transaction: the savepoint is inside it)
+                    await self._write_devices_isolated(db, devices)
         except Exception as e:
             self._sample_buffer = batch + self._sample_buffer  # keep them for the next attempt
+            self._device_buffer = devices + self._device_buffer
             db_flush_failures.add(1, {"error": type(e).__name__})
             self._flush_state.failure(f"{type(e).__name__}: {e}", buffered=len(self._sample_buffer))
             self._cap_sample_buffer()
@@ -115,11 +122,24 @@ class ProbeQueries:
         db_flush_duration.record(time.monotonic() - started)
         db_flush_rows.add(len(batch))
 
+    async def _write_devices_isolated(self, db, devices: list) -> None:
+        """The router polls inside the probe flush's transaction, in a savepoint (it must come after a statement that
+        began the transaction: a savepoint that begins it is committed by its RELEASE): a poll the database refuses (a row it
+        cannot hold) is dropped with a warning and never costs the probe samples their commit. A failure of the
+        database itself (disk full, read-only) still fails the whole flush, and everything is kept for the next one."""
+        await db.execute("SAVEPOINT device_polls")
+        try:
+            await self._write_device_batch(db, devices)
+        except sqlite3.IntegrityError as e:
+            await db.execute("ROLLBACK TO device_polls")
+            _log.warning(f"Dropping {len(devices)} buffered router polls the database refused: {type(e).__name__}: {e}")
+        await db.execute("RELEASE device_polls")
+
     async def _flush_for(self, end_time: Optional[float], start_time: Optional[float] = None, long_ok: bool = False):
         """Writes the buffered samples before a read, but only when the read could see one: its window ends at or after
         the oldest buffered sample (the last `sample_flush_seconds`, longer while writes fail). A read of old data skips
         the write transaction and the rollup upserts. With long_ok, a window of STATS_QUARTERS_MIN_SECONDS or more
-        skips it too: ten seconds are invisible in it."""
+        skips it too: half a minute is invisible in it."""
         if not self._sample_buffer:
             return
         if long_ok and start_time is not None and (end_time if end_time is not None else time.time()) - start_time \

@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1010" width="1400" height="1010" role="img" aria-labelledby="t d">
+<title id="t">Front-end composition</title>
+<desc id="d">Component diagram of the dashboard page: the server side that builds it, the page core, the panel and dialog folders, the live socket and REST.</desc>
+<rect x="0" y="0" width="1400" height="1010" fill="#ffffff"/>
+<text x="20" y="28" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="17" text-anchor="start" fill="#1f2328" font-weight="700">Front-end: how the page is put together and how data arrives</text>
+<text x="20" y="47" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#4b5563">web/ (Python) serves the page; web/static/ holds js/, panels/&lt;id&gt;/, dialogs/&lt;id&gt;/ and themes/&lt;id&gt;/ (plain ES modules, no build step)</text>
+<rect x="30" y="90" width="111.9" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="30" y="109" width="300" height="87" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="31.2" y="108.4" width="109.5" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="39" y="104" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">web/ (Python)</text>
+<text x="38" y="125" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">ui.py discover(): the panel and dialog folders</text>
+<text x="38" y="140" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">pages.py serve_dashboard renders index.html:</text>
+<text x="38" y="155" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">  &lt;body data-modules data-layout data-settings&gt;</text>
+<text x="38" y="170" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">assets.py: /static/v/&lt;hash&gt;/, panels.css</text>
+<text x="38" y="185" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">preload.py: modulepreload list</text>
+<rect x="400" y="90" width="181.2" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="400" y="109" width="440" height="72" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="401.2" y="108.4" width="178.8" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="409" y="104" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">js/main.js, js/session.js</text>
+<text x="408" y="125" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">DOMContentLoaded: initChrome, initTargets, loadDevices,</text>
+<text x="408" y="140" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">initSettingsValues; mountLayout(await loadModules(), ctx);</text>
+<text x="408" y="155" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">connectWebSocket() last. session.js wraps fetch:</text>
+<text x="408" y="170" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">a refused sign-in (401) goes to /login</text>
+<rect x="400" y="245" width="138.9" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="400" y="264" width="440" height="42" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="401.2" y="263.4" width="136.5" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="409" y="259" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">js/panels/index.js</text>
+<text x="408" y="280" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">loadModules(): reads &lt;body data-modules&gt;, imports the dialogs</text>
+<text x="408" y="295" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">(lazy ones on first use), then the panels, by dynamic import()</text>
+<rect x="400" y="360" width="94.2" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="400" y="379" width="440" height="42" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="401.2" y="378.4" width="91.8" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="409" y="374" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">js/layout.js</text>
+<text x="408" y="395" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">mountLayout(panels, ctx): available(ctx)?  then</text>
+<text x="408" y="410" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">panel.mount(section, ctx); the saved layout orders the cards</text>
+<rect x="400" y="475" width="183.3" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="400" y="494" width="440" height="42" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="401.2" y="493.4" width="180.9" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="409" y="489" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">js/cards.js, js/themes.js</text>
+<text x="408" y="510" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">createCard({panel, root, standard, fixture}) -&gt; { update(vm) }</text>
+<text x="408" y="525" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">draws the standard view, or the theme's own (loadView, setLook)</text>
+<rect x="400" y="640" width="183.8" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="400" y="659" width="440" height="42" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="401.2" y="658.4" width="181.4" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="409" y="654" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">js/live.js, js/live-delta.js</text>
+<text x="408" y="675" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">WebSocket /ws?delta=1; rebuildWindows() puts the latency</text>
+<text x="408" y="690" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">windows back; a gap asks {"resync": true}; publishAll()</text>
+<rect x="400" y="765" width="77.8" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="400" y="784" width="440" height="57" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="401.2" y="783.4" width="75.4" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="409" y="779" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">js/bus.js</text>
+<text x="408" y="800" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">subscribe(topic, fn), publish, publishIfChanged;</text>
+<text x="408" y="815" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">one topic per key of the live message (diagnosis, targets,</text>
+<text x="408" y="830" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">devices, line, incidents_version, settings_revision) and 'message'</text>
+<rect x="30" y="245" width="144.2" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="30" y="264" width="300" height="72" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="31.2" y="263.4" width="141.8" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="39" y="259" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">js/ shared modules</text>
+<text x="38" y="280" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">state.js, dispatch.js (registerActions),</text>
+<text x="38" y="295" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">modal.js (openModal; Back closes it),</text>
+<text x="38" y="310" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">devices.js, targets.js, settings-values.js,</text>
+<text x="38" y="325" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">device-feed.js, dom.js, format.js, clock.js ...</text>
+<rect x="30" y="475" width="188.3" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="30" y="494" width="300" height="42" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="31.2" y="493.4" width="185.9" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="39" y="489" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">static/themes/&lt;id&gt;/ (12)</text>
+<text x="38" y="510" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">tokens, and optionally panels/&lt;id&gt;.js + .css:</text>
+<text x="38" y="525" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">a theme's own view of a card</text>
+<rect x="30" y="640" width="149.7" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="30" y="659" width="300" height="42" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="31.2" y="658.4" width="147.3" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="39" y="654" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">api/live.py: WS /ws</text>
+<text x="38" y="675" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">one JSON message per probe round</text>
+<text x="38" y="690" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">(full, or ?delta=1: latency_tail)</text>
+<rect x="900" y="90" width="186.8" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="900" y="109" width="470" height="72" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="901.2" y="108.4" width="184.4" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="909" y="104" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">static/dialogs/&lt;id&gt;/ (12)</text>
+<text x="908" y="125" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">access-setup add-target ai-pack alerts device-setup dossier</text>
+<text x="908" y="140" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">layout path-editor settings sign-out target-history trace</text>
+<text x="908" y="155" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">dialog.js, dialog.html, dialog.css, dialog.json (lazy: actions, modals, hash, info)</text>
+<text x="908" y="170" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">settings/ and target-history/ are folders of modules</text>
+<rect x="900" y="300" width="222.5" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="900" y="319" width="470" height="117" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="901.2" y="318.4" width="220.1" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="909" y="314" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">static/panels/&lt;id&gt;/ (12 cards)</text>
+<text x="908" y="335" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">diagnosis heat incidents latency line matrix</text>
+<text x="908" y="350" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">report router services speed strips traffic</text>
+<text x="908" y="365" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">panel.js    default export { id, title, tab, icon, available(ctx), mount(section, ctx) }</text>
+<text x="908" y="380" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">model.js    fetches, keeps state, runs actions, makes the view model</text>
+<text x="908" y="395" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">view.js     { mount(root, ctx) -&gt; { update(vm, prev), unmount() } }</text>
+<text x="908" y="410" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">panel.html, panel.css, panel.json, help.js; the model subscribes to bus topics</text>
+<text x="908" y="425" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">and fetches its own history over REST</text>
+<rect x="900" y="760" width="95.5" height="20" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="900" y="779" width="470" height="57" fill="#eef3fb" stroke="#5b7aa8" stroke-width="1.2"/>
+<rect x="901.2" y="778.4" width="93.1" height="2.4" fill="#eef3fb" stroke="none" stroke-width="0"/>
+<text x="909" y="774" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#1f2328" font-weight="700">api/ (REST)</text>
+<text x="908" y="795" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">GET /api/devices, /api/features, /api/targets, /api/incidents,</text>
+<text x="908" y="810" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">/api/history, /api/report, /api/settings, /api/path ...</text>
+<text x="908" y="825" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#4b5563">(api/&lt;feature&gt;.py, listed in api/router.py)</text>
+<polyline points="330,143.8 400,143.8" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="389,149.3 400,143.8 389,138.3" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="365" y="137.8" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">GET /</text>
+<polyline points="620,181 620,264" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="614.5,253 620,264 625.5,253" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="628" y="225.5" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">loadModules()</text>
+<polyline points="620,306 620,379" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="614.5,368 620,379 625.5,368" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="628" y="345.5" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">the panel modules</text>
+<polyline points="840,285 870,285 870,166.6 900,166.6" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="889,172.1 900,166.6 889,161.1" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="866" y="279" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">imports</text>
+<polyline points="840,400 900,400" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="889,405.5 900,400 889,394.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="870" y="394" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">mount()</text>
+<polyline points="900,421 875,421 875,515 840,515" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="851,509.5 840,515 851,520.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="868" y="509" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">createCard()</text>
+<polyline points="330,515 400,515" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="389,520.5 400,515 389,509.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="365" y="509" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">loadView()</text>
+<polyline points="330,680 400,680" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="389,685.5 400,680 389,674.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="365" y="674" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">text frames</text>
+<polyline points="620,701 620,784" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="614.5,773 620,784 625.5,773" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="628" y="745.5" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">publish(topic)</text>
+<polyline points="840,801.1 888,801.1 888,396 900,396" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="889,401.5 900,396 889,390.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="884" y="795.1" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">subscribe()</text>
+<polyline points="1135,436 1135,779" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="1129.5,768 1135,779 1140.5,768" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="1143" y="610.5" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">fetch()</text>
+<polyline points="1370,130.6 1388,130.6 1388,807.5 1370,807.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="1381,802 1370,807.5 1381,813" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="1384" y="476.2" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke" transform="rotate(-90 1384 476.2)">dialogs fetch() too</text>
+<polygon points="30,800 319,800 330,811 330,859 30,859" fill="#fff8d6" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<polyline points="319,800 319,811 330,811" fill="#f1e49a" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="39" y="818" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">Updates: a message arrives (1 s), bus.publishIfChanged() skips</text>
+<text x="39" y="833" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">topics whose value did not change; a hidden tab keeps only the</text>
+<text x="39" y="848" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">newest message and publishes it when the tab is shown again.</text>
+</svg>

@@ -47,3 +47,47 @@ name, never a rename.
   (schema v20, `client_names`, by MAC; set with the pencil in a device's traffic dialog, or `PUT
   /api/devices/{id}/clients/{key}/name`): shown instead of the router's name wherever names are shown in full, never
   when they are masked, and never in the dossier, the AI pack or MCP. Only a request that may see names may set one.
+
+## New devices
+
+Pengumon remembers which devices it has seen on the network, to tell you when a new one joins (alert settings and message:
+[webhooks.md](webhooks.md#device_new)).
+
+**It needs a router that lists its connected devices** (`client_inventory`), switched on and with its password:
+
+| Driver | New-device alerts | What differs |
+| --- | --- | --- |
+| `asuswrt` (ASUS routers) | Yes | Tried on real hardware (the maintainer's ASUS ZenWiFi XT8). The alerts name the maker the router reports, and the mesh node a device is on. |
+| `openwrt` | Yes | The driver's client list is checked against the OpenWrt lab image; the alerts themselves only with made-up client lists, and never on a real OpenWrt router. OpenWrt reports no maker, so the alerts carry none; a device counts as online while it is a Wi-Fi station or, wired, in the router's ARP table. |
+| `xfinity_xb`, `snmp`, `upnp_igd` | No | These drivers read no client list. |
+
+Pengumon sees only what that router sees: devices behind another router, an access point the router does not manage, or a
+switch the router cannot see past are not noticed. Without such a router nothing is watched, and the dashboard does not
+offer the feature: the Alerts dialog has no New devices block, Settings has no New devices switches, and the Local network
+window (which needs the same router) is not there. The stored settings are kept and apply once such a router is added. A
+router switched off, or one still waiting for its password, counts as none.
+
+Each router that lists its clients has a **baseline**: the first client list it
+reads with at least one client. Every device in it, online or an offline entry the router remembers, is learned without an
+alert, so an upgrade, a new install or a router added later sends nothing for the devices already there. The Local network
+window says so for 30 days, with how many were online and how many were offline entries the router remembered ("60 devices
+the router knew on 23 Nov (36 online, 24 offline that it remembered) were learned without alerts"). The table lists only
+the online ones until **Show offline** is ticked, so the note's number can be larger than the table. A baseline taken
+before 1.0 has no online count; the note then says "(online or remembered)".
+
+After that a device not in the table that is online is **New**: it gets a badge, an alert once, and a New filter chip in
+Local network. A New device that has been offline everywhere and comes back alerts again, at most once in any 24 hours,
+until it is marked known. **Mark as known** (optionally with a name, where names are shown) stops its alerts for good, and
+**Forget** (on a known device only) deletes what is remembered, so it alerts as new the next time it joins. A name given at
+Mark as known is the same name as the pencil on the Internet use card gives (`client_names`, by MAC, see Privacy above).
+A router list in which no device is flagged online (the driver then takes every entry as online) is used as a baseline only; later it is ignored, so a router restart does not alert for the devices it remembers. A phone's private Wi-Fi address is a locally administered MAC and shows a "private address" tag; every address counts as
+its own device, so a phone that rotates its address alerts for each one.
+
+What is stored (schema v26, `seen_devices`): per device its opaque key ([the same key `/clients` gives](api.md)), the maker
+the router reported, the last four hex digits of the MAC, whether it is a private address, when it was first and last seen
+online, its state (new or known, learned at the baseline or marked), and when it was last alerted. **Never a MAC, an IP
+address or a name**, and none of it in the logs' lines, metrics, the dossier, the AI pack or MCP (the key itself is in the request paths the access log writes when it is turned on, as with [`/clients`](api.md): it names no device). The key is a salted hash whose salt is in
+the same database, so someone with a copy of the database who knows the maker and the last four digits can work out a MAC by
+trying the few remaining possibilities: it is pseudonymous, not anonymous. At most 4096 devices are kept (past that the New
+ones unseen longest go first, then those learned at the baseline, then the marked ones), and New devices not seen for 90
+days (an unsent alert included) are deleted; known devices are never pruned by age.

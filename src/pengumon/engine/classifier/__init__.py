@@ -24,7 +24,7 @@ from pengumon.incidents.model import SystemDiagnosis, Incident
 from pengumon.models.probes import ProbeSample, TargetStats
 from pengumon.incidents.taxonomy import ISP_LINE_KINDS
 from pengumon.engine.classifier_settings import ClassifierConfig
-from pengumon.db.repository import DatabaseRepository
+from pengumon.engine.classifier.repository_views import ClassifierRepository
 from pengumon.engine.load import LineLoad, LoadReading
 from pengumon.engine.classifier.metrics import CategoryMetrics, RoundMetrics, round_metrics
 from pengumon.engine.classifier.rules import apply_hop_deprioritization, apply_load, apply_speedtest, diagnose
@@ -66,7 +66,7 @@ class ClassifierCore:
     The live OutageClassifier and the outage-rules replay both run their rounds through `step`, so the replay's
     verdicts are the live code's."""
 
-    def __init__(self, config: ClassifierConfig, repository: Optional[DatabaseRepository] = None,
+    def __init__(self, config: ClassifierConfig, repository: Optional[ClassifierRepository] = None,
                  line: LineWording = GENERIC):
         self.config = config
         self.line = line  # how access-line faults are described (pengumon.lines)
@@ -118,7 +118,7 @@ class OutageClassifier:
     def __init__(
         self,
         config: ClassifierConfig,
-        repository: Optional[DatabaseRepository] = None,
+        repository: Optional[ClassifierRepository] = None,
         known_targets: Optional[List] = None,
         load: Optional[LineLoad] = None,
         on_incident_started: Optional[Callable[[Incident], None]] = None,

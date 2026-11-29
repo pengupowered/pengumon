@@ -3,6 +3,7 @@
  "uses": [
   {
    "part": "The whole card: which devices and apps used the internet, per hour",
+   "label": "The whole card: which devices and apps used the internet",
    "capabilities": [
     "traffic_usage"
    ]

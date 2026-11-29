@@ -1,0 +1,164 @@
+{
+  "ai_pack": {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "enum": [
+            "short",
+            "detailed"
+          ],
+          "type": "string"
+        },
+        "hours": {
+          "maximum": 720,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "incident_id": {
+          "maximum": 9007199254740992,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "level": {
+          "enum": [
+            "full",
+            "vague",
+            "anonymized"
+          ],
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "window",
+            "incident"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "devices": {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "incident": {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maximum": 9007199254740992,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "incidents": {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "period": {
+          "enum": [
+            "1h",
+            "24h",
+            "7d",
+            "30d",
+            "90d",
+            "all"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "report": {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "period": {
+          "enum": [
+            "1h",
+            "24h",
+            "7d",
+            "30d",
+            "90d",
+            "all"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "services": {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "speed_tests": {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "period": {
+          "enum": [
+            "1h",
+            "24h",
+            "7d",
+            "30d",
+            "90d",
+            "all"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "status": {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "traffic": {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "hours": {
+          "maximum": 720,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "top": {
+          "maximum": 50,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  }
+}

@@ -17,6 +17,7 @@ import bisect
 import json
 import math
 import time
+import asyncio
 from array import array
 from collections import Counter, defaultdict
 import dataclasses
@@ -27,14 +28,15 @@ from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from pengumon.engine.path_rules import ignoring_ping
-from pengumon.incidents.taxonomy import current_cause, incident_cause, is_service_kind
+from pengumon.incidents.taxonomy import incident_cause, is_service_kind
 from pengumon.reports.common import (
-    _targets, find_primary_failing_hop, material_loss_points,
+    ReportWindow, config_targets, find_primary_failing_hop, material_loss_points,
 )
 from pengumon.reports.dossier import collect_dossier_facts
 from pengumon.reports.outages import gap_minutes, outages_of
 from pengumon.reports.queries import MinuteRow, episode_loss, incident_rows, minute_row_chunks
 from pengumon.reports.spikes import spike_rows, summarize_spikes, incident_after_seconds
+from pengumon.reports.repository_views import AiFindingsRepository
 
 DAY = 86400.0
 
@@ -736,7 +738,7 @@ def no_data_gaps(minutes: Iterable[int], end: float, rules: Rules = RULES) -> Li
     return gaps
 
 
-async def _change_events(repository, start: float, end: float, rules: Rules) -> List[Dict[str, Any]]:
+async def _change_events(repository: "AiFindingsRepository", start: float, end: float, rules: Rules) -> List[Dict[str, Any]]:
     """Path and settings versions applied (not revision 1, the import) and a route change found, as events. Names and
     summaries are left out: when and what kind only."""
     out = []
@@ -836,7 +838,7 @@ def _closeup(inc: IncidentFact, rows_by_target: Mapping[str, Mapping[int, Minute
     return CloseUp(incident_id=inc.id, columns=cols, minutes=minutes, minutes_cut=cut)
 
 
-async def _rows_10s(repository, inc: IncidentFact, cols: List[str], rules: Rules):
+async def _rows_10s(repository: "AiFindingsRepository", inc: IncidentFact, cols: List[str], rules: Rules):
     """The incident scope's 10-second rows (loss %, average ms per column) around the incident, the lossiest kept."""
     pad = rules.episode_seconds_around_10s
     rows, _ = await repository.get_history_buckets(inc.start - pad, inc.end + pad, cols, 10)
@@ -850,7 +852,7 @@ async def _rows_10s(repository, inc: IncidentFact, cols: List[str], rules: Rules
     return [(s, by[s]) for s in stamps]
 
 
-async def _fold_minute_rows(repository, categories: Mapping[str, str], raw: Sequence[Mapping[str, Any]], start: float,
+async def _fold_minute_rows(repository: "AiFindingsRepository", categories: Mapping[str, str], raw: Sequence[Mapping[str, Any]], start: float,
                             end: float, now: float, clock: LocalClock, rules: Rules):
     """Step 1: the baseline window's minute rows, read once and folded per hop (the window's rows are a slice of them).
     Only the minutes around the incidents `raw` are kept as rows (for the close-ups); the rest are folded sums.
@@ -866,7 +868,9 @@ async def _fold_minute_rows(repository, categories: Mapping[str, str], raw: Sequ
     n_blocks = 24 // rules.block_hours
     folds: Dict[str, _HopFold] = {}
     minutes_seen: set = set()   # every minute that has a probe of any target, for the no-data gaps
-    async for chunk in minute_row_chunks(repository, base_start, end):
+
+    def fold(chunk) -> None:
+        # one chunk (a day of rows) into the folds: plain Python work on a few thousand rows, run in a thread
         for r in chunk:
             m = r[0]
             minutes_seen.add(m)
@@ -905,6 +909,11 @@ async def _fold_minute_rows(repository, categories: Mapping[str, str], raw: Sequ
                     a[0].append(r[4])
                 a[1] += r[2]
                 a[2] += r[2] - r[3]
+
+    async for chunk in minute_row_chunks(repository, base_start, end):
+        # off the event loop: a week of rows folded in one go held it for 20 to 70 ms per day (one thread at a time
+        # touches the folds: each chunk's fold finishes before the next is read)
+        await asyncio.to_thread(fold, chunk)  # XXSLICE
     return folds, minutes_seen
 
 
@@ -922,7 +931,7 @@ def _hop_facts(order: Sequence[str], folds: Mapping[str, _HopFold], categories: 
     return hops
 
 
-async def _pack_events(repository, events: Sequence[Any], event_kinds: Any, minutes_seen: set, start: float,
+async def _pack_events(repository: "AiFindingsRepository", events: Sequence[Any], event_kinds: Any, minutes_seen: set, start: float,
                        end: float, rules: Rules):
     """Step 3: the events: the modules', the core's changes and its no-data gaps, in start order. Returns the kinds by
     code, where each kind came from ("core" or "module"), the changes, the gaps and the events."""
@@ -980,7 +989,7 @@ def _incident_facts(network: Sequence[Mapping[str, Any]], episodes: Mapping[Any,
                                 latency_category=categories.get(latency.first_hop) if latency else None)
         facts.append(IncidentFact(
             id=r["id"], start=r["start_time"], end=inc_end, duration=duration, lost_for=lost_for, kind=r["kind"],
-            cause=cause, cause_code=current_cause(r["cause_code"]), severity=r["severity"], title=r["title"] or "",
+            cause=cause, cause_code=r["cause_code"], severity=r["severity"], title=r["title"] or "",
             expected=bool(r["expected"]), load_pct=r["load_pct"], resolution=resolution, shape=shape, events=matched,
             confidence=level, confidence_reason=why, score=score(lost_for, shape, r["severity"], rules, duration),
             latency=latency, latency_normal=normal_before, peaks=peaks.get(r["id"], {})))
@@ -988,7 +997,7 @@ def _incident_facts(network: Sequence[Mapping[str, Any]], episodes: Mapping[Any,
     return facts, spans
 
 
-async def _incident_listing(repository, facts: Sequence[IncidentFact], episodes: Mapping[Any, Any],
+async def _incident_listing(repository: "AiFindingsRepository", facts: Sequence[IncidentFact], episodes: Mapping[Any, Any],
                             by_minute: _LazyMinutes, order: List[str], categories: Mapping[str, str], detail: str,
                             scope: str, incident_id: Optional[int], rules: Rules):
     """Step 5: which incidents are listed (the caps), which get a close-up, and the close-ups. Returns the focus
@@ -1063,33 +1072,30 @@ def _rules_shown(rules: Rules, material: float, degraded_pct: float, busy_pct: f
             "cluster_gap_seconds": rules.cluster_gap_seconds}
 
 
-async def collect_pack_facts(repository, config, *, start: float, end: float, events: Sequence[Any] = (),
-                             event_kinds: Any = (), ignoring: Iterable[str] = (), detail: str = "compact",
-                             scope: str = "window", incident_id: Optional[int] = None, tz_offset_minutes: int = 0,
-                             now: Optional[float] = None, rules: Rules = RULES,
-                             tz: Optional[tzinfo] = None) -> PackFacts:
-    """Everything the pack's core states, decided from the stored data for the window [start, end].
+async def collect_pack_facts(repository: "AiFindingsRepository", config, window: ReportWindow, *, events: Sequence[Any] = (),
+                             event_kinds: Any = (), detail: str = "compact", scope: str = "window",
+                             incident_id: Optional[int] = None, rules: Rules = RULES) -> PackFacts:
+    """Everything the pack's core states, decided from the stored data for `window` (reports.common.ReportWindow: the
+    window [start, end], the clock, the local zone (a named zone follows its daylight-saving changes) and the hops that
+    ignore ping now, engine.path_rules).
 
     `events`: the modules' ModuleEvents for the window (objects with code, start, end, subject, value);
     `event_kinds`: their EventKinds (objects with code, phrase, supports, reach_seconds), a mapping by code or an
     iterable. Both are only read, by attribute: this module imports nothing from the modules.
-    `ignoring`: the hops that ignore ping now (engine.path_rules); `detail`: "compact" or "detailed" (the caps);
-    `scope`: "window", or "incident" with `incident_id` (that incident is first in the close-ups and gets the 10-second
-    rows; `start`..`end` is the window around it). `tz`: the local time zone (a named zone follows its daylight-saving
-    changes); without it, the fixed offset `tz_offset_minutes`, east positive."""
-    now = time.time() if now is None else now
+    `detail`: "compact" or "detailed" (the caps); `scope`: "window", or "incident" with `incident_id` (that incident is
+    first in the close-ups and gets the 10-second rows; `start`..`end` is the window around it)."""
+    start, end, now, tz, tz_offset_minutes = window.start, window.end, window.now, window.tz, window.tz_offset_minutes
     interval = getattr(getattr(config, "prober", None), "interval_seconds", None)
     if rules is RULES and interval and interval != rules.probe_interval_seconds:
         rules = dataclasses.replace(rules, probe_interval_seconds=float(interval))  # a lost probe stands for the real round
-    tz = tz or timezone(timedelta(minutes=tz_offset_minutes))
     clock = LocalClock(tz)
-    ignoring = frozenset(ignoring)
+    ignoring = window.ignoring
     material = material_loss_points(config)
     classifier = getattr(config, "classifier", None)
     degraded_pct = getattr(classifier, "degraded_loss_pct", 15.0)
     busy_pct = getattr(classifier, "busy_load_pct", 60.0)
 
-    cfg_targets = [t for t in _targets(config) if getattr(t, "enabled", True) is not False]
+    cfg_targets = [t for t in config_targets(config) if getattr(t, "enabled", True) is not False]
     order = [t.id for t in cfg_targets]
     categories = {t.id: category_of(t) for t in cfg_targets}
     path = [(t, categories[t]) for t in order]
@@ -1099,7 +1105,7 @@ async def collect_pack_facts(repository, config, *, start: float, end: float, ev
     raw = await incident_rows(repository, start, end)
     folds, minutes_seen = await _fold_minute_rows(repository, categories, raw, start, end, now, clock, rules)
     per_target: Dict[str, List[MinuteRow]] = {t: f.kept for t, f in folds.items()}
-    hops = _hop_facts(order, folds, categories, ignoring, material, rules)
+    hops = await asyncio.to_thread(_hop_facts, order, folds, categories, ignoring, material, rules)  # (the baselines sort a week of figures)
     by_minute = _LazyMinutes(per_target)   # only the incidents' close-ups look minutes up
 
     # 2. the incidents and their episodes (one batched query)
@@ -1131,8 +1137,8 @@ async def collect_pack_facts(repository, config, *, start: float, end: float, ev
     per_day = _per_day(real, clock, start, end, spikes)
 
     # 7. the window's first elevated hop (the dossier's rule, device-free)
-    dossier = await collect_dossier_facts(repository, config, max(1, math.ceil((end - start) / 3600.0)), end,
-                                          None, ignoring, start=start)
+    dossier = await collect_dossier_facts(repository, config, dataclasses.replace(window, now=end),
+                                          hours=max(1, math.ceil((end - start) / 3600.0)), zone=timezone.utc)
     first_public = next((t for t in order if categories[t] == "public" and t in folds), None)
     incident_spans = sorted(((spans[i.id][0], spans[i.id][1], i.shape.first_hop) for i in facts), key=lambda t: t[0])
     summaries = event_summaries(all_events, kinds, sources, incident_spans, start, end, clock, rules.block_hours)

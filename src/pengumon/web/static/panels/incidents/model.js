@@ -13,7 +13,7 @@ import { localFormat, nextMidnight, zoneOffsetMs } from '../../js/clock.js';
 import { numText } from '../../js/escape.js';
 import { CAUSES, CAUSE_SHORT } from '../../js/roles.js';
 import { CAP, hasMore, isLoading, loadAll, loadMore, loadSince, loadedOutages, oldestLoaded, totalCounts } from './list.js';
-import { causeOf, durationOf, formatDuration, levelOfIncident, whenText } from './incidents.js';
+import { causeOf, durationOf, incidentDuration, levelOfIncident, whenText } from './incidents.js';
 import { settingsValues, val } from '../../js/settings-values.js';
 import { bindSpikes, loadSpikes, present as presentSpikes, spikeData } from './spikes.js';
 import standard from './view.js';
@@ -40,13 +40,12 @@ const overlaps = (inc, win) => inc.start_time < win.end && (inc.end_time ?? Date
 
 // The last 7 x 24 hours as one lane per cause, each incident a bar where and as long as it happened (busy-line ones hatched,
 // an ongoing one ringed); a bar opens the inspector. The window ends now (no empty future); its day labels sit at the local
-// midnights inside it (and at its start, when the first day holds enough of it), not in 7 equal columns. `visible`: the
+// midnights inside it (and at its start, left for the view to drop when the lane has no room for it), not in 7 equal columns. `visible`: the
 // incidents the toggle shows. Positions are percents of the lane (bars) or fractions of the window (now, the window, the
 // days).
-const MIN_FIRST_DAY = 0.06; // the first, cut day gets a label at the start when it holds at least this part of the window
 const MIN_LAST_DAY = 0.06; // the newest day is labeled at its midnight only when that leaves room for the label before now
 
-export function dayMarks(start, end) {
+function dayMarks(start, end) {
   const span = end - start;
   const cuts = [];
   for (let m = nextMidnight(start * 1000) / 1000; m < end; m = nextMidnight(m * 1000) / 1000) cuts.push(m);
@@ -58,13 +57,13 @@ export function dayMarks(start, end) {
     const lines = (span > 30 * DAY ? mondays : cuts).map((m) => (m - start) / span);
     if (span > 60 * DAY) {
       // months: a label at each first of the month ("Nov", and "Jan 2027" at a new year), the first cut month's name at the
-      // start when it holds enough of the window
+      // start (the view drops it when the next label is too close)
       const first = (m) => new Date((m + 3600) * 1000 + zoneOffsetMs((m + 3600) * 1000)).getUTCDate() === 1;
       const month = (m) => localFormat((m + 3600) * 1000, { month: 'short' });
       const yearly = (m) => localFormat((m + 3600) * 1000, { month: 'short', year: 'numeric' });
       const marks = cuts.filter((m) => first(m) && 1 - (m - start) / span >= MIN_LAST_DAY)
         .map((m) => ({ at: (m - start) / span, label: new Date((m + 3600) * 1000 + zoneOffsetMs((m + 3600) * 1000)).getUTCMonth() === 0 ? yearly(m) : month(m) }));
-      if (!marks.length || marks[0].at >= MIN_FIRST_DAY) marks.unshift({ at: 0, label: month(start) });
+      marks.unshift({ at: 0, label: month(start) });
       return { marks, cuts: lines };
     }
     const weekly = mondays.filter((m) => 1 - (m - start) / span >= MIN_LAST_DAY)
@@ -73,7 +72,7 @@ export function dayMarks(start, end) {
   }
   // a midnight just before now keeps its hairline but no label: the label would run past the end of the lane
   const marks = cuts.filter((m) => 1 - (m - start) / span >= MIN_LAST_DAY).map((m) => ({ at: (m - start) / span, label: day(m) }));
-  if (!cuts.length || (cuts[0] - start) / span >= MIN_FIRST_DAY) marks.unshift({ at: 0, label: localFormat(start * 1000, { weekday: 'short' }) });
+  marks.unshift({ at: 0, label: localFormat(start * 1000, { weekday: 'short' }) });
   return { marks, cuts: cuts.map((m) => (m - start) / span) };
 }
 
@@ -139,7 +138,7 @@ function row(inc) {
 }
 
 // A span as the summary line says it: "40 s", "14 min", "1h 05m".
-const spanText = (seconds) => (seconds < 60 ? `${Math.round(seconds)} s` : seconds < 3600 ? `${Math.round(seconds / 60)} min` : formatDuration(seconds));
+const spanText = (seconds) => (seconds < 60 ? `${Math.round(seconds)} s` : seconds < 3600 ? `${Math.round(seconds / 60)} min` : incidentDuration(seconds));
 
 // One outage of 2 or more drops as the views draw it: the incident row's fields, a summary line, the label when it is set
 // and the control that lists its drops (the rows after it, `drops`, are in the view model only while it is open).
@@ -149,7 +148,7 @@ function outageRow(o, members, complete, maintenance) {
   const down = o.down_seconds > 0 ? ` · down ${spanText(o.down_seconds)}` : '';
   const loaded = complete ? '' : ` (${members.length} loaded)`;
   const stateNote = o.ongoing ? 'Ongoing' : o.settling ? 'may continue' : null;
-  const span = formatDuration(o.duration_seconds);
+  const span = incidentDuration(o.duration_seconds);
   return {
     id: `o${o.id}`,
     kind: 'outage',
@@ -345,7 +344,7 @@ export function initIncidentsCard(section) {
 // The start of the timeline's window (epoch seconds): the list loads back to it (panel.js). A range is a rolling window ending
 // now; All reaches the oldest stored incident (from the oldest one loaded, on the midnight before it), and never further back
 // than the incidents are kept.
-export function timelineStart(nowMs = Date.now()) {
+function timelineStart(nowMs = Date.now()) {
   const opt = options().find((o) => o.id === timelineRange) || options()[0];
   const now = nowMs / 1000;
   if (opt.id !== 'all') return now - opt.seconds;

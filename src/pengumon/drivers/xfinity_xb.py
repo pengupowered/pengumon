@@ -17,7 +17,7 @@ from pengumon.capabilities import Capability, DriverError, LineReading, PollResu
 from pengumon.capabilities.contrib import DriverNotes
 from pengumon.drivers.common import clean_text
 from pengumon.drivers.http import DeviceHttp, Verify, device_verify, new_client
-from pengumon.lines.docsis_model import DocsisChannel
+from pengumon.capabilities.docsis import DocsisChannel
 from pengumon.observability import get_logger
 
 if TYPE_CHECKING:
@@ -43,6 +43,11 @@ def _log_dropped(dropped: int) -> None:
         _log.debug("rows of the gateway's channel table could not be read; they are left out", dropped=dropped)
 
 
+def _own_port(scheme: str, port: Optional[int]) -> Optional[int]:
+    """A URL's port when it is written and is not its scheme's own (80 for http, 443 for https), else None."""
+    return None if port is None or port == {"http": 80, "https": 443}.get(scheme) else port
+
+
 class XfinityXbOptions(BaseModel):
     """The driver takes no options (a devices: entry's `options:` must be empty)."""
     model_config = ConfigDict(extra="forbid")
@@ -51,6 +56,15 @@ class XfinityXbOptions(BaseModel):
 class XfinityXbDriver:
     name = "xfinity_xb"
     label = "Xfinity gateway"  # what the device is, in the dashboard's words (devices.summary.device_label)
+    # How Settings > Add a device describes this kind (docs/devices.md, Supported devices: the status in short words)
+    picker = {
+        "order": 1,
+        "icon": "modem",
+        "models": "XB6, XB7, XB8",
+        "gives": "The cable line: DOCSIS levels, signal-to-noise, errors.",
+        "tested": "Tested on a real XB7 only. Not tried on XB6 or XB8.",
+        "tested_level": "good",
+    }
     offers = frozenset({Capability.ACCESS_LINE})
     line_technology = "docsis"
     options_model = XfinityXbOptions
@@ -90,10 +104,12 @@ class XfinityXbDriver:
 
     async def _only_this_gateway(self, request: httpx.Request) -> None:
         """Runs before every request, the ones a redirect leads to included: the gateway may send the client from http
-        to https (or to another path), but never to another host, and never from https down to http. The login form
-        (user name and password) is re-sent by a 307/308, so it must not follow a redirect anywhere else."""
+        to https (or to another path), but never to another host or port, and never from https down to http. The login
+        form (user name and password) is re-sent by a 307/308, so it must not follow a redirect anywhere else. (A port
+        written in neither URL is the scheme's: http://gw to https://gw is followed, as for webhooks.)"""
         base = urlsplit(self.http.base_url)
         if (request.url.host or "").lower() != (self.host or "").lower() or (
+                _own_port(request.url.scheme, request.url.port) != _own_port(base.scheme, base.port)) or (
                 base.scheme == "https" and request.url.scheme != "https"):
             raise DriverError("protocol", f"the gateway ({self.host}) redirected to another host or down to plain HTTP, "
                                           "which is not followed")

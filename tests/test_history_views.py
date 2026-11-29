@@ -13,7 +13,7 @@ from pengumon.devices.samples import bucket_width, device_sample
 from pengumon.lines.docsis import channel_history_rows, line_sample
 from pengumon.main import app, security_config
 from pengumon.devices.snapshots import RouterMetricsSnapshot
-from pengumon.lines.docsis_model import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 
 from device_helpers import build_modem, build_router
 
@@ -312,3 +312,39 @@ async def test_new_routes_reject_a_foreign_host(app_state, repo, monkeypatch):
         for path in ("/api/devices/router/history?max_points=10", "/api/devices/modem/channels/history"):
             assert (await ac.get(path, headers={"Host": "evil.example"})).status_code == 421
             assert (await ac.get(path)).status_code == 200
+
+
+async def test_channel_history_is_bounded_for_everyone(app_state, repo, monkeypatch):
+    """A 180 day range, unbucketed or with bucket_seconds=1, was 640,000 rows (20 MB, about 220 MB of memory) for a 37
+    channel modem: an unbucketed answer is the newest 7 days, a bucketed one has at most 1,000 buckets."""
+    app_state.devices, app_state.repository = _devices(), repo
+    now = time.time()
+    await repo.insert_line_sample(line_sample("modem", _snapshot(now - 10 * 86400, [_ch(7)])))
+    await repo.insert_line_sample(line_sample("modem", _snapshot(now - 3 * 86400, [_ch(8)])))
+    asked = []
+    real = repo.get_line_samples
+
+    async def spy(device_id, start, end, **kwargs):
+        asked.append((start, end, kwargs.get("bucket_seconds")))
+        return await real(device_id, start, end, **kwargs)
+
+    monkeypatch.setattr(repo, "get_line_samples", spy)
+    long_range = {"start_time": now - 170 * 86400, "end_time": now}
+    async with _client() as ac:
+        whole = (await ac.get("/api/devices/modem/channels/history", params=long_range)).json()["rows"]
+        fine = await ac.get("/api/devices/modem/channels/history", params={**long_range, "bucket_seconds": 1})
+        ok = await ac.get("/api/devices/modem/channels/history", params={**long_range, "bucket_seconds": 86400})
+    assert {r[2] for r in whole} == {8}                                  # only the newest 7 days
+    start, end, bucket = asked[0]
+    assert end - start == 7 * 86400 and bucket is None
+    assert fine.status_code == 200
+    assert asked[1][2] * 1000 >= 170 * 86400 and asked[1][2] <= 170 * 86.4 + 1   # widened to 1,000 buckets
+    assert asked[2][2] == 86400                                          # a width that gives fewer buckets is kept
+    assert ok.status_code == 200
+
+
+async def test_channel_history_is_rate_limited(app_state, repo):
+    app_state.devices, app_state.repository = _devices(), repo
+    async with _client() as ac:
+        codes = [(await ac.get("/api/devices/modem/channels/history")).status_code for _ in range(61)]
+    assert codes[:60] == [200] * 60 and codes[60] == 429

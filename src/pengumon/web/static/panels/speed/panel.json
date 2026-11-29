@@ -3,6 +3,7 @@
  "uses": [
   {
    "part": "Speed card: the line's speed measured by the router during a test",
+   "label": "\"Line, measured by your router\" during a test",
    "capabilities": [
     "wan_counters"
    ]

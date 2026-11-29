@@ -9,9 +9,10 @@ name and a short reason.
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Dict, Optional
+from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -44,7 +45,7 @@ def failure_words(error: Exception) -> str:
 @dataclass
 class Alert:
     """One announcement, with everything any channel shows. `event`: incident_started, incident_resolved,
-    service_down, service_up, path_changed, speed_slow or test. `priority` and `tags` are ntfy's. `page` is the part of the
+    service_down, service_up, path_changed, speed_slow, device_new or test. `priority` and `tags` are ntfy's. `page` is the part of the
     dashboard the link should open ("#live": Path health), added to the configured public URL."""
     event: str
     severity: str  # info, warning or critical
@@ -62,6 +63,7 @@ class Alert:
     page: Optional[str] = None
     outage_id: Optional[int] = None  # the outage a network incident alert is about (incidents.outages), with `drops`
     drops: Optional[int] = None      # how many incidents the outage joined so far
+    devices: Optional[List[Dict[str, Any]]] = None  # device_new: the devices, as docs/webhooks.md lists them
 
 
 def alert_link(alert: Alert, public_url: Optional[str]) -> Optional[str]:
@@ -71,7 +73,7 @@ def alert_link(alert: Alert, public_url: Optional[str]) -> Optional[str]:
     return public_url.rstrip("/") + "/" + alert.page if alert.page else public_url
 
 
-def _iso(epoch: Optional[float]) -> Optional[str]:
+def iso(epoch: Optional[float]) -> Optional[str]:
     if epoch is None:
         return None
     return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -91,10 +93,11 @@ def json_payload(alert: Alert, link: Optional[str]) -> dict:
         "drops": alert.drops,
         "cause": alert.cause,
         "service_id": alert.service_id,
-        "started_at": _iso(alert.started_at),
-        "ended_at": _iso(alert.ended_at),
+        "started_at": iso(alert.started_at),
+        "ended_at": iso(alert.ended_at),
         "duration_seconds": alert.duration_seconds,
         "load_pct": alert.load_pct,
+        "devices": alert.devices,
         "link": link,
     }
 
@@ -114,9 +117,19 @@ def slack_payload(alert: Alert, link: Optional[str]) -> dict:
     return {"text": text}
 
 
+_DISCORD_MARKDOWN = re.compile(r"([\\*_~`|>\[\]()#<])")
+
+
+def discord_escape(text: str) -> str:
+    """`text` with Discord's markdown switched off (a backslash before each of its characters): a device chooses its
+    own name, and a name such as "[text](http://...)" would otherwise become a link in the message."""
+    return _DISCORD_MARKDOWN.sub(r"\\\1", text)
+
+
 def discord_payload(alert: Alert, link: Optional[str]) -> dict:
     tail = f"\n{link}" if link else ""
-    head = f"**{alert.title}**\n{alert.message}"
+    message = discord_escape(alert.message) if alert.event == "device_new" else alert.message  # (device-supplied text)
+    head = f"**{alert.title}**\n{message}"
     # allowed_mentions: nothing in a message (a service name, a description) can ping @everyone
     return {"content": _truncate(head, DISCORD_LIMIT - len(tail)) + tail, "allowed_mentions": {"parse": []}}
 

@@ -10,6 +10,7 @@ a client list costs no extra database read.
 from typing import Dict, Optional
 
 from pengumon.drivers.common import clean_text
+from pengumon.clients.repository_views import NamesRepository
 
 NAME_MAX = 40       # characters of a name
 MAX_NAMES = 1000    # names kept at most (a household has tens of devices)
@@ -31,13 +32,13 @@ class ClientNames:
         """The names as last read ({} before the first read)."""
         return self._names or {}
 
-    async def load(self, repository) -> Dict[str, str]:
+    async def load(self, repository: "NamesRepository") -> Dict[str, str]:
         """The names, read from the repository the first time."""
         if self._names is None:
             self._names = await repository.get_client_names() if repository is not None else {}
         return self._names
 
-    async def set(self, repository, mac: str, name: Optional[str]) -> None:
+    async def set(self, repository: "NamesRepository", mac: str, name: Optional[str]) -> None:
         """Stores `name` for `mac` (None: removes it). ValueError when MAX_NAMES are kept and this is a new one."""
         names = await self.load(repository)
         if name and mac not in names and len(names) >= MAX_NAMES:

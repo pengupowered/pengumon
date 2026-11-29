@@ -3,6 +3,14 @@
 export const subject = "panel:incidents";
 export const variants = ["full"];
 
+// How many hairlines the first lane of a timeline draws (one per midnight, or per week), found and read inside the page in one go.
+// (Not page.$eval: it finds the element, then reads it a round trip later; the timeline redraws itself when the incidents or
+// spikes of a range arrive, and a lane replaced in between reads as no lines at all: "a line per midnight (0)", under load.)
+const dayLines = (page, sel) => page.evaluate((q) => {
+  const t = document.querySelector(q);
+  return t ? (getComputedStyle(t).backgroundImage.match(/linear-gradient/g) || []).length : -1;
+}, sel);
+
 export const steps = [
   ["incident table: paging, search, page size, expected-events toggle", async ({ click, eq, ok, page, shown, text, waitCount, waitText }) => {
     await waitCount("#incidentsBody tr.incident-row", 10);
@@ -256,7 +264,7 @@ export const steps = [
     ok("lanes by cause", (await count("#incidentTimeline .tl-lane")) >= 1);
     // 7 x 24 h ending now holds 7 local midnights (6 or 8 around a clock change is not this test's week): each lane draws
     // a line at each, as background layers of its track (a declaration the browser refuses would draw none)
-    const lines = await page.$eval("#incidentTimeline .tl-track", (t) => (getComputedStyle(t).backgroundImage.match(/linear-gradient/g) || []).length);
+    const lines = await dayLines(page, "#incidentTimeline .tl-track");
     ok(`a day line per midnight (${lines})`, lines >= 6 && lines <= 8);
   }],
 
@@ -268,15 +276,16 @@ export const steps = [
     await until(() => document.querySelector("#incidentRanges select").value === "30d");
     await until((n) => document.querySelectorAll("#incidentTimeline .tl-bar").length >= n && document.querySelectorAll("#incidentTimeline [data-v=days] span").length <= 6, week);
     ok(`the 30 d timeline holds the week's bars (${week} or more)`, (await count("#incidentTimeline .tl-bar")) >= week);
-    const lines = await page.$eval("#incidentTimeline .tl-track", (t) => (getComputedStyle(t).backgroundImage.match(/linear-gradient/g) || []).length);
+    const lines = await dayLines(page, "#incidentTimeline .tl-track");
     ok(`a day line per midnight (${lines})`, lines >= 29 && lines <= 31);
     const labels = await page.$$eval("#incidentTimeline [data-v=days] span", (s) => s.map((x) => x.textContent));
     ok(`at most one label a week (${labels.join(", ")})`, labels.length >= 3 && labels.length <= 5);
     ok("each is a date", labels.every((l) => /^[A-Z][a-z]{2} \d{1,2}$/.test(l)));
     ok("and a Monday", labels.every((l) => new Date(`${l} ${new Date().getFullYear()} 12:00`).getDay() === 1 || new Date(`${l} ${new Date().getFullYear() - 1} 12:00`).getDay() === 1));
     await chooseRange("#incidentRanges", "7d");
-    await until(() => document.querySelectorAll("#incidentTimeline [data-v=days] span").length >= 6);
-    const again = await page.$eval("#incidentTimeline .tl-track", (t) => (getComputedStyle(t).backgroundImage.match(/linear-gradient/g) || []).length);
+    // (the 7 d draw comes first, then the incidents and spikes of the range arrive and redraw it: wait for the week's lines)
+    await until(() => { const t = document.querySelector("#incidentTimeline .tl-track"); const n = t ? (getComputedStyle(t).backgroundImage.match(/linear-gradient/g) || []).length : 0; return n >= 6 && n <= 8 && document.querySelectorAll("#incidentTimeline [data-v=days] span").length >= 6; });
+    const again = await dayLines(page, "#incidentTimeline .tl-track");
     ok(`back on 7 d: a line per midnight (${again})`, again >= 6 && again <= 8);
   }],
 
@@ -514,10 +523,12 @@ export const steps = [
     });
     const asked = () => page.evaluate(() => window.__asked.join(" "));
     await new Promise((r) => setTimeout(r, 2500)); // the first message has set the version the panel compares with
-    // the server says the list changed: the week is read again, in one request
-    await page.evaluate(() => { window.__smokeMutate = new Function("d", "d.incidents_version = (d.incidents_version || 0) + 1000"); });
+    // the server says the list changed: the week is read again, in one request. The version then stays where this put
+    // it until the step ends: the running app moves it on its own now and then (a latency spike on a busy machine), and
+    // each move reads the loaded stretch again, an extra "range@0" between the requests this step counts (seen once,
+    // 2026-11-21, as "range@0" where "50@84" was due)
+    await page.evaluate(() => { window.__smokeMutate = new Function("d", "d.incidents_version = 1e12"); });
     await until(() => window.__asked.length >= 1);
-    await page.evaluate(() => { window.__smokeMutate = null; });
     eq("one request for the 7 days of the timeline (no pages of 50)", (await asked()).split(" ").slice(0, 1).join(" "), "range@0");
     await waitText("#incidentCountBadge", /^128 recorded events$/); // the server's count (130 less the 2 hidden), not the ones loaded
     const inWeek = await page.evaluate(() => {
@@ -560,7 +571,7 @@ export const steps = [
     await until(() => document.getElementById("btnPageNext").disabled).catch(() => {});
     eq("no Next past the end", await page.$eval("#btnPageNext", (b) => b.disabled), true);
     // put the real server back
-    await page.evaluate(() => { window.fetch = window.__realFetch; });
+    await page.evaluate(() => { window.fetch = window.__realFetch; window.__smokeMutate = null; });
     await page.reload({ waitUntil: "load" });
     await until(() => document.querySelectorAll("#incidentsBody tr.incident-row").length === 10);
   }],
@@ -753,11 +764,11 @@ export const steps = [
       const w = WANT[id];
       const bars = await page.$$eval(TL + " .tl-bar", (b) => b.length);
       ok(`${what}: ${bars} bars (at least ${w.bars})`, bars >= w.bars);
-      const lines = await page.$eval(TL + " .tl-track", (t) => (getComputedStyle(t).backgroundImage.match(/linear-gradient/g) || []).length);
+      const lines = await dayLines(page, TL + " .tl-track");
       ok(`${what}: ${lines} day or week lines (${w.lines.join("-")})`, lines >= w.lines[0] && lines <= w.lines[1]);
       const labels = await page.$$eval(TL + " [data-v=days] span", (s) => s.map((x) => ({ t: x.textContent, l: x.getBoundingClientRect().left, r: x.getBoundingClientRect().right })));
       ok(`${what}: ${labels.length} labels, each of the right kind (${labels.map((l) => l.t).join(" | ")})`, labels.length >= 2 && labels.length <= 9 && labels.every((l) => w.label.test(l.t)));
-      ok(`${what}: no label runs into the next`, labels.every((l, i) => i === 0 || l.l >= labels[i - 1].r - 1));
+      ok(`${what}: no label runs into the next (${labels.map((l) => `${l.t} ${Math.round(l.l)}-${Math.round(l.r)}`).join(" | ")})`, labels.every((l, i) => i === 0 || l.l >= labels[i - 1].r - 1));
       ok(`${what}: nothing sticks out sideways`, await noSideways());
     };
     await showCard("incidents");

@@ -5,15 +5,16 @@ from collections import defaultdict
 from datetime import timezone, tzinfo
 from typing import Any, Dict, Iterable, List, Optional
 
-from pengumon.reports.common import _canonical_order, _split_incidents, _targets, cause_totals, lasted
+from pengumon.reports.common import canonical_order, split_incidents, config_targets, cause_totals, lasted
 from pengumon.reports.outages import outage_totals, outages_of
 from pengumon.reports.queries import daily_availability, hourly_loss
 from pengumon.reports.spikes import spike_summary
 from pengumon.timeofday import utc_offset
-from pengumon.windows import day_cells
+from pengumon.time_windows import day_cells
+from pengumon.reports.repository_views import ReliabilityRepository
 
 
-async def build_report(repository, config, days: int, now: Optional[float] = None, tz: tzinfo = timezone.utc,
+async def build_report(repository: "ReliabilityRepository", config, days: int, now: Optional[float] = None, tz: tzinfo = timezone.utc,
                        ignoring: Iterable[str] = (), window_end: Optional[float] = None) -> Dict[str, Any]:
     """The last `days` days: the rolling window [window_end - days * 24 h, window_end], `window_end` being now unless
     given (so a caller can have every part of an answer cover one window). `availability` lists the calendar days
@@ -27,9 +28,9 @@ async def build_report(repository, config, days: int, now: Optional[float] = Non
     end_time = now if window_end is None else window_end
     start_time = end_time - days * 86400
 
-    cfg_targets = _targets(config)
+    cfg_targets = config_targets(config)
     names = {t.id: t.name for t in cfg_targets}
-    order = _canonical_order(cfg_targets)
+    order = canonical_order(cfg_targets)
 
     per_hop: Dict[str, Dict[str, List[int]]] = defaultdict(dict)
     all_days = set()
@@ -52,7 +53,7 @@ async def build_report(repository, config, days: int, now: Optional[float] = Non
         })
 
     rows = await repository.get_incidents_since(start_time)
-    incidents, excluded = _split_incidents(rows)
+    incidents, excluded = split_incidents(rows)
 
     causes = cause_totals(incidents, now)
     by_cause = [

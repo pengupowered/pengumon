@@ -27,7 +27,9 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
+from pengumon import paths
 from pengumon.config import AppConfig, load_config, read_config_file
+from pengumon.db.migrations import DatabaseTooNew
 from pengumon.notify.channels import resolve_headers
 from pengumon.secrets import SecretStore, resolve_slot
 from pengumon.settings import lenient, registry
@@ -143,7 +145,7 @@ async def _run(config_path: Path, db_copy: Path, secrets_copy: Path, live: bool,
     finally:
         probe.close()
     started = time.monotonic()
-    version = await migrate(str(db_copy))
+    version = await migrate(str(db_copy), backup_first=False)  # a throwaway copy: nothing to back up
     out(f"migration: schema v{before} -> v{version} on the copy in {time.monotonic() - started:.1f} s")
     raw = read_config_file(config_path)
     repository = DatabaseRepository(db_path=str(db_copy))
@@ -202,7 +204,8 @@ def check_import(config: str, db: str, secrets: Optional[str] = None, *, live: b
     if not db_path.is_file():
         out(f"no database at {db_path}")
         return 2
-    folder = Path(tempfile.mkdtemp(prefix="pengumon-check-import-"))
+    # In the data directory's .tmp (disk) when there is one: in the container /tmp is memory, and this is a database copy
+    folder = Path(tempfile.mkdtemp(prefix="pengumon-check-import-", dir=paths.temp_dir()))
     try:
         os.chmod(folder, stat.S_IRWXU)
         db_copy = folder / "pengumon.db"
@@ -211,6 +214,10 @@ def check_import(config: str, db: str, secrets: Optional[str] = None, *, live: b
         if secrets:
             shutil.copyfile(secrets, secrets_copy)
             os.chmod(secrets_copy, 0o600)
-        return asyncio.run(_run(config_path, db_copy, secrets_copy, live, out))
+        try:
+            return asyncio.run(_run(config_path, db_copy, secrets_copy, live, out))
+        except DatabaseTooNew as exc:  # the dry run would only be a check against a schema it does not know: refuse
+            out(f"refused: {exc}")
+            return 2
     finally:
         shutil.rmtree(folder, ignore_errors=True)

@@ -29,6 +29,11 @@ from pengumon.observability.telemetry import (
 
 # The scheduled loop doubles its wait after each failure up to this, for devices with a minimum interval.
 MAX_BACKOFF_SECONDS = 3600.0
+# Any device whose polls time out or cannot connect (a web server that hangs, a host that is down) is asked less often: the wait
+# doubles from its interval after the second failure in a row, up to this (or the interval, if that is longer), and goes back
+# to the interval with the first poll that works. Hitting a hung web server every 10 s gains nothing.
+TRANSPORT_BACKOFF_SECONDS = 120.0
+TRANSPORT_ERRORS = ("timeout", "unreachable")
 MAX_BACKOFF_DOUBLINGS = 16  # 2 ** 1024 does not fit a float: past this the cap applies anyway
 # The credentials test may skip the minimum interval, but not be repeated within this many seconds.
 CREDENTIALS_TEST_FLOOR_SECONDS = 60.0
@@ -69,10 +74,12 @@ class Device:
     def __init__(self, device_id: str, driver: Driver, monitor: Monitor, *, interval_seconds: float,
                  enabled: bool = True, clock: Callable[[], float] = time.time,
                  monotonic: Callable[[], float] = time.monotonic, config=None,
-                 credentials_source: Optional[str] = None, min_interval_seconds: float = 0.0):
+                 credentials_source: Optional[str] = None, min_interval_seconds: float = 0.0,
+                 password_hold: Optional[str] = None, password_last_used: Optional[str] = None):
         """`config` is the DeviceConfig it was built from (None for devices built directly, in tests);
         `credentials_source` names where its password came from (None: it has none). Neither affects polling.
-        `min_interval_seconds` is the least time between two attempts to read the device (0: no limit)."""
+        `min_interval_seconds` is the least time between two attempts to read the device (0: no limit).
+        `password_hold`: why a password its sources have is not used here (pengumon.secret_binding), or None."""
         self.id = device_id
         self.driver = driver
         http = getattr(driver, "http", None)
@@ -84,15 +91,19 @@ class Device:
         self.enabled = enabled
         self.config = config
         self.credentials_source = credentials_source
+        self.password_hold = password_hold
+        self.password_last_used = password_last_used  # with a hold: where the password was last sent (Set up says so)
         self._clock = clock  # wall clock: snapshot timestamps and the "recent poll" check
         self._monotonic = monotonic  # outage durations in the logs (not thrown by clock adjustments)
         self._last_attempt: float = 0.0  # when the device was last read (or its reading was last tried)
         self._failures = 0  # consecutive failed attempts, for the backoff
+        self._transport_failures = 0  # consecutive attempts that timed out or could not connect (TRANSPORT_ERRORS)
         self._auth_stopped = False  # the login was refused: no polling until set_credentials
         # The last login was refused (by a poll or a speed test's counter read): no counter reads until a poll works or
         # the credentials change. Each read would be a login attempt, about one a second through a test.
         self._login_refused = False
         self._credentials_changed = asyncio.Event()
+        self._first_credentials = False  # set_credentials gave a device without a password one: test it at once
         # (named by id and driver, never by address: the records are exported over OTLP, observability/export.py)
         self._log = get_logger("pengumon.devices", device=device_id, driver=driver.name)
         self._state = StateLog(self._log, f"Polling {device_id} ({driver.name})", clock=monotonic)
@@ -162,6 +173,10 @@ class Device:
         self._login_refused = False
         self._failures = 0
         self._credentials_changed.set()  # wakes run() if it stopped on a refused login
+        # A device that had no password has had no sign-in to space out: its test runs at once, inside the floor
+        self._first_credentials = self.credentials_source is None or self.password_hold is not None
+        self.password_hold = None
+        self.password_last_used = None
         if source is not None:
             self.credentials_source = source
 
@@ -220,8 +235,15 @@ class Device:
 
     def _wait(self) -> float:
         """The wait after a poll: the interval, doubled for each failure in a row (up to MAX_BACKOFF_SECONDS) on a
-        device with a minimum interval. A refused login is not retried at all (see run)."""
-        if not self.min_interval_seconds or not self._failures:
+        device with a minimum interval; on any other device doubled for each timeout or failed connection after the
+        first in a row (10, 10, 20, 40, 80, 120 s for a 10 s interval: TRANSPORT_BACKOFF_SECONDS). A refused login is
+        not retried at all (see run)."""
+        if not self.min_interval_seconds:
+            n = min(self._transport_failures, MAX_BACKOFF_DOUBLINGS)
+            if n < 2:
+                return self.interval_seconds
+            return max(self.interval_seconds, min(TRANSPORT_BACKOFF_SECONDS, self.interval_seconds * 2 ** (n - 1)))
+        if not self._failures:
             return self.interval_seconds
         return max(self.interval_seconds, min(MAX_BACKOFF_SECONDS, self.interval_seconds * 2 ** min(self._failures, MAX_BACKOFF_DOUBLINGS)))
 
@@ -291,6 +313,9 @@ class Device:
         self._unconfigured_logged = None
 
         gate = CREDENTIALS_TEST_FLOOR_SECONDS if bypass_gate else self.min_interval_seconds
+        if bypass_gate and self._first_credentials:  # (the first test of a password: nothing to space it from)
+            gate = 0.0
+        self._first_credentials = False
         if now - self._last_attempt < gate and self.monitor.latest_snapshot:
             self._skipped("credentials_floor" if bypass_gate else "min_interval")
             self._log.debug(f"{self.id} was read {now - self._last_attempt:.0f} s ago; serving that reading",
@@ -309,6 +334,7 @@ class Device:
                 error = classify(exc)
                 outcome, kind = "error", error.kind
                 self._failures += 1
+                self._transport_failures = self._transport_failures + 1 if error.kind in TRANSPORT_ERRORS else 0
                 if error.kind == "auth":  # (cleared only by a poll that works: a timeout says nothing of the login)
                     self._login_refused = True
                 # Only a device that is easily upset (one with a minimum interval) stops: a router reports a
@@ -337,6 +363,7 @@ class Device:
                 snapshot = await self.monitor.on_error(self._clock(), error)
             else:
                 self._failures = 0
+                self._transport_failures = 0
                 self._login_refused = False
                 span.set_attribute("device.readings", sorted(c.value for c in result.readings))
                 if result.missing:

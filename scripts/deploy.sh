@@ -134,12 +134,25 @@ TZ="$(host_zone)"
 export TZ
 step "Time zone for the container: ${TZ:-UTC (not found on the host)}"
 
+# ---- the container's log driver (docker-compose.yml passes PENGUMON_LOG_DRIVER) ----
+# Podman's own default (journald on a systemd host), not the compose file's json-file, which Podman would turn into a
+# file of its own: the log stays where `journalctl` and `podman logs` found it before. A value already set wins.
+if [ -z "${PENGUMON_LOG_DRIVER:-}" ]; then
+    PENGUMON_LOG_DRIVER="$(podman info --format '{{.Host.LogDriver}}' 2>/dev/null)"
+fi
+PENGUMON_LOG_DRIVER="${PENGUMON_LOG_DRIVER:-k8s-file}"
+export PENGUMON_LOG_DRIVER
+step "Log driver for the container: $PENGUMON_LOG_DRIVER"
+
 # ---- build and recreate ----
 if [ $NO_BUILD = 0 ]; then
     step "Building $IMAGE"
     # the date: the image's apt-get upgrade layer is rebuilt once a day, not served from an old build's cache
     APT_REFRESH="$(date -u +%Y-%m-%d)"
     export APT_REFRESH
+    # the builder stages first, tagged per tree, so a deploy leaves no orphaned stage image (scripts/lib-test-image.sh)
+    . "$ROOT/scripts/lib-test-image.sh"
+    run build_test_stages pengumon-deploy "$ROOT" Dockerfile "build wheel" || fail "building the builder stages failed"
     run podman-compose build || fail "build failed"
     # A stale build cache must never ship another tree's code: the image's package has to equal src/pengumon here.
     step "Checking that the image holds this tree's code"
@@ -160,6 +173,10 @@ if [ -n "$PIDS_LIMIT" ]; then
     fi
 else
     run podman-compose up -d || fail "starting the container failed"
+fi
+if [ $DRY_RUN = 0 ]; then
+    got="$(podman inspect -f '{{.HostConfig.LogConfig.Type}}' "$NAME" 2>/dev/null)"
+    [ "$got" = "$PENGUMON_LOG_DRIVER" ] || printf '\033[33mWarning: the log driver is %s, not %s\033[0m\n' "${got:-unknown}" "$PENGUMON_LOG_DRIVER" >&2
 fi
 
 if [ $DRY_RUN = 1 ]; then step "Dry run finished: nothing was changed"; exit 0; fi

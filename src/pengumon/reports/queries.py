@@ -12,6 +12,7 @@ rollup_1m covers the window. Where it no longer does (older than rollup_retentio
 quarter is rounded out to the quarter. A zone whose offset is not whole quarter hours (a fixed offset of an odd
 number of minutes) is read from rollup_1m alone, as before."""
 
+import asyncio
 import re
 import time
 from datetime import timezone, tzinfo
@@ -21,6 +22,7 @@ from pengumon.probe_interval import dead_minute_probes
 from pengumon.db.rollups import dead_minute_sql, local_time_sql, merged_rows_sql, minute_floor, quarter_aligned
 from pengumon.incidents.loss import probe_window
 from pengumon.timeofday import clock_changes, utc_offset
+from pengumon.reports.repository_views import QueriesRepository
 
 
 def local_seconds_sql(tz: tzinfo, start_time: float, end_time: float) -> Tuple[str, List[int]]:
@@ -38,7 +40,7 @@ def local_seconds_sql(tz: tzinfo, start_time: float, end_time: float) -> Tuple[s
     return f"(minute * 60 + CASE {arms} ELSE ? END)", params
 
 
-async def loss_grid_rows(repository, start_time: float, tz: tzinfo = timezone.utc, exclude: Iterable[str] = (), *,
+async def loss_grid_rows(repository: "QueriesRepository", start_time: float, tz: tzinfo = timezone.utc, exclude: Iterable[str] = (), *,
                          per_day: bool = True, weekday: bool = False,
                          now: Optional[float] = None) -> List[Dict[str, Any]]:
     """Probes sent and lost per calendar day and hour on the clock in `tz` since start_time, all targets together but
@@ -88,7 +90,7 @@ async def loss_grid_rows(repository, start_time: float, tz: tzinfo = timezone.ut
             for (d, h), (sent, lost) in cells.items()]
 
 
-async def oldest_probe_time(repository) -> Optional[float]:
+async def oldest_probe_time(repository: "QueriesRepository") -> Optional[float]:
     """The start (epoch seconds) of the oldest stored probe rollup, to the minute where the per-minute tier still holds it, else to the quarter hour; None while nothing is
     stored."""
     await repository.flush_samples()
@@ -103,7 +105,7 @@ async def oldest_probe_time(repository) -> Optional[float]:
     return quarter
 
 
-async def hourly_loss(repository, start_time: float, tz: tzinfo = timezone.utc, exclude: Iterable[str] = (),
+async def hourly_loss(repository: "QueriesRepository", start_time: float, tz: tzinfo = timezone.utc, exclude: Iterable[str] = (),
                       now: Optional[float] = None) -> List[Dict[str, Any]]:
     """Probes sent and lost per hour of the day (0-23, on the clock in `tz`) since start_time, hour order: the loss
     grid's rows (loss_grid_rows, the same hops left out) summed over the days."""
@@ -111,7 +113,7 @@ async def hourly_loss(repository, start_time: float, tz: tzinfo = timezone.utc, 
     return [{"hour": r["hour"], "sent": r["sent"], "lost": r["lost"]} for r in sorted(rows, key=lambda r: r["hour"])]
 
 
-async def daily_availability(repository, start_time: float, tz: tzinfo = timezone.utc,
+async def daily_availability(repository: "QueriesRepository", start_time: float, tz: tzinfo = timezone.utc,
                              now: Optional[float] = None) -> List[Dict[str, Any]]:
     """Probes sent and answered per target and calendar day (on the clock in `tz`) since start_time, day order, from
     the rollups (see the module docstring); hops removed from the path are left out."""
@@ -143,7 +145,7 @@ async def daily_availability(repository, start_time: float, tz: tzinfo = timezon
                              for t, day, sent, ok in rows])
 
 
-async def block_stats(repository, start_time: float, end_time: float, block_seconds: int,
+async def block_stats(repository: "QueriesRepository", start_time: float, end_time: float, block_seconds: int,
                       tz: tzinfo = timezone.utc, block_offset: int = 0) -> List[Dict[str, Any]]:
     """Probes sent and answered per target and block of the minutes [start_time, end_time), from the rollups
     (quarter hours inside, minutes at the edges: see the module docstring). Block k covers the seconds
@@ -185,6 +187,9 @@ async def block_stats(repository, start_time: float, end_time: float, block_seco
                              for t, blk, n, ok, dead in rows])
 
 
+MINUTE_ROWS_THREAD = 2000  # a chunk of more rows than this is shaped in a thread
+
+
 class MinuteRow(NamedTuple):
     """One target's probes in one minute (rollup_1m). avg: mean latency of the answered probes, p90: their 90th
     percentile, jitter: mean of the reported jitters; each None when there was none."""
@@ -197,7 +202,7 @@ class MinuteRow(NamedTuple):
     jitter: Optional[float]
 
 
-async def minute_row_chunks(repository, start_time: float, end_time: float,
+async def minute_row_chunks(repository: "QueriesRepository", start_time: float, end_time: float,
                             chunk_minutes: int = 1440) -> AsyncIterator[List[MinuteRow]]:
     """Every per-minute rollup of the minutes start_time // 60 .. end_time // 60 (inclusive), hops removed from the
     path left out, as lists of `chunk_minutes` minutes each (a day) in minute order: one SELECT per chunk, because
@@ -217,15 +222,19 @@ async def minute_row_chunks(repository, start_time: float, end_time: float,
                 (lo, hi),
             ) as cursor:
                 rows = await cursor.fetchall()
-        for t in {r[1] for r in rows if r[1] not in names}:
-            names[t] = repository.target_key(t)
-        out = [new(MinuteRow, (m, names[t], n, ok, a, p, j)) for m, t, n, ok, a, p, j in rows
-               if names[t] not in hidden]
+        def shape(rows=rows) -> List[MinuteRow]:
+            for t in {r[1] for r in rows if r[1] not in names}:
+                names[t] = repository.target_key(t)
+            return [new(MinuteRow, (m, names[t], n, ok, a, p, j)) for m, t, n, ok, a, p, j in rows
+                    if names[t] not in hidden]
+
+        # a day of rows is 20,000 tuples to turn into MinuteRows: in a thread, not on the event loop (20 to 40 ms)
+        out = await asyncio.to_thread(shape) if len(rows) > MINUTE_ROWS_THREAD else shape()
         if out:
             yield out
 
 
-async def incident_rows(repository, start_time: float, end_time: float) -> List[Dict[str, Any]]:
+async def incident_rows(repository: "QueriesRepository", start_time: float, end_time: float) -> List[Dict[str, Any]]:
     """The incidents that started in [start_time, end_time], oldest first, as plain rows with what the pack ranks by
     (loss_start, loss_seconds are None when not known). `affected_targets` stays the stored JSON text."""
     async with repository.read() as db:
@@ -246,7 +255,7 @@ async def incident_rows(repository, start_time: float, end_time: float) -> List[
 EPISODE_CHUNK = 300  # windows per statement: three parameters each, far under SQLite's limit
 
 
-async def episode_loss(repository, windows: Sequence[Tuple[Any, float, float]],
+async def episode_loss(repository: "QueriesRepository", windows: Sequence[Tuple[Any, float, float]],
                        peaks: Optional[Dict[Any, Dict[str, float]]] = None
                        ) -> Dict[Any, Tuple[str, Dict[str, Tuple[int, int]]]]:
     """Per window (key, start, end) of an incident (start, end: its detection times), per target: (probes sent,
@@ -301,7 +310,7 @@ async def episode_loss(repository, windows: Sequence[Tuple[Any, float, float]],
 DNS_NAME = re.compile(r"[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*\.?")
 
 
-async def path_trace_names(repository, limit: int = 50) -> Dict[str, str]:
+async def path_trace_names(repository: "QueriesRepository", limit: int = 50) -> Dict[str, str]:
     """{address: reverse name} from the path traces stored with the latest `limit` incidents that have one, the newest
     name of an address winning. The provider's routers have such names; the pack shows them as the hops' names. A
     reverse name is whatever the owner of the address's zone wrote, and it goes into a text for an AI model: a name

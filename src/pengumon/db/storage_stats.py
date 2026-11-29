@@ -56,7 +56,7 @@ KIND_OF_TABLE: Dict[str, str] = {
     # everything else: the probe path, the settings store, names, bookkeeping
     "targets": "other", "custom_targets": "other", "path_targets": "other", "path_versions": "other",
     "path_events": "other", "meta": "other", "settings_values": "other", "settings_items": "other",
-    "settings_versions": "other", "client_names": "other", "sqlite_sequence": "other",
+    "settings_versions": "other", "client_names": "other", "seen_devices": "other", "sqlite_sequence": "other",
 }
 
 # table -> (time column, seconds per unit): the age of the oldest row and the rows of the last days

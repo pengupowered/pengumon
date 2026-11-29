@@ -15,15 +15,19 @@
 # container named pengumon.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# A run whose containers dump core fails (scripts/lib-crash-check.sh).
+. "$ROOT/scripts/lib-crash-check.sh"
+crash_check_begin
 CT="${CONTAINER:-podman}"
 RUNNER="${UI_RUNNER_BASE:-localhost/ui-test-runner:1}"
 ID="pgctest-$$"
-IMAGE=""; BUILD_ARGS=(); E2E=1; BUILT=0
+IMAGE=""; BUILD_ARGS=(); STAGES="build wheel"; E2E=1; BUILT=0   # STAGES: the builder stages of this build (scripts/lib-test-image.sh)
+. "$ROOT/scripts/lib-test-image.sh"
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --image) IMAGE="$2"; shift ;;
-        --prebuilt) BUILD_ARGS=(--build-arg WHEEL_STAGE=wheel-prebuilt) ;;
+        --prebuilt) BUILD_ARGS=(--build-arg WHEEL_STAGE=wheel-prebuilt); STAGES="wheel" ;;
         --no-e2e) E2E=0 ;;
         -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -66,14 +70,18 @@ wait_for() {
 }
 
 cleanup() {
+    local rc=$?
     # One at a time: podman 4.9's `rm -f A B` removes nothing when B is already gone (and still exits 0), which left
     # the container, so its network stayed too. -v: the fresh container's anonymous /app/data volume goes with it.
     "$CT" rm -f -v "$ID" >/dev/null 2>&1
     "$CT" rm -f -v "$ID-fresh" >/dev/null 2>&1
     "$CT" network rm "$ID" >/dev/null 2>&1
     "$CT" volume rm -f "$ID" >/dev/null 2>&1
+    # the image this run built, by the name or id it recorded (-f: nothing else uses it; the stage images stay, per tree)
     [ $BUILT = 1 ] && "$CT" rmi -f "$IMAGE" >/dev/null 2>&1
     rm -rf "$TMP"
+    crash_check_end "$rc" || rc=$?
+    exit "$rc"
 }
 trap cleanup EXIT
 # A run that was killed outright (SIGKILL: the trap above never runs) leaves its network and volume. Their names
@@ -94,6 +102,10 @@ sweep_stale
 # running. podman then stops each container itself after this long (PENGUMON_TEST_TIMEOUT, default 900 s).
 backstop=()
 [ "$(basename "$CT")" = podman ] && backstop=(--timeout "${PENGUMON_TEST_TIMEOUT:-900}")
+# The app's containers run under the compose files' memory limit (512m), without swap: a runaway is an out-of-memory
+# kill here, not on the host. (The browser container has its own, below.)
+appcap=(--memory 512m --memory-swap 512m)
+appcap+=("${TEST_CPU_ARGS[@]}")   # a low CPU weight: the tests give way to the live apps (scripts/lib-test-image.sh)
 
 VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$ROOT/src/pengumon/__init__.py")"
 [ -n "$VERSION" ] || { echo "no __version__ in src/pengumon/__init__.py" >&2; exit 2; }
@@ -101,7 +113,16 @@ VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$ROOT/src/pengumon/__init__
 if [ -z "$IMAGE" ]; then
     IMAGE="localhost/pengumon-ctest:$$"
     step "Building $IMAGE ${BUILD_ARGS[*]:-(from source)}"
-    "$CT" build "${BUILD_ARGS[@]}" -t "$IMAGE" "$ROOT" >"$TMP/build.log" 2>&1 || { tail -30 "$TMP/build.log"; echo "build failed" >&2; exit 1; }
+    if [ "$(basename "$CT")" = podman ]; then
+        # Builder stages first, tagged and labelled per work tree (no orphan stage images); then the image itself, labelled
+        # too, so a run that was killed before its cleanup leaves one that the next build of this tree removes.
+        { build_test_stages pengumon-ctest "$ROOT" Dockerfile "$STAGES" "${BUILD_ARGS[@]}" \
+            && build_test_image pengumon-ctest "$ROOT" Dockerfile "${BUILD_ARGS[@]}"; } >"$TMP/build.log" 2>&1 \
+            || { tail -30 "$TMP/build.log"; echo "build failed" >&2; exit 1; }
+        IMAGE="$built"
+    else
+        "$CT" build "${BUILD_ARGS[@]}" -t "$IMAGE" "$ROOT" >"$TMP/build.log" 2>&1 || { tail -30 "$TMP/build.log"; echo "build failed" >&2; exit 1; }
+    fi
     BUILT=1
 fi
 
@@ -119,8 +140,8 @@ step "Starting $IMAGE (read-only root, tmpfs /tmp, fresh data volume)"
 "$CT" network create "$ID" >/dev/null || exit 1
 "$CT" volume create "$ID" >/dev/null || exit 1
 # Same flags as the compose files, except the network (a private one, so the browser container can reach it by name).
-"$CT" run -d "${backstop[@]}" --name "$ID" --network "$ID" --network-alias pengumon-under-test --cap-add NET_RAW \
-    --read-only --tmpfs /tmp -v "$ID:/app/data" -v "$TMP/config.yaml:/app/config.yaml:ro" "$IMAGE" >/dev/null \
+"$CT" run -d "${backstop[@]}" "${appcap[@]}" --name "$ID" --network "$ID" --network-alias pengumon-under-test --cap-add NET_RAW --security-opt no-new-privileges \
+    --read-only --tmpfs /tmp:size=64m -v "$ID:/app/data" -v "$TMP/config.yaml:/app/config.yaml:ro" "$IMAGE" >/dev/null \
     || { echo "could not start the container" >&2; exit 1; }
 ex() { "$CT" exec "$ID" "$@"; }
 
@@ -143,6 +164,28 @@ check "root filesystem is read-only: a write to /app/x fails" bash -c "! $CT exe
 check "root filesystem is read-only: a write to /usr/local/x fails" bash -c "! $CT exec $ID touch /usr/local/x"
 check "a write to /app/data works" ex touch /app/data/x
 check "a write to /tmp works" ex touch /tmp/x
+# SQLite's temporary files go to the data volume (the image's SQLITE_TMPDIR), not the memory /tmp or /var/tmp: a sort
+# bigger than its cache spills to a temporary file, which SQLite unlinks at once; /proc shows where it was made.
+sqlite_temp_dir() {
+    ex python -c 'import os, sqlite3
+c = sqlite3.connect(":memory:"); c.execute("PRAGMA cache_size=-64"); c.execute("PRAGMA temp_store=FILE")
+c.execute("CREATE TEMP TABLE t(x)"); c.executemany("INSERT INTO t VALUES (?)", ((os.urandom(200),) for _ in range(30000)))
+cur = c.execute("SELECT x FROM t ORDER BY x"); cur.fetchone()
+found = set()
+for fd in os.listdir("/proc/self/fd"):
+    try:
+        target = os.readlink("/proc/self/fd/" + fd)
+    except OSError:
+        continue
+    if "etilqs" in target:
+        found.add(os.path.dirname(target))
+print(" ".join(sorted(found)) or "no temporary file")'
+}
+d="$(sqlite_temp_dir 2>&1)"
+[ "$d" = /app/data/.tmp ] && pass "SQLite's temporary files go to /app/data/.tmp (disk)" \
+    || bad "SQLite's temporary files go to /app/data/.tmp (disk), got: $d"
+check "/tmp is capped at 64 MB (a misuse fails as a full disk, not an out-of-memory kill)" \
+    bash -c "$CT exec $ID df -k /tmp | awk 'NR==2 {exit !(\$2 <= 65536)}'"
 case "$health" in *"\"version\":\"$VERSION\""*) pass "/api/health reports version $VERSION" ;; *) bad "/api/health reports version $VERSION" ;; esac
 v="$(ex pengumon version 2>&1)"
 case "$v" in *"$VERSION"*) pass "pengumon version prints $VERSION" ;; *) bad "pengumon version prints $VERSION (got: $v)" ;; esac
@@ -175,7 +218,7 @@ if [ -z "$stray" ]; then pass "nothing was written outside /app/data and /tmp"; 
 # revision 0, so the dashboard's first run discovers it.
 step "Fresh container, no config mounted (the image's own config.yaml): first run"
 ID2="$ID-fresh"
-"$CT" run -d "${backstop[@]}" --name "$ID2" --cap-add NET_RAW --read-only --tmpfs /tmp "$IMAGE" >/dev/null || bad "could not start the fresh container"
+"$CT" run -d "${backstop[@]}" "${appcap[@]}" --name "$ID2" --cap-add NET_RAW --security-opt no-new-privileges --read-only --tmpfs /tmp:size=64m "$IMAGE" >/dev/null || bad "could not start the fresh container"
 rev=""
 for _ in $(seq 1 60); do
     rev="$("$CT" exec "$ID2" curl -s -m 2 http://127.0.0.1:8000/api/path 2>/dev/null | sed -n 's/.*"revision": *\([0-9]*\).*/\1/p')"
@@ -193,7 +236,7 @@ if [ $E2E = 1 ]; then
         # The runner starts only now: the app is healthy and every other container is attached. The script itself then waits
         # for the runner's own network to settle before it starts Chromium (see container-e2e.mjs).
         e2e_out="$("$CT" run --rm "${backstop[@]}" --network "$ID" --cap-drop=ALL --security-opt no-new-privileges --read-only \
-            --tmpfs /tmp:rw,size=512m,nosuid,nodev --memory 2g --pids-limit 512 --shm-size 256m \
+            --tmpfs /tmp:rw,size=512m,nosuid,nodev "${TEST_CPU_ARGS[@]}" --memory 2g --memory-swap 2g --pids-limit 512 --shm-size 256m \
             -v "$ROOT/tests/ui:/e2e:ro" -e PENGUMON_BROWSER_ARGS="--no-sandbox" -e GITHUB_ACTIONS="${GITHUB_ACTIONS:-}" "$RUNNER" \
             node /e2e/container-e2e.mjs http://pengumon-under-test:8000 2>&1)"; e2e_rc=$?
         printf '%s\n' "$e2e_out"

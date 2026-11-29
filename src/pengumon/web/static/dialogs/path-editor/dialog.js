@@ -29,6 +29,7 @@ import { installGuard } from './guard.js';
 import { runPreview, stopRunningPreview } from './preview.js';
 import { onTargets, render, unwatchDevices } from './render.js';
 import { loadVersions, toggleExport, versionDraft } from './versions.js';
+import { request } from '../../js/api.js';
 
 // ---------- the draft ----------
 // Makes `hops` the draft and draws it.
@@ -82,9 +83,9 @@ async function open(arg = '') {
     const path = await fetchPath();
     if (mine !== openSeq || !$('pathEditorModal').classList.contains('active')) return;
     if (arg.startsWith('discovery:')) {
-      const res = await fetch(`/api/discovery/${encodeURIComponent(arg.slice(10))}`);
-      if (!res.ok) throw new Error(await errorText(res));
-      const found = await res.json();
+      const res = await request(`/api/discovery/${encodeURIComponent(arg.slice(10))}`);
+      if (!res.ok) throw new Error(errorText(res));
+      const found = res.data;
       if (mine !== openSeq || !$('pathEditorModal').classList.contains('active')) return;
       showDiscovery(path, found);
     } else {
@@ -167,17 +168,17 @@ async function apply() {
   button.disabled = true;
   label.textContent = 'Applying…';
   try {
-    const res = await fetch('/api/path', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base_revision: pe.draft.base, hops: payload() }) });
+    const res = await request('/api/path', { method: 'PUT', json: { base_revision: pe.draft.base, hops: payload() }, parse: false });
     if (res.status === 409) {
       note('crit', '<b>The path was changed elsewhere</b> (another tab or another device) after this editor opened, so nothing was applied. '
         + '<button type="button" class="btn sm outline" data-action="reloadPathEditor">Load the current path</button>');
       return;
     }
-    if (!res.ok) { note('crit', `<b>Nothing was applied.</b> ${escapeHtml(await errorText(res))}`); return; }
+    if (!res.ok) { note('crit', `<b>Nothing was applied.</b> ${escapeHtml(errorText(res))}`); return; }
     stopRunningPreview();
     const failed = [];
     for (const r of pe.removed.filter((x) => x.live && x.deleteHistory)) {
-      const del = await fetch(`/api/path/history/${encodeURIComponent(r.hop.id)}`, { method: 'DELETE' });
+      const del = await request(`/api/path/history/${encodeURIComponent(r.hop.id)}`, { method: 'DELETE', parse: false });
       if (!del.ok) failed.push(r.hop.name);
     }
     if (failed.length) { // the path is applied: read it again, or the next Apply is a 409 the person did not cause
@@ -221,9 +222,9 @@ function importFile(input) {
 
 async function importText(file) {
   try {
-    const res = await fetch('/api/path/import', { method: 'POST', headers: { 'Content-Type': 'application/yaml' }, body: await file.text() });
-    if (!res.ok) throw new Error(await errorText(res));
-    const { hops, device_matches: matches } = await res.json();
+    const res = await request('/api/path/import', { body: await file.text(), contentType: 'application/yaml' });
+    if (!res.ok) throw new Error(errorText(res));
+    const { hops, device_matches: matches } = res.data;
     const path = await fetchPath();
     load(path, hops, 'import', { matches: matches || {} });
     note('unknown', `<b>Read ${hops.length} hop${hops.length === 1 ? '' : 's'} from ${escapeHtml(file.name)}.</b> Review them, then Apply.`);

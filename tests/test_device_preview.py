@@ -1,4 +1,4 @@
-"""Previewing the dashboard without a device (pengumon.preview): the cookie, the registry as a previewing browser sees
+"""Previewing the dashboard without a device (pengumon.devices.preview): the cookie, the registry as a previewing browser sees
 it, and every dashboard route and the live stream answering as if the router or the modem were never set up, or the
 router were a basic UPnP one. Nothing stored changes; without the cookie every answer is as before. Made-up values only
 (MACs 02:00:00:00:00:xx)."""
@@ -19,7 +19,7 @@ from pengumon.live.message import LiveStreamMessage
 from pengumon.live.ws import LivePreview
 from pengumon.incidents.model import SystemDiagnosis
 from pengumon.main import app
-from pengumon.preview import (ABSENT, BASIC, COOKIE, Preview, PreviewRegistry, is_basic, live_devices, preview_config,
+from pengumon.devices.preview import (ABSENT, BASIC, COOKIE, Preview, PreviewRegistry, is_basic, live_devices, preview_config,
                               viewer_registry)
 
 from asuswrt_fake import HOUR, FakeAsus
@@ -264,15 +264,17 @@ async def test_the_editors_get_the_devices_as_configured(app_state, repo):
 
 def test_a_basic_router_keeps_its_wan_figures_and_grades_only():
     from pengumon.devices.snapshots import RouterMetricsSnapshot
-    from pengumon.preview import basic_snapshot, basic_summary
+    from pengumon.devices.preview import basic_snapshot, basic_summary
     snap = RouterMetricsSnapshot(wan_rx_rate_mbps=12.0, cpu_usage_pct=95.0, mem_usage_pct=40.0, client_count=9,
-                                 grades={"cpu": "crit", "wan_rx": "good", "wan_tx": "good"}, status="warning")
+                                 grades={"cpu": "crit", "wan_rx": "good", "wan_tx": "good"}, status="warning",
+                                 gaps={"mem": {"kind": "refused", "why": "w", "fix": None, "since": 1.0, "since_start": True}})
     cut = basic_snapshot(snap)
+    assert cut.gaps == {}  # (a basic router has no memory to say anything about)
     assert (cut.wan_rx_rate_mbps, cut.cpu_usage_pct, cut.mem_usage_pct, cut.client_count) == (12.0, None, None, None)
     assert cut.grades == {"wan_rx": "good", "wan_tx": "good"} and cut.status == "healthy"  # the warning was the CPU's
     assert basic_snapshot(None) is None
     summary = basic_summary({"status": "warning", "grades": {"cpu": "warn", "wan_rx": "good"}, "cpu_usage_pct": 95.0,
-                             "clients": [1], "mesh": {}, "wan_rx_rate_mbps": 12.0})
+                             "clients": [1], "mesh": {}, "wan_rx_rate_mbps": 12.0, "gaps": {"mem": {}}})
     assert summary == {"status": "healthy", "grades": {"wan_rx": "good"}, "wan_rx_rate_mbps": 12.0}
 
 

@@ -23,6 +23,7 @@ from pengumon.probe_interval import dns_every
 from pengumon.observability.telemetry import (
     probe_round_duration, probe_round_work, probe_rounds_late, probe_rounds_skipped, record_probes,
 )
+from pengumon.engine.repository_views import LoopRepository
 
 _log = get_logger("pengumon")  # the app's lifecycle lines keep the logger name they have always had
 
@@ -61,7 +62,7 @@ def dns_due(round_index: int, prober_config) -> bool:
     return round_index % every == 0
 
 
-async def probe_background_worker(config, prober, classifier, repository, ws=ws_manager,
+async def probe_background_worker(config, prober, classifier, repository: "LoopRepository", ws=ws_manager,
                                   live_parts: Sequence[LivePart] = ()):
     """Continuous background loop executing network probes and handing telemetry to the broadcaster."""
     _log.info(f"Starting continuous network prober (Interval: {config.prober.interval_seconds}s)...")
@@ -85,6 +86,7 @@ async def probe_background_worker(config, prober, classifier, repository, ws=ws_
             samples = await prober.execute_probe_round(
                 targets=config.targets,
                 dns_probes=config.dns_probes if dns_due(round_index, config.prober) else [],
+                interval=interval,
             )
 
             # 2. Persist samples to SQLite

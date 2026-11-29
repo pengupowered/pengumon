@@ -5,6 +5,312 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-29
+### Added
+- **New-device alerts.** Pengumon tells you when a device it has not seen before joins your network, and again (at most once
+  a day) when a device you have not marked as known comes back. It is on by default, needs a router that lists its clients,
+  and sends nothing for the devices already there: each router's first client list, online devices and the offline ones it
+  remembers, is learned silently, so upgrading does not start an alert burst. The alert goes to your ntfy topic and webhooks
+  as a new `device_new` event (the `json` payload gains a `devices` list, `null` for the other events; the link ends in
+  `#new-devices`). Local network shows New devices with a badge and a filter, and **Mark as known** (with an optional name)
+  and **Forget** buttons; the Alerts dialog and Settings > Alerts have the two switches (`alerts.new_devices.enabled`,
+  `alerts.new_devices.follow_quiet_hours`: held until quiet hours end, then one message, or sent at once).
+  **Privacy:** with full details an alert carries the device's name, MAC address and IP address, and they go to whatever ntfy
+  server and webhooks you configured. On the public ntfy.sh server the topic name is the only protection, so use a long
+  random topic or your own server. Full details are sent when `privacy.client_details` is `full`, or `token` (the default)
+  with a password set; `masked`, and `token` without a password, send only the maker and the last four characters of the
+  address. Pengumon stores for each device only an opaque key, the maker, those four characters and the times (schema v26),
+  never a MAC, an IP address or a name (a name you give at Mark as known is stored like the other device names); to switch
+  the alerts off, turn off "Alert me about new devices". Details: [clients.md](docs/clients.md#new-devices),
+  [webhooks.md](docs/webhooks.md#device_new).
+- **Pengumon backs your data up itself before it upgrades the database, in the container too.** When a start finds an
+  existing database with an older schema, it first copies the database, `secrets.json` and `sessions.json` into
+  `backups/<date-time>-before-v<old>-to-v<new>/` in the data directory (the data volume in the container), and keeps the
+  newest three of those. If the backup cannot be made (the disk is full), Pengumon says why and does not upgrade, so the
+  database stays as it was. `PENGUMON_SKIP_UPGRADE_BACKUP=1` skips it. Until now only the install scripts backed up.
+- **`pengumon restore <folder>` puts a backup back.** It checks the folder (a valid database, not from a newer
+  Pengumon), refuses while Pengumon is running on the data, keeps what it replaces in
+  `backups/<date-time>-before-restore/` instead of deleting it, and puts the backup in place. `--system` does it for the
+  system service. Restoring used to be copying files by hand.
+- **A compatibility promise for 1.0** ([docs/compatibility.md](docs/compatibility.md)): from 1.0 the `config.yaml` keys, the
+  `PENGUMON_*` variables, the `pengumon` commands, the settings export, the documented `/api` routes and fields, the MCP
+  tools, the metrics and the webhook and ntfy alerts stay stable within 1.x. A rename or removal is a deprecation first
+  (the old name keeps working, with a warning, until 2.0, and is listed under "Deprecated"), upgrades go straight from any
+  1.x to a later one, and downgrades are done with the backup the upgrade made. The text of an alert (`title`,
+  `message`) is not part of it: match on `event`, `severity` and `cause`. Logger names are not part of it either, except
+  `pengumon.drivers` (the one the docs tell you to set; a test keeps every driver logging under it). Until 1.0 these may
+  still change, with a note here.
+- **The public surfaces are now checked in CI.** Snapshots in `tests/contracts/` fail the build when something promised is
+  removed or changed, and when anything is added without the snapshot being updated on purpose: the API routes and
+  parameters, the response fields api.md names (the key paths and JSON types of 16 public routes, read from a seeded app),
+  the MCP tools, the metrics, the `PENGUMON_*` variables, the CLI, the `config.yaml` keys, and the alert vocabulary (the
+  `event` and `severity` values, the `cause` codes, the fields of the `json` payload and the ntfy headers). The nine
+  `cause` codes of docs/webhooks.md are the public ones; `nominal`, `load_induced_latency`, `speed_test` and
+  `service_unavailable` are internal and are never sent, which webhooks.md now says. api.md and compatibility.md also list
+  the dashboard's own routes (the settings schema and previews, the path editor's preview and route-check notice, the
+  themes list, the oldest stored times, the storage figures, the latency spikes): they are documented but not promised, so
+  their paths and fields (such as the `feature` of each setting in `/api/settings/schema`) may change in any release.
+- **The settings export has a format marker.** A file from Settings > Export now starts with `pengumon_export: 1` (the
+  format) and `pengumon_version`, so a later Pengumon knows which rules the file was written under. Import reads files
+  with and without the marker, so exports from older versions keep importing (a frozen old export is in the tests), and
+  refuses a file with a newer format number with a message that says so.
+- **Each card names the devices its data comes from**, as chips in its header: a solid chip when the card needs the
+  device, a dashed "+" chip when the device only adds a part and the card works without it (the Speed card's line
+  measured by your router, the load under the Latency chart). A chip says what that device feeds there, with Preview
+  without it. The Cable modem card's subtitle names its device, as the Router card's does.
+- **The Router card says why a reading is missing.** Where it showed a bare "–", a reading the router refuses to
+  Pengumon's login (CPU and memory on OpenWrt as root, whose permissions leave them out) now shows "Not read", one the
+  router does not report at all (an SNMP agent without its host tables) "Not given", and a count that is only a guess
+  (OpenWrt's wired count without its ARP table) "≈ About". The chip says why, how to fix it and since when; the
+  device's card in Settings lists the same. The reasons used to be only in the log.
+- **Upgrades are tested from 0.25.2 and from the previous release**, for the container image as well as the install
+  scripts: each starts the older release on its data, starts this build on the same data, and checks that it runs, its
+  database is migrated and nothing was lost.
+### Changed
+- **The Reliability card's outage line reads "8 outages, longest 3h 00m, fully down 6 min in all"** instead of "down 6 min
+  in all, longest 3h 00m", which looked like a contradiction: "longest" includes an outage's partial-loss drops, "fully
+  down" only its critical ones. The API fields are unchanged An outage shorter than half a minute says "under 1 min", not "0 min".
+- **First run has three clearer screens.** After "Who can open this dashboard?" the first-run dialog now has a second step,
+  **Check your network path**: what discovery found, grouped as your home, your provider (collapsed) and beyond, each with
+  how sure it is, and three buttons: **Use this path** (applies the draft as found), **Edit…** (opens the path editor with
+  it) and **Decide later** (the banner on Path health stays as the reminder). If discovery is still running the step shows
+  it running; if it failed the step says so. **Settings** now opens scrolled to Devices and services (the rail, and a link
+  to one section, still go where they say). **Add a device** asks the kind of device first: a card per driver with what it
+  reads and how well it was tested (the words of docs/devices.md, sent by the server as the driver's `picker` in
+  `GET /api/settings/schema`), nothing pre-selected, and **My router isn't listed** explains the generic UPnP and SNMP
+  options and links to docs/adding-a-device.md. A new device card nobody has typed into shows no error and is not saved. A
+  hop that never answers ping reads **No ping answer** ("doesn't answer ping — normal for some routers, not counted as an
+  outage") instead of "Ignores ping" on the dashboard; nothing about how it is counted changed. The screenshots in
+  docs/images are retaken from the test server's made-up data.
+- **The test, deploy and device-lab scripts clean up their podman images and containers.** Test images record their work
+  tree, and the next build removes those of work trees that no longer exist. The builder stages of the multi-stage
+  image (in `scripts/deploy.sh`, `test-container.sh`, `test-upgrade.sh`) are tagged per work tree, so a build leaves no
+  untagged orphan. The device lab removes its Pengumon image and container (also after a failure) and its old SNMP agent
+  tags, and the test containers run at a low CPU weight, so they give way to the live apps. Details in
+  [testing.md](docs/testing.md#test-images-and-containers-clean-up-after-themselves).
+- **Pengumon refuses to start on a database written by a newer version**, with a message saying so and how to go back
+  (install the newer version again, or `pengumon restore` a backup made before the upgrade). It used to log a warning and
+  run without your stored settings, which could write to a database it did not understand. `pengumon doctor`, `paths`,
+  `version` and `backup` still work on such a database.
+- **The per-request web log is off by default.** Pengumon no longer writes a line for every HTTP request it answers
+  (the caller's address and the full URL). Errors are logged as before. To get the lines back, set
+  `PENGUMON_LOG_LEVELS=uvicorn.access=info` (or Settings > Logging).
+- **New-device alerts are offered only where they can work.** They need a router that lists its connected devices (an
+  ASUS or OpenWrt router, switched on and with its password). Without one, the Alerts dialog no longer shows the New
+  devices block (it did with a router switched off) and Settings no longer shows the two New devices switches; the
+  values are kept. The docs now say which drivers support the alerts and what differs between them
+  ([clients.md](docs/clients.md#new-devices)). The settings schema gains `feature` per setting.
+- **The Local network window's first-start note says how many devices were online.** It now says how many of the
+  devices learned without alerts were online and how many were offline ones the router remembered ("60 devices the
+  router knew on 23 Nov (36 online, 24 offline that it remembered)"). The router's list includes offline devices, which
+  the table hides until Show offline is ticked, so the old "60 devices were already here" read as wrong next to a table
+  of 34.
+- **One answer when a route needs the password.** A backup, the storage figures and a kept version of the settings or of
+  the path now refuse a viewer (someone not signed in, with viewing on) with 401 and the read token with 403, as the
+  middleware already did for the backup and the storage. Before, the two kept-version routes answered the read token 401
+  and the backup and storage handlers answered everyone 403 when the middleware had not already refused. The dashboard
+  is not affected: it hides these controls for a viewer and goes to the sign-in page only on the middleware's 401, which
+  carries a `WWW-Authenticate` header; these do not. api.md and security.md say so.
+- **A custom theme that lacks a color is no longer refused.** The server filled nothing in: a theme saved without every
+  color token was refused, which would have made each new color token in a later version break every custom theme. A
+  missing color is now the default theme's of that mode (the saved theme is not rewritten; the log says so once). Built-in
+  themes must still give every color. docs/themes.md says so; a frozen custom theme in the tests must keep loading.
+- **Fewer disk writes.** Probe results are written every 30 seconds instead of every 10, about 40 % less written on the
+  probe path, which matters for a Raspberry Pi's SD card. The router's polls now wait for the same write and go in its
+  transaction instead of one transaction for every poll: half the commits (8 to 4 a minute) and 18 % fewer bytes (4.66 to
+  3.80 KB/s, counted from the write-ahead log and the pages its checkpoints write) in a ten minute test that polls 14
+  targets a second and a router every 10 seconds. A crash or power cut can now lose up to 30 seconds of results and of
+  the router's polls; a normal stop or restart loses none, and every read of them writes them first. The backup download
+  writes the waiting results first too.
+- **The hourly clean-up writes a third less.** It no longer moves the newest pages of the database file into the holes it
+  just made: fewer than 5,000 free pages (20 MB) stay in the file, where the next hour's rows reuse them, and the vacuum
+  runs only above that (a lowered retention still gives its space back). On a copy of the live database one hour's
+  clean-up (62,000 rows) wrote 7.9 MB (5.4 MB of write-ahead log, 2.4 MB when it was checkpointed) and now writes 5.2 MB
+  (3.1 + 2.1). The file no longer shrinks and grows by 2 MB every hour.
+- **A 30, 90 or 180 day chart, or a 90 day report, no longer makes temporary files.** Each view built a 2.3 to 3.3 MB sort
+  file in the data folder (1 MB for the report), because the database's page cache (2 MB) was too small for the grouping.
+  SQLite deleted the file again before the system wrote it out, so it never reached the disk, but it cost the writes and the
+  memory copies. Every connection now has an 8 MB cache: the same views make no file and take the same time (measured on a
+  copy of a live database). The price is up to 8 MB of memory for each connection that has run such a view.
+- **The 24-hour latency chart loads faster.** It draws a point every 2 minutes instead of every minute (720 a line, as
+  the 7- and 30-day ranges): half the data to send and draw, and about 40 % less time for the request (250 to 155 ms
+  measured). The line is a little smoother.
+- **The dashboard left open does about a fifth less work.** On a phone-speed CPU (Chromium, 4x slower) the page used 1.21 s of
+  script a minute and now uses 0.96 s (a profile of the steady state: 1,304 to 975 ms of script a minute). The
+  path health sparklines are redrawn in place instead of rebuilt, and the page no longer copies every target several times
+  for each message.
+- **The live message is half the size.** The dashboard now asks for `/ws?delta=1&slim=1`: a target's fixed fields (name,
+  address, colour, labels) are sent once and again only when one changes, so a message at 14 targets is 3.7 KB instead of
+  7.7 KB. Without `slim` the stream is as before ([api.md](docs/api.md)).
+- **A busy event loop stalls less.** Building an AI pack stalled the loop 4 to 9 times by 20 to 70 ms; it now stalls it
+  1 to 3 times, by at most about 40 ms. Reading a very large client list from the router (2,000 clients) stalled the loop for
+  up to 86 ms once a minute; it now takes 17 ms.
+- **The container's memory grows ten times slower under load.** The image sets `MALLOC_ARENA_MAX=2` (glibc keeps a memory
+  arena per thread and holds on to what a big answer left in it). In a test with three dashboards open and a heavy request
+  every 8 seconds the app was at 337 MB after 1 hour 53 minutes and growing 118 MB an hour with the default; with two arenas
+  it was at 162 MB and growing 14 MB an hour, using the same CPU. Installs outside the container are unchanged.
+- **Long paths keep their round.** A round's probes start 25 ms apart; on a path of more than 20 hops (at a 1 s round)
+  the gap now shrinks so the last probe still starts by half the round. A path of more than about 35 hops could not
+  finish a 1 s round before, though the path editor allows 64.
+- **The container is no longer named `pengumon`** in `compose.release.yaml`: Compose names it from the folder, so it can
+  no longer clash with another container of that name. Commands in the guides are now `docker compose logs` and
+  `docker compose exec pengumon ...`, run in the folder of `compose.yaml`.
+- **The container log has a size limit:** 3 files of 10 MB in both compose files. Docker's default log driver never
+  trims it, and with the per-request log turned on the web server writes a line for every request (about 1.4 MB a day
+  for each dashboard left open). `docker-compose.yml` takes the driver from `PENGUMON_LOG_DRIVER` (default
+  `json-file`); `scripts/deploy.sh` sets it to Podman's own default, so a Podman host keeps logging to journald.
+  `compose.release.yaml` names `json-file`, so with Podman it now logs to a file (`docker compose logs` / `podman
+  logs` still show it) instead of journald; its comment says how to keep journald.
+- **The device list says how each driver was tested.** "Tested by the maintainer" is replaced by real hardware (the
+  maintainer's ASUS ZenWiFi XT8 and Xfinity gateway), lab emulation (OpenWrt 24.10.4 image, net-snmp 5.9.4) and best
+  effort (anything else), in the README and docs/devices.md.
+- **The schema migrations are frozen.** Each one now carries the SQL and helpers it needs (`db/migrations/frozen_*.py`)
+  instead of importing the running code's schema, settings store, DOCSIS encoder and incident-evidence writer, so a later
+  change to those cannot change what an old migration does. Tests check that a database from the oldest supported
+  release upgrades to the same schema as a new one, and that no migration imports live code. No change for users.
+- **CI runs the unit tests on Python 3.11 and 3.13 as well** as 3.12.
+- **The device lab runs in CI.** Every CI run (each release candidate and each pull request) now runs Pengumon
+  against real OpenWrt and net-snmp in containers, so a change that breaks a router driver or the read-only login in
+  the docs fails the build. The lab is also faster (about 15 s instead of a minute or more) and no longer fails now
+  and then because an OpenWrt container was configured during its first boot. Its SNMP agent no longer crashes and
+  dumps core when it stops (a net-snmp bug in the disk module, which the lab leaves out), and every lab container
+  runs under a memory cap.
+- **The browser tests take about a third less CPU, and never more than 8 cores.** The browsers run with reduced
+  motion, so the page's endless animations no longer repaint every frame for the whole run (the steps that test motion
+  turn it back on), and the test container has a CPU cap of two cores per worker (`PENGUMON_TEST_CPUS`). They no
+  longer fail when a run passes the top of an hour: the test router publishes the next hour of traffic then, as a real
+  one does. With a fake clock (`scripts/test-clock.sh --ui`) the browser is no longer preloaded with libfaketime, which
+  made it about four times slower and lost page loads at random: Node and the page move `Date` by the same offset
+  instead, and the run checks that the page's clock agrees with the app's. The browser steps no longer assume the
+  server runs in UTC, that a day has 24 hours, or that the run stays inside one hour, and wait for a card's range control
+  instead of racing the app's answer.
+- **Internal: the code is laid out more clearly.** Nothing you use changes. A test now holds the layer rules between packages; the privacy rule for client names has one home; the routes share one answer for "not ready"; the new-device alerts have one owner for what is pending; a few modules moved or got clearer names (`incidents/inspector.py`, `time_windows.py`, `system_service.py`). The unused `scripts/diagnostics/pengumon-ws-size.py` is gone.
+### Removed
+- **Code that only served a downgrade is gone.** A 1.x build refuses a database written by a newer one, so it no longer
+  fills in the incident kind on every start, nor reads the old cause code `xfinity_last_mile_coax_drop` as
+  `access_line_drop` (schema v8 already renamed the stored incidents). No setting or export is affected.
+### Fixed
+- **A time span in the incident list never reads "1m 60s" or "1h 60m" any more.** A span such as 119.7 seconds was cut into minutes
+  before the seconds were rounded, so it showed "1m 60s". Spans are now rounded once, then cut: "2m 00s". Uptime and the time a device
+  has been connected use the same function, so the two can no longer differ.
+- **A device whose web server hangs is no longer asked every 10 seconds.** Pengumon's ASUS router stops answering HTTP for
+  about 7 minutes a few times a day, and every 10 second poll in that time waited out its timeout. After the second
+  timeout or failed connection in a row a device is now polled after 20, 40, 80 and then 120 seconds, and back to its
+  interval on the first poll that works; the log and the card still say it is failing and since when. All drivers
+  (ASUS, OpenWrt, Xfinity gateway, UPnP, SNMP) follow the rule ([devices.md](docs/devices.md#when-a-device-stops-answering)).
+- **Pengumon no longer makes the ASUS router's web server hang.** Since 0.27 the `asuswrt` driver read the router's
+  Ethernet ports page (`ajax_ethernet_ports.asp`, for the WAN link speed) with every client list. On an AiMesh router
+  that page now and then never answered, and the router's web server then answered nothing for about 7 minutes, one
+  to four times a day: every such hang in two weeks of traces began with that page. The page is now read every 15
+  minutes (new device option `wan_link_interval_seconds`, at least 300; 0 turns it off), 15 times less often. So a
+  change of the WAN link shows on the router card and as an event up to 15 minutes late; the card says when the speed
+  was read and marks it *Not current* after an hour. A status page that does not answer in 2 s is not asked for again
+  for a day, and that poll asks the router for nothing more
+  ([devices.md](docs/devices.md#asuswrt-traffic-uptime-wan-link-and-temperature)).
+- **A wrong address in the browser now explains itself.** Opening Pengumon under a name it does not allow (a host name
+  that is not an IP address, `localhost`, a single word or `.lan` / `.local`) showed raw JSON. A browser now gets a short
+  page that names what you typed and says how to allow it (`PENGUMON_ALLOWED_HOSTS`, with an example); scripts still get
+  the JSON, and both still answer 421.
+- **The container's port can be changed.** `compose.release.yaml` fixed the port at 8000 and ignored `config.yaml`. It
+  now reads `PENGUMON_PORT` from `.env`, and the install guide says how and what the log says when the port is taken.
+- **Freed database space is returned in full on Python 3.11** (Debian 12 and Raspberry Pi OS bookworm). After an
+  upgrade that dropped tables, or a retention run, 3.11 gave back one page at a time, so the database file stayed large
+  and cleaning up took very long; it now returns them all, as 3.12 and later always did.
+- **Large temporary files no longer use the container's memory.** SQLite's temporary files (a big sort, VACUUM's copy
+  of the database) and `pengumon settings check-import`'s copy of the database went to `/tmp` or `/var/tmp`, which in
+  the container are memory counted against its 512 MB limit: with a large database that could end in an
+  out-of-memory kill of the app. They now go to `.tmp` in the data volume (the image sets `SQLITE_TMPDIR`), and the
+  compose files cap `/tmp` at 64 MB, so a misuse fails as a full disk instead. Update your `compose.yaml` from
+  `compose.release.yaml` to get the cap.
+- **The incident timeline's labels no longer overlap on a phone.** When the window began shortly before a day or month
+  change, the label for that first part ("Sun", "May") was written over the next one ("Mon", "Jun"). It is now left out
+  when the lane has no room for it.
+- **The Internet use card no longer gets stuck on Last hour.** Choosing Last hour before the router had published that
+  hour showed "No traffic has been read yet" and hid the range control, so only a reload brought it back. The range
+  control now stays, and you can pick another range.
+- **Debug logging no longer writes what Pengumon stores.** With the log level at debug, the database library logged
+  every statement with its values (client names, MAC addresses, settings), into the console and Grafana. Its logger
+  now stays at warning, and named at debug on purpose it logs the statements with their values hidden.
+### Security
+- **A stored password or token is only sent where it was entered.** Anyone who may change settings (anyone on your
+  network without a password, or a browser left signed in) could get the router's password back by giving the router a
+  new address on their own computer, a webhook's header secret by naming it from a webhook of their own, or the ntfy
+  token by pointing ntfy at their server. Each stored secret is now tied to its place (in `secrets.json`, `bound`):
+  a device's password to its address, kind and certificate check; a header secret to the webhook and address it was
+  typed for; the ntfy token to its server. A Save that moves a device removes its saved password (Settings says so
+  first, and the device then says **Needs the password again**); a new ntfy server removes the token unless you type it
+  again; another webhook, or any new URL for it, needs the header secret typed again. For SNMP the version, security
+  level and protocols are part of the place too (SNMPv2c would send the v3 password in clear text). Removing a device or
+  a webhook leaves it no place: added back, it needs its secret again. A password, header secret or token from the
+  environment or a secret file goes only to the place on record for it: where it was used at the first start of 1.0
+  (marked in the settings database, so a lost `secrets.json` is not one), or the last place you typed the same value
+  for on the page (Set up, the header's or token's box). Neither a restart nor a new value of the variable moves it; a
+  device elsewhere says **Confirm the password**, and Set up shows where the password was last used next to the new
+  address, or that it has no record of it (also after the device was removed and added back). A wrong value typed
+  there is refused, never saved, and counted (5 within an hour lock that secret's confirmations for an hour, until a
+  restart; with a password set, Set up and Settings ask for the current password, which lets the right one through);
+  validation never compares a typed secret, from the environment or stored. A header secret or ntfy token typed in
+  Settings goes only to the address the page showed: a Save whose webhook or ntfy address changed meanwhile is refused
+  (409), and the page shows the new address under Alerts. After a Save the page keeps the addresses that Save left
+  (`PUT /api/settings` answers their `tags`), so one changed by someone else right after it is refused too, or shown
+  with a note. Viewers and the read token get no address tags and no "last used" address. Only a slow salted
+  fingerprint (scrypt) of such a value
+  is kept. A header secret typed in a webhook's box goes to that webhook, not to every webhook that names it.
+  Upgrading keeps every password: the first start binds them to the settings in force, and the previous release can
+  still read `secrets.json`. `GET /api/devices` has new fields, `password_hold` and (for an editor) `place` and
+  `password_last_used`; `POST /api/devices/{id}/credentials` now requires `place`, the device's place as the Set up
+  dialog showed it, and answers 409 when the device was moved while the dialog was open; `PUT /api/settings` takes `secret_shown` (the address tags the page showed, from the new `tag` of each URL slot in
+  `GET /api/settings`) and
+  `secret_targets`. Details:
+  [security.md](docs/security.md#stored-secrets-go-only-where-they-were-entered).
+- **With a password set, a new alert destination needs the current password.** Adding a webhook, giving one a new URL,
+  setting a new ntfy address, changing the dashboard link every alert carries (`notifications.public_url`) or the
+  header's Grafana links (`display.grafana_url`), moving a device that has a password, adding one back under its id,
+  sending a header secret to another webhook, or replacing a stored header secret or ntfy token asks for it (a small bar above Save; `PUT
+  /api/settings` answers 403 at `current_password`), as turning on Others may look already did. A browser left signed
+  in can no longer plant an alert channel that keeps getting incidents and new-device details after you change the
+  password.
+- **Webhooks, the ntfy address and service checks refuse link-local addresses** (169.254.x.x, `fe80::`, the cloud
+  metadata service), in every numeric spelling the system reads as one (`2852039166`, `0xa9fea9fe`, `169.254.43518`). This computer's loopback stays allowed, for a self-hosted ntfy or Home Assistant and the apps a
+  service check watches.
+- **The Xfinity gateway's login is never followed to another port** of its host, only to https on the same one.
+- **`secrets.json` is written through a temp file of its own.** It had a fixed name (`secrets.json.tmp`), so a link
+  planted there got the secrets written into its target; the temp file now has a random name and is never followed.
+- **Memory use of the static files is bounded.** `/static/v/...` kept a compressed copy for every spelling of a file's
+  path (`x/../`, `//`, `./`), so anyone who could reach the port, with or without a password, could grow Pengumon's
+  memory until it was killed. Paths not in their one normal form now answer 404, and the copies are kept per file. The same
+  rule closes a side door to the panel templates (`js/../panels/...`), which answered 200.
+- **Rate limits count an IPv6 client by its /64.** The limits on the incident dossier, AI pack, traceroute, backup and
+  other endpoints counted every IPv6 address separately, so a client could rotate addresses to get past them. IPv4
+  clients are still counted per address. (The sign-in limit already did this.)
+- **The cable channel history has a size limit.** A request for a long range could return 640,000 rows (20 MB, about 220 MB
+  of memory to build) for a 37 channel modem. Without `bucket_seconds` a range longer than 7 days is cut to its newest 7
+  days; with it, the buckets are widened to at most 1,000. The page asks for about 720, so it is not affected. The route
+  is also limited to 60 requests a minute.
+- **A viewer no longer sees why a device could not be started.** Settings sent everyone the device errors, and the one
+  for a bad CA file names its path on the host, which a viewer's lists hide elsewhere. Only someone who may edit gets
+  them now.
+- **The compose files set `no-new-privileges`.** The container already ran as an unprivileged user with every
+  capability dropped but `NET_RAW`; it now also cannot gain more. Probes and traceroute were checked with it on Podman.
+  If your runtime refuses to start the container, remove the `security_opt` lines and tell us.
+### Documentation
+- The install guide has a plain `pip install pengumon` route (in a virtual environment) and says where the data lives
+  when Pengumon starts without a config. It also says that on Windows Pengumon runs only while you are signed in, and
+  describes the first-run question and when a password is the better answer.
+- New pages and sections: a FAQ (docs/faq.md), System requirements in the install guide (measured memory, processor,
+  disk and disk writes), a threat model in docs/security.md, a settings reference generated from the program
+  (docs/settings-reference.md, kept in step by a test and `scripts/settings-reference.py --check`), and one table of every
+  `PENGUMON_*` environment variable in docs/configuration.md (also checked by a test).
+- docs/webhooks.md lists the ntfy request: its headers, and the priority and tag of every event.
+- Corrected: the probe interval in `config.yaml` is imported once, like the other settings (the example file, both compose
+  files and the README said it was read at every start); incidents are kept 180 days by default, not forever; the
+  retention settings are under Settings > Retention; the channel history is clipped to the 180-day line retention; the
+  host app status before the first answer is `unknown`; the schema version and anchor in storage.md; the list of drivers
+  in the adding-a-device sample; CLI commands, `service status` exit code 3 and the webhook `id` and `timeout_seconds`
+  range; and what CI runs on which system. A backup made with `pengumon backup` while Pengumon runs can miss the last
+  30 seconds of probe results; the download button includes them.
+- The agent build brief for the new-device alerts is no longer in docs/.
+
 ## [0.30.0] - 2026-11-18
 ### Added
 - **Preview the dashboard without a device** (Settings > Display, "Preview without a device"): this browser shows the
@@ -925,7 +1231,8 @@ or the internet beyond. It runs as one container with one SQLite file.
 - Install from the published container image (`ghcr.io/pengupowered/pengumon`, amd64 and arm64) with
   `compose.release.yaml`, or build from source.
 
-[Unreleased]: https://github.com/pengupowered/pengumon/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/pengupowered/pengumon/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/pengupowered/pengumon/compare/v0.30.0...v1.0.0
 [0.30.0]: https://github.com/pengupowered/pengumon/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/pengupowered/pengumon/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/pengupowered/pengumon/compare/v0.27.0...v0.28.0

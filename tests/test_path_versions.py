@@ -10,7 +10,7 @@ from httpx import ASGITransport, AsyncClient
 
 from pengumon.config import AppConfig
 from pengumon.db import migrations
-from pengumon.db.migrations.v014_path_versions import BASELINE_SUMMARY
+from pengumon.db.path import BASELINE_SUMMARY
 from pengumon.db.path import describe_change
 from pengumon.db.repository import DatabaseRepository
 from pengumon.devices.settings import DeviceConfig
@@ -106,7 +106,7 @@ async def test_a_kept_path_version_needs_the_password_as_the_export_does(path_ap
     for headers in ({}, reader):
         assert (await ac.get("/api/path/versions", headers=headers)).status_code == 200
         refused = await ac.get("/api/path/versions/1", headers=headers)
-        assert refused.status_code == 401 and "hops" not in refused.text, headers
+        assert refused.status_code == (403 if headers else 401) and "hops" not in refused.text, headers  # viewer 401, read token 403
         assert (await ac.get("/api/path/export", headers=headers)).status_code in (401, 403)
     owner = await ac.get("/api/path/versions/1", headers={"Authorization": "Bearer example-token"})
     assert owner.status_code == 200 and [h["id"] for h in owner.json()["hops"]] == ["gw", "isp_1", "pub"]
@@ -250,3 +250,10 @@ async def test_a_probe_change_is_stored_as_an_event_with_the_old_and_new_method(
     assert (await ac.get("/api/path/versions")).json()[0]["summary"] == "Public: probe ping → TCP 443"
     res = await ac.put("/api/path", json={"base_revision": 2, "hops": hops})  # no change: no event
     assert len((await ac.get("/api/path/events", params={"target_id": "pub"})).json()) == 1
+
+
+def test_the_migration_keeps_its_own_copy_of_the_baseline_summary():
+    """v014 is frozen: it writes this text itself, and the replay (db.path) reads the same text to find that version."""
+    from pengumon.db.migrations import v014_path_versions
+
+    assert v014_path_versions.BASELINE_SUMMARY == BASELINE_SUMMARY

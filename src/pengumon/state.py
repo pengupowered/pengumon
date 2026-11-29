@@ -18,6 +18,7 @@ from pengumon.clients.names import ClientNames
 from pengumon.reports.cache import AnswerCache
 
 if TYPE_CHECKING:
+    from pengumon.clients.seen import SeenDevices
     from pengumon.access.manager import AccessManager
     from pengumon.config import AppConfig
     from pengumon.db.repository import DatabaseRepository
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
     from pengumon.engine.path import PathManager
     from pengumon.engine.prober import NetworkProber
     from pengumon.notify.notifier import Notifier
-    from pengumon.settings.preview import PreviewJobs
+    from pengumon.settings.rules_preview import PreviewJobs
     from pengumon.services.checker import ServiceChecker
     from pengumon.secrets import CredentialSources, SecretStore
     from pengumon.settings.manager import SettingsManager
@@ -47,18 +48,19 @@ class AppState:
     classifier: Optional["OutageClassifier"] = None
     devices: Optional["DeviceRegistry"] = None
     service_checker: Optional["ServiceChecker"] = None
-    notifier: Optional["Notifier"] = None  # ntfy and the webhooks; None when no channel is configured
+    notifier: Optional["Notifier"] = None  # ntfy and the webhooks; set once started, even with no channel
     device_supervisor: Optional["DeviceSupervisor"] = None  # devices/component.py: applies a changed devices list live
     secret_store: Optional["SecretStore"] = None  # data/secrets.json, shared by the credential sources and endpoints
     credentials: Optional["CredentialSources"] = None  # where the devices' credentials came from at startup
     discovery: Optional["DiscoveryJobs"] = None  # the network discovery runs (engine/discovery)
     drift: Optional["DriftChecker"] = None  # the background route-change checks (engine/discovery/drift.py)
     settings: Optional["SettingsManager"] = None  # the settings store (pengumon.settings.manager)
-    preview: Optional["PreviewJobs"] = None  # the outage-rules preview jobs (settings/preview.py)
+    preview: Optional["PreviewJobs"] = None  # the outage-rules preview jobs (settings/rules_preview.py)
     access: Optional["AccessManager"] = None  # the sign-in password and the first-run question (access/manager.py)
     speedtest: Optional["SpeedTestRunner"] = None  # the scheduled speed test (speedtest/runner.py)
     answers: AnswerCache = field(default_factory=AnswerCache)  # the report, loss grid and uptime answers (api/reports.py)
     client_names: ClientNames = field(default_factory=ClientNames)  # names given to connected devices (clients/names.py)
+    seen_devices: Optional["SeenDevices"] = None  # the devices seen on the network (clients/seen.py)
 
 
 def get_state(connection: HTTPConnection) -> AppState:

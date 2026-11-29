@@ -7,6 +7,7 @@ import { escapeHtml } from '../../js/escape.js';
 import { bytesText, freedNow, storedText, whenFull } from './model.js';
 import { S, valueOf, valueState } from './store.js';
 import { U } from './ui.js';
+import { request } from '../../js/api.js';
 
 const YEAR = 365;
 
@@ -110,8 +111,8 @@ export async function fetchStorage() {
   U.storage = S.server && S.server.can_edit ? undefined : null;
   if (U.storage === null) return;
   try {
-    const res = await fetch('/api/storage', { cache: 'no-store' });
-    U.storage = res.ok ? await res.json() : null;
+    const res = await request('/api/storage', { cache: 'no-store' });
+    U.storage = res.ok ? res.data : null;
   } catch (e) { U.storage = null; }
   refreshStorage(document.getElementById('settingsModal') || document);
 }

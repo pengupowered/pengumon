@@ -15,6 +15,7 @@ from typing import Callable, Iterable, List, Optional, Tuple
 from pengumon.engine.load_settings import LineConfig
 from pengumon.incidents.taxonomy import LOAD_EXPLAINABLE_KINDS
 from pengumon.incidents.model import LOAD_IMPLAUSIBLE_PCT
+from pengumon.engine.repository_views import LoadRepository
 
 logger = logging.getLogger("pengumon.load")
 
@@ -68,7 +69,7 @@ class LineLoad:
         self,
         config: Optional[LineConfig] = None,
         rates_source: Optional[Callable[[], Iterable[Rate]]] = None,
-        repository=None,
+        repository: "LoadRepository | None" = None,
         clock: Callable[[], float] = time.time,
         device_id: Optional[str] = None,
     ):
@@ -183,7 +184,7 @@ def is_load_explainable(kind: Optional[str]) -> bool:
     return kind in LOAD_EXPLAINABLE_KINDS
 
 
-async def backfill_incident_load(repository, line_load: LineLoad, busy_load_pct: float) -> Optional[int]:
+async def backfill_incident_load(repository: "LoadRepository", line_load: LineLoad, busy_load_pct: float) -> Optional[int]:
     """One-time annotation of incidents recorded before load awareness: load_pct from the stored WAN rates of the
     line load's device around each one, and expected = 1 for load-explainable ones at or above busy_load_pct.
 
@@ -235,7 +236,7 @@ def _loss_pct(rows) -> Optional[float]:
     return (sum(1 for r in rows if not r["success"]) / len(rows) * 100.0) if rows else None
 
 
-async def backfill_ping_deprioritization(repository, targets: Iterable, degraded_loss_pct: float) -> Optional[int]:
+async def backfill_ping_deprioritization(repository: "LoadRepository", targets: Iterable, degraded_loss_pct: float) -> Optional[int]:
     """One-time reclassification of ISP-line incidents (kinds isp_loss and isp_outage) recorded before the
     intermediate-hop rule: where the raw samples around the incident show the public targets losing under
     degraded_loss_pct (the classifier's, 15 % by default) and under half of what the ISP-category hops lost, the

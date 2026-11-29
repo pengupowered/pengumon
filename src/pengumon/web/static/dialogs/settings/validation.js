@@ -6,9 +6,10 @@ import { canEdit } from '../../js/view-only.js';
 import { LIST_EDITORS } from './lists/index.js';
 import { refreshRows } from './fields.js';
 import { refreshSlots } from './secrets.js';
-import { S, changeCount, watchDraft } from './store.js';
+import { S, changeCount, watchDraft, draftTargets } from './store.js';
 import { updateChrome } from './render.js';
 import { $, U, editors, isOpen } from './ui.js';
+import { request } from '../../js/api.js';
 
 let validateTimer = 0;
 
@@ -64,10 +65,10 @@ async function validateDraft() {
   const seq = ++U.validateSeq;
   if (changeCount() === 0 || !canEdit()) { showServerErrors([], []); return; }
   try {
-    const res = await fetch('/api/settings/validate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: S.draft.values, lists: S.draft.lists, secrets: S.draft.secrets }) });
+    const res = await request('/api/settings/validate', { json: { values: S.draft.values, lists: S.draft.lists, secrets: S.draft.secrets, secret_targets: draftTargets() } });
     if (seq !== U.validateSeq) return;
     if (!res.ok) { if (res.status !== 422 && res.status !== 400) return; }
-    const body = await res.json();
+    const body = res.data;
     if (seq !== U.validateSeq) return;
     showServerErrors(body.errors || [], body.warnings || []);
     S.summary = body.summary || '';

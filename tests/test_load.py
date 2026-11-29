@@ -273,7 +273,7 @@ async def test_backfill_annotates_old_incidents_once(tmp_path):
     await repo.initialize()
     base = time.time() - 86400
 
-    async def incident(offset, title, cause="xfinity_last_mile_coax_drop", duration=30.0):
+    async def incident(offset, title, cause="access_line_drop", duration=30.0):
         return await repo.create_incident(Incident(
             start_time=base + offset, end_time=base + offset + duration, duration_seconds=duration,
             cause_code=cause, title=title, description="d", severity="warning", resolved=True,
@@ -361,8 +361,8 @@ async def test_backfill_runs_once_even_when_the_capacity_or_the_busy_level_chang
     async def incident(offset, title):
         return await repo.create_incident(Incident(
             start_time=base + offset, end_time=base + offset + 30.0, duration_seconds=30.0,
-            cause_code="xfinity_last_mile_coax_drop", title=title, description="d", severity="warning",
-            resolved=True, kind=legacy_incident_kind(title, "xfinity_last_mile_coax_drop"),
+            cause_code="access_line_drop", title=title, description="d", severity="warning",
+            resolved=True, kind=legacy_incident_kind(title, "access_line_drop"),
         ))
 
     latency = await incident(0, "ISP Latency Spikes / Jitter")
@@ -422,7 +422,7 @@ async def test_api_exposes_load_and_can_hide_expected_incidents(tmp_path, app_st
         severity="warning", load_pct=72.5,
     ))
     bloat = await repo.create_incident(Incident(
-        start_time=200.0, cause_code="xfinity_last_mile_coax_drop", title="ISP Latency Spikes / Jitter",
+        start_time=200.0, cause_code="access_line_drop", title="ISP Latency Spikes / Jitter",
         description="d", severity="warning",
     ))
     await repo.set_incident_load(bloat, 95.0, expected=True)

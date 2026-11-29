@@ -13,7 +13,8 @@ import aiosqlite
 from pengumon import paths
 from pengumon._vendor.homeguard.db import Database
 from pengumon.models.probes import ProbeSample
-from pengumon.db.migrations import backfill_incident_kinds, migrate
+from pengumon.db.migrations import migrate
+from pengumon.db.migrations.common import incremental_vacuum
 from pengumon.observability import StateLog, get_logger
 from pengumon.observability.telemetry import db_retention_duration, db_retention_rows, db_vacuum_pages, tracer
 
@@ -22,6 +23,10 @@ logger = logging.getLogger("pengumon.db")
 DAY = 86400
 PRUNE_BATCH_ROWS = 5000  # rows one retention delete removes per write transaction (tens of milliseconds)
 PRUNE_VACUUM_PAGES = 2000  # free pages one incremental_vacuum step returns to the file per write transaction
+# Retention gives free pages back to the file only from this many (20 MB) up. Below it they stay on SQLite's free list and
+# the next hour's inserts use them: the file stays the size it has, and the vacuum does not move the newest pages (the
+# hottest in the file) into the holes. That move was 45 % of the WAL frames of an hourly retention run.
+PRUNE_VACUUM_MIN_PAGES = 5000
 TRAFFIC_APP_HOURS_DAYS = 31  # the hourly app lists (traffic_app_hours) are kept this long
 # The retention settings the repository holds (days), by name: the fixed full-detail tiers, then one per kind of data.
 FULL_DETAIL_SETTINGS = ("retention_days", "slot_retention_days", "rollup_retention_days")
@@ -31,14 +36,21 @@ RETENTION_SETTINGS = FULL_DETAIL_SETTINGS + KIND_SETTINGS
 SPEED_TEST_MIN_DAYS = 32  # speed tests are kept at least this long (the monthly data cap needs the whole month)
 
 
+# Probe samples wait in memory this long before one write transaction commits them (and their rollups). 30 s rather
+# than 10: 40 % fewer bytes written on the probe path (an SD card's wear), at the cost of up to 30 s of samples on a
+# crash or power cut (a stop flushes first, and so does a read that needs them).
+SAMPLE_FLUSH_SECONDS = 30.0
+
 # Read-only connections (homeguard Database readers): enough for a page load's slow report plus its quick reads.
 READERS = 3
+CACHE_SIZE_KIB = -8192  # SQLite's cache_size: a negative number is kibibytes (8 MB)
+
 
 class RepositoryCore:
     def __init__(
         self,
         db_path: Optional[str] = None,
-        sample_flush_seconds: float = 10.0,
+        sample_flush_seconds: float = SAMPLE_FLUSH_SECONDS,
         retention_days: int = 7,
         rollup_retention_days: int = 30,
         latency_retention_days: int = 180,
@@ -73,6 +85,9 @@ class RepositoryCore:
         # Probe samples are committed in batches (see insert_samples); 0 commits every call.
         self.sample_flush_seconds = sample_flush_seconds
         self._sample_buffer: List[ProbeSample] = []
+        # The router's polls wait with them (buffer_device_sample) and are written in the probe flush's transaction.
+        self._device_buffer: list = []
+        self._device_buffered_at: Optional[float] = None  # when the oldest of them was buffered (monotonic)
         self._last_flush = time.monotonic()
         self._flush_state = StateLog(get_logger("pengumon.db"), "Writing probe samples")
         self._dropping = False
@@ -80,8 +95,11 @@ class RepositoryCore:
         # time) and read() for queries (read-only, whole results) on up to READERS connections, so a slow report does
         # not hold up the quick reads of a page load (one reader made them wait 300-500 ms). synchronous=NORMAL is
         # crash-safe in WAL (a power cut can lose the last moments of telemetry, never corrupt the file) and avoids an
-        # fsync per commit.
-        self._db = Database(self.db_path, pragmas=("synchronous=NORMAL",), wal=True, readers=READERS)
+        # fsync per commit. cache_size is 8 MB a connection (the default is 2 MB): the grouped queries behind a 30 to 180
+        # day chart or report outgrow 2 MB and spilled 1 to 3 MB of sort temp files to disk each time. The Database
+        # applies its pragmas to every connection, the readers included; the cache fills only as far as a query reaches.
+        self._db = Database(self.db_path, pragmas=("synchronous=NORMAL", f"cache_size={CACHE_SIZE_KIB}"), wal=True,
+                            readers=READERS)
         self._migrated = False
         # Bumped whenever an incident is created, resolved or annotated; keys the incident-list cache.
         self._incidents_version = 0
@@ -158,9 +176,6 @@ class RepositoryCore:
             await db.execute(
                 "UPDATE incidents SET duration_seconds = end_time - start_time, resolved = 1 WHERE resolved = 0"
             )
-            # Incidents written by an older build running against this database have no kind.
-            if await backfill_incident_kinds(db):
-                self._incidents_version += 1
         async with self._db.read() as db:
             async with db.execute("SELECT id, key FROM targets") as cursor:
                 for target_id, key in await cursor.fetchall():
@@ -314,20 +329,21 @@ class RepositoryCore:
                 self._incidents_version += 1  # the incident-list caches and the dashboards refetch
         # an incident's evidence goes with it (db/evidence.py); no other retention touches it
         removed["incident_evidence"] = await self.prune_incident_evidence()
-        async with self._db.write() as db:
-            freed = await self._free_pages(db)
-        # Each step of the pragma frees pages, so it has to be stepped to the end: in bounded steps, each its own
-        # write transaction, so the probe loop's flush gets in between.
-        while True:
-            async with self._db.write() as db:
-                before = await self._free_pages(db)
-                async with db.execute(f"PRAGMA incremental_vacuum({PRUNE_VACUUM_PAGES})") as cursor:
-                    await cursor.fetchall()
-                after = await self._free_pages(db)
-            if after <= 0 or after >= before:
-                break
-            await asyncio.sleep(0)
-        freed -= after
+        async with self._db.read() as db:
+            free = await self._free_pages(db)
+        freed = 0
+        if free >= PRUNE_VACUUM_MIN_PAGES:
+            # The pragma has to be stepped to the end (incremental_vacuum does it, also on Python 3.11): in bounded steps, each
+            # its own write transaction, so the probe loop's flush gets in between.
+            while True:
+                async with self._db.write() as db:
+                    before = await self._free_pages(db)
+                    await incremental_vacuum(db, PRUNE_VACUUM_PAGES)
+                    after = await self._free_pages(db)
+                if after <= 0 or after >= before:
+                    break
+                await asyncio.sleep(0)
+            freed = free - after
         for table, n in removed.items():
             if n:
                 db_retention_rows.add(n, {"table": table})

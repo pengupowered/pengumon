@@ -4,7 +4,7 @@ models the router's hourly refresh of its traffic statistics."""
 
 import json
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 from urllib.parse import parse_qs
 
 import httpx
@@ -38,13 +38,14 @@ def statistics(rows) -> str:
 
 
 class FakeAsus:
-    """`pages` maps a page name to a body, or to None for a page this router does not have (404). The traffic pages are
+    """`pages` maps a page name to a body, to None for a page this router does not have (404), or to an exception raised
+    for every request of it (httpx.ReadTimeout: a page the router does not answer in time). The traffic pages are
     answered from the fixtures, shifted to the hour the request's `date` asks for; `refresh_s` after the hour the
     router publishes the hour that just ended (before that, the newest slot is still empty). `changing` clients get a
     new 24-hour total every hour (so a round fetches them again); the others keep theirs."""
 
-    def __init__(self, clock, *, pages: Optional[Dict[str, Optional[str]]] = None, refresh_s: float = 60.0,
-                 changing: Tuple[str, ...] = ()):
+    def __init__(self, clock, *, pages: Optional[Dict[str, Union[str, None, Exception]]] = None,
+                 refresh_s: float = 60.0, changing: Tuple[str, ...] = ()):
         self.clock = clock
         self.requests: List[Tuple[str, str, Dict[str, str]]] = []  # (method, path, query) of every request
         self.timeouts: Dict[str, Optional[float]] = {}  # path -> the read timeout of its last request
@@ -93,6 +94,8 @@ class FakeAsus:
             return self._traffic(path, query)
         if path in self.pages:
             body_text = self.pages[path]
+            if isinstance(body_text, Exception):
+                raise body_text
             if body_text is None:
                 return httpx.Response(404, text=fixture("not_found_404.html"), headers={"content-type": "text/html"})
             return httpx.Response(200, text=body_text, headers={"content-type": "application/json;charset=UTF-8"})

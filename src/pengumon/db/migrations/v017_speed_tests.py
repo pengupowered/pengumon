@@ -2,7 +2,7 @@
 
 import aiosqlite
 
-from pengumon.db.schema import CREATE_SPEED_TESTS_INDEX, CREATE_SPEED_TESTS_TABLE
+from pengumon.db.migrations.frozen_ddl import CREATE_SPEED_TESTS_INDEX, CREATE_SPEED_TESTS_TABLE
 
 VERSION = 17
 

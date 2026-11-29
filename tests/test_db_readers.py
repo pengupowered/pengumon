@@ -45,3 +45,19 @@ async def test_a_read_nested_in_a_read_of_the_same_task_does_not_wait_for_itself
     async with repo.read() as outer:
         await outer.execute("SELECT 1")
         assert await asyncio.wait_for(_count_incidents(repo), 2) == 0
+
+
+async def test_every_reader_connection_has_the_larger_page_cache(repo):
+    """The 30 to 180 day charts group more than the default 2 MB cache holds and spilled temp files to disk; the cache
+    is 8 MB (db/core.py CACHE_SIZE_KIB) on each of the reader connections, not only on the writer."""
+    from pengumon.db.core import CACHE_SIZE_KIB
+    inside = asyncio.Barrier(READERS)
+
+    async def cache_size():
+        async with repo.read() as db:
+            await inside.wait()  # all READERS sessions are open together, so each holds its own connection
+            async with db.execute("PRAGMA cache_size") as cursor:
+                return (await cursor.fetchone())[0]
+
+    sizes = await asyncio.gather(*(cache_size() for _ in range(READERS)))
+    assert sizes == [CACHE_SIZE_KIB] * READERS == [-8192] * READERS

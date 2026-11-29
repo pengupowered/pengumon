@@ -6,19 +6,22 @@ upstream, not here. This module declares what is specific to Pengumon and re-exp
 app imports.
 """
 
+import html
+from types import SimpleNamespace
+
 from fastapi import HTTPException, Request
 
 from pengumon import paths
-from pengumon.access.tls import tls_files, tls_requested
 from pengumon._vendor.homeguard.security import (
     AppProfile,
     CacheRule,
     FileSessionStore,
     LoginThrottle,
-    SecurityMiddleware,
+    READER_REFUSED,
     ViewerPolicy,
     can_edit,
     check_token_hash,
+    client_key,
     confirm_token,
     hash_token,
     host_allowed,
@@ -28,6 +31,7 @@ from pengumon._vendor.homeguard.security import (
     session_status,
 )
 from pengumon._vendor.homeguard.security import SecurityConfig as _BaseConfig
+from pengumon._vendor.homeguard.security import SecurityMiddleware as _BaseMiddleware
 from pengumon._vendor.homeguard.security import rate_limit as _rate_limit
 from pengumon.observability import get_logger
 from pengumon.observability.telemetry import api_rate_limited
@@ -35,13 +39,29 @@ from pengumon.observability.telemetry import api_rate_limited
 _log = get_logger("pengumon.security")
 
 
+def require_editor(request: Request, detail: str) -> None:
+    """For a route that only someone who may change settings can use (a backup, the storage figures, a kept version).
+    The viewer policy's deny list is the first check and the middleware answers it; this is the second, and answers the
+    same way, whichever route: 401 `detail` for a viewer, who would get in by signing in with the password, and 403 for
+    the read token, which can never do it. (The dashboard goes to its sign-in page only on the middleware's 401, which
+    carries a WWW-Authenticate header; this one has none, so a stray call does not move the page.)"""
+    if can_edit(request):
+        return
+    if (request.scope.get("homeguard") or {}).get("auth") == "reader":
+        raise HTTPException(status_code=403, detail=READER_REFUSED)
+    raise HTTPException(status_code=401, detail=detail)
+
+
 def rate_limit(name: str, calls: int, per_seconds: float):
-    """homeguard's rate limit as a FastAPI dependency, that counts each refusal (by bucket name: never by client)."""
+    """homeguard's rate limit as a FastAPI dependency, that counts each refusal (by bucket name: never by client).
+    Clients are counted by `client_key`: an IPv6 client by its /64, so rotating addresses inside one gets no new bucket
+    (homeguard's own limit counts the raw address; it only reads `request.client.host`, so it gets that key as the host.
+    Move this upstream into homeguard's rate_limit when it is next vendored)."""
     inner = _rate_limit(name, calls, per_seconds)
 
     async def dependency(request: Request):
         try:
-            await inner(request)
+            await inner(SimpleNamespace(client=SimpleNamespace(host=client_key(request.client.host if request.client else None))))
         except HTTPException as e:
             if e.status_code == 429:
                 api_rate_limited.add(1, {"bucket": name})
@@ -53,8 +73,8 @@ def rate_limit(name: str, calls: int, per_seconds: float):
 
 __all__ = ["CSP", "PROFILE", "PUBLIC_PATHS", "SESSION_COOKIE", "SESSIONS_PATH", "VIEWER_POLICY", "FileSessionStore",
            "LoginThrottle", "SecurityConfig", "SecurityMiddleware", "can_edit", "check_token_hash", "confirm_token",
-           "hash_token", "host_allowed", "origin_allowed", "rate_limit", "read_token_digest", "reset_rate_limits",
-           "session_cookie", "session_status", "tls_files", "tls_requested"]
+           "hash_token", "host_allowed", "origin_allowed", "rate_limit", "read_token_digest", "require_editor", "reset_rate_limits",
+           "session_cookie", "session_status"]
 
 # Kept in one place. No inline scripts or handlers anywhere (the dashboard delegates events), so script-src
 # stays strict; 'self' in connect-src covers the same-origin websocket in current browsers. The dashboard has
@@ -77,7 +97,7 @@ PUBLIC_PATHS = ("/api/health", "/login", "/favicon.ico")
 # dashboard (the page, every GET of the API, /metrics and the live socket, which is receive-only for them) but change
 # nothing: every POST/PUT/DELETE/PATCH needs the token, and so do the reads below, which give away more than the
 # dashboard shows (the path and the settings as files to import elsewhere, a backup of the whole database; anything under a device's credentials). Client names, IP and
-# MAC addresses are masked for viewers in the clients API itself (api/clients.py privacy_mode).
+# MAC addresses are masked for viewers in the clients API itself (clients/privacy.py privacy_mode).
 # The same policy says what the read token (Settings > Sign-in, pengumon.access) may do, whether or not viewing is on:
 # what a viewer may, plus POST /mcp (the read-only MCP endpoint is a POST). It is never `can_edit`, so it sees what a
 # viewer sees (client details masked).
@@ -127,3 +147,44 @@ def session_cookie(cfg: _BaseConfig) -> str:
     set the password (pengumon.access): it must not be locked out by its own choice."""
     return (f"{cfg.PROFILE.cookie_name}={cfg.issue_session()}; Path=/; HttpOnly; SameSite=Strict; "
             f"Max-Age={cfg.session_max_age_seconds}" + ("; Secure" if cfg.cookie_secure else ""))
+
+
+def _host_page(host: str) -> bytes:
+    """The page a browser gets when it reached Pengumon under a name that is not allowed. The name is the visitor's own
+    Host header, so it is escaped and cut short: nothing a request sends can add markup to the page."""
+    name = html.escape(host[:80], quote=True)
+    return (
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<title>Pengumon: this address is not allowed</title></head>\n"
+        "<body style=\"font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5\">\n"
+        "<h1>Pengumon does not know this address</h1>\n"
+        f"<p>You opened Pengumon as <strong>{name}</strong>. Pengumon only answers to names it has been told about "
+        "(this protects it against web pages that try to reach it through a name of their own). "
+        "IP addresses, <code>localhost</code> and names ending in <code>.local</code>, <code>.lan</code> or "
+        "<code>.home.arpa</code>, or with no dot, always work.</p>\n"
+        "<p>To allow this name, whoever runs Pengumon sets <code>PENGUMON_ALLOWED_HOSTS</code> to it and restarts "
+        "Pengumon. Several names are separated by commas, and a leading dot allows a name and everything under it, "
+        "for example <code>PENGUMON_ALLOWED_HOSTS=pengumon.example.net,.example.org</code>. "
+        "In a container, put the line in the <code>.env</code> file next to <code>compose.yaml</code> and run "
+        "<code>docker compose up -d</code> again; "
+        "for an installed service see <em>Opening the dashboard from other devices</em> in the install guide.</p>\n"
+        "<p>Or open Pengumon by its IP address instead.</p>\n"
+        "</body></html>\n"
+    ).encode()
+
+
+class SecurityMiddleware(_BaseMiddleware):
+    """The shared guards, with one change: a browser (a request that accepts HTML) that is refused for its Host header
+    gets a page that says what to do, not the bare JSON the API clients get. The vendored guard is not edited; its Host
+    check runs first for every path, so answering here, before it, refuses exactly the same requests (421)."""
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = self._headers(scope)
+            host = headers.get("host", "")
+            if "text/html" in headers.get("accept", "") and not host_allowed(host, self.cfg):
+                self.logger.warning(f"Rejected request with unexpected Host header: {host[:80]!r}")
+                return await self._respond(send, 421, _host_page(host), scope["path"],
+                                           content_type="text/html; charset=utf-8")
+        return await super().__call__(scope, receive, send)

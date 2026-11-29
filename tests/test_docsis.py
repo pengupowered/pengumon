@@ -9,12 +9,12 @@ from httpx import ASGITransport, AsyncClient
 
 from pengumon.db import migrations
 from pengumon.db.repository import DatabaseRepository
-from pengumon.db.schema import CREATE_DOCSIS_LOGS_INDEX, CREATE_DOCSIS_LOGS_TABLE, CREATE_DOCSIS_SIGNALS_TABLE
+from pengumon.db.migrations.frozen_ddl import CREATE_DOCSIS_LOGS_INDEX, CREATE_DOCSIS_LOGS_TABLE, CREATE_DOCSIS_SIGNALS_TABLE
 from pengumon.devices.registry import DeviceRegistry
 from pengumon.lines.docsis import DocsisHistory, line_sample
 from pengumon.main import app
 from pengumon.incidents.model import Incident
-from pengumon.lines.docsis_model import DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisSignalSnapshot
 from pengumon.reports.dossier import build_dossier
 
 from device_helpers import build_modem
@@ -196,7 +196,7 @@ async def test_migration_removes_existing_duplicate_log_rows(tmp_path, monkeypat
 
 def _tracked(tracker, ts, uncorrectables):
     from pengumon.lines.docsis import summarize
-    from pengumon.lines.docsis_model import DocsisChannel
+    from pengumon.capabilities.docsis import DocsisChannel
     channels = [DocsisChannel(channel_id=1, direction="downstream", frequency_mhz=600.0, power_dbmv=1.0,
                               snr_db=38.0, uncorrectables=uncorrectables)]
     return tracker.apply(summarize(channels, ts))
@@ -217,7 +217,7 @@ def test_upstream_channels_with_the_ids_of_downstream_ones_do_not_reset_their_er
     """Downstream and upstream channel ids are separate number spaces: a modem has downstream 1-32 and upstream 1-5.
     The upstream rows (no codewords) must not become the baseline of the downstream channels with the same id."""
     from pengumon.lines.docsis import DocsisErrorTracker, summarize
-    from pengumon.lines.docsis_model import DocsisChannel
+    from pengumon.capabilities.docsis import DocsisChannel
 
     def read(ts, ds1, ds2):
         channels = [DocsisChannel(channel_id=1, direction="downstream", frequency_mhz=600.0, power_dbmv=1.0,

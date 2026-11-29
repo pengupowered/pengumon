@@ -78,8 +78,10 @@ No other field is allowed.
 The tokens are the CSS custom properties of `static/tokens.css`; a theme gives new values for some of them. Everything on
 the page, canvas charts included, is drawn from these tokens, so a theme that sets them changes the whole page.
 
-**Required in every mode the theme has: every color token.** These are the tokens whose value in `tokens.css` is a
-color:
+**A built-in theme gives every color token in every mode it has; a custom theme may leave some out.** These are the
+tokens whose value in `tokens.css` is a color (a color a custom theme leaves out is the default theme's, so a custom theme
+keeps working when a later version adds a color token; it still must give a value of the right kind for every one it
+names):
 
 | Group | Tokens |
 |---|---|
@@ -484,6 +486,17 @@ A restyle may rely on what each standard view documents as its **hooks** below, 
 when it changes, or changes the themes that use them in the same commit (`grep -r '<hook>' static/themes`). Other
 class names of a standard view are its own and may change.
 
+Every card's header can hold `.src-chips` (`js/card-sources.js`): `button.src-chip` per device its data comes from (`.adds`
+when the device only adds a part: dashed), each with an icon and the device's name, and `#cardSourcePopover` (`.src-pop`:
+`.src-pop-t`, `.src-pop-lead`, `.src-pop-parts` of `li` with `.src-pop-part`, `.src-pop-kind`, `.src-pop-from`, and
+`.src-pop-acts`) that a chip opens.
+
+A reading the device would not give is a `button.gap-chip` (`js/gaps.js`) where its figure goes, `.gap-refused`,
+`.gap-absent` or `.gap-approximate` (after the figure), and it opens `#gapPopover` (`.src-pop.gap-pop`: `.gap-pop-why`,
+`.gap-pop-k`, `.gap-pop-fix`, `.gap-pop-since`, `.src-pop-acts`). In the Router view model a meter's `gap`, the clients'
+`gap` and a band's `gap` are the chip's model (`gapChip`: `{device, name, kind, word, title}`, or null); a theme view draws
+it with `gapChipHtml(gap)` or its own markup with `data-action="showGap" data-arg="<device>" data-arg2="<reading>"`.
+
 | Card | Hooks |
 |---|---|
 | every card | `.panel` (the frame: `.panel-h`, `.panel-t`, `.panel-m`, `.panel-tools`, `.panel-b`, `.panel-f`); a status as `.st-<level>`, which sets `--st` (its color) and `--st-bg` |
@@ -549,7 +562,7 @@ legend, a mode switch, the history views feeding the same model). Steps:
 `tests/test_themes.py` runs every folder through these, in each of its modes, with no new test to write
 (`pengumon/web/theme_checks.py` has the arithmetic):
 
-1. **The contract:** `theme.json` as above; every color token present; values of the right kind; a skin's selectors
+1. **The contract:** `theme.json` as above; every color token present (in a built-in theme); values of the right kind; a skin's selectors
    scoped; an effect with a default export `{start}` and no `requestAnimationFrame` or `setInterval`; the card views
    in `panels/` as in [Drawing a card](#how-a-theme-declares-views); a chart style in range.
 2. **Text contrast (WCAG 2 AA):** `--ink-1` and `--ink-2` 4.5:1 on `--bg`, `--surface-1`, `--surface-2` and
@@ -609,6 +622,10 @@ webhooks), so every browser has them, and are made by:
   translucent one);
 - **Import a theme file**: any `theme.json`; colors it lacks come from the standard theme, and what an own theme cannot
   have (fonts, shapes, effects) is left out, with a note that says so.
+
+A saved own theme that lacks a color (for instance because it was made before the page got that color) is not refused:
+the page and the API fill it from the standard theme of that mode each time they read it, and the log says so once. The
+saved theme itself is not rewritten, so it picks up a better default if the standard theme's color changes.
 
 An own theme has the id `custom-<name>`, colors (and any text sizes and corner radii a file brings, within the ranges)
 and nothing else: no skin, no effect, no card views, no chart style. The server checks every one on Save (`ThemeItem` in `pengumon/web/settings.py`:

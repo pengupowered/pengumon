@@ -244,7 +244,7 @@ export const steps = [
     await page.removeScriptToEvaluateOnNewDocument(identifier);
   }],
 
-  ["effects: digital rain falls, stops while the tab is hidden and with reduced motion, and the menu turns it off", async ({ click, eq, ok, page, pickLook, sleep, until }) => {
+  ["effects: digital rain falls, stops while the tab is hidden and with reduced motion, and the menu turns it off", async ({ click, eq, motion, MOTION, ok, page, pickLook, sleep, until }) => motion(async () => {
     const frame = () => page.evaluate(() => document.querySelector("#fxLayer canvas")?.toDataURL() ?? "");
     // the rain draws a few frames a second: wait up to 5 s for a frame other than `from` (a slow runner gets its time)
     const moves = async (from) => { for (let i = 0; i < 25; i++) { if ((await frame()) !== from) return true; await sleep(200); } return false; };
@@ -278,7 +278,7 @@ export const steps = [
     await until(() => !document.getElementById("themeMenu").hidden);
     ok("the menu says why", /reduced motion/.test(await page.$eval("#themeMenu", (m) => m.textContent)));
     await page.keyboard.press("Escape");
-    await page.emulateMediaFeatures([]);
+    await page.emulateMediaFeatures([MOTION]);
     await until(() => document.querySelector("#fxLayer canvas"));
     await click("#btnTheme");
     await until(() => !document.getElementById("themeMenu").hidden);
@@ -287,9 +287,9 @@ export const steps = [
     eq("off for this browser", await page.evaluate(() => localStorage.getItem("pengumon.effects")), "off");
     await pickLook(""); // the steps after this one start from the default theme
     await page.evaluate(() => localStorage.removeItem("pengumon.effects"));
-  }, { chromiumOnly: "page.emulateMediaFeatures is CDP only" }],
+  }), { chromiumOnly: "page.emulateMediaFeatures is CDP only" }],
 
-  ["an effect whose start() throws is stopped and does not break theme switching", async ({ eq, moduleUrl, ok, page, pickLook, sleep, until }) => {
+  ["an effect whose start() throws is stopped and does not break theme switching", async ({ eq, moduleUrl, motion, ok, page, pickLook, sleep, until }) => motion(async () => {
     // The rain effect may be in the browser's memory cache already (an earlier step ran it), which request interception does
     // not see; so the theme is pointed at an address of its own, and that one is answered with an effect that throws.
     await page.evaluate(async (themes) => { const { lookInfo } = await import(themes); lookInfo("digital-rain").effect += "?smoke-effect-boom"; }, await moduleUrl("themes.js"));
@@ -318,7 +318,7 @@ export const steps = [
       await pickLook("");
       await page.evaluate(async (themes) => { const { lookInfo } = await import(themes); const l = lookInfo("digital-rain"); l.effect = l.effect.replace("?smoke-effect-boom", ""); }, await moduleUrl("themes.js"));
     }
-  }, { chromiumOnly: "the effect module is swapped through request interception" }],
+  }), { chromiumOnly: "the effect module is swapped through request interception" }],
 
   ["card views: a switch between two themes that draw cards their own way shows the new theme's views from the moment the page takes the new theme (never the old view without its styles)", async ({ eq, page, pickLook, stubFetch, until }) => {
     // a fresh page, so the second theme's views have not been loaded by anything before the switch
@@ -800,7 +800,7 @@ export const steps = [
     await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
     const anim = await page.$eval("#statusPill .dot", (e) => getComputedStyle(e).animationName);
     eq("pill dot not animated", anim, "none");
-    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }, { name: "prefers-color-scheme", value: "light" }]);
+    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]); // (and the runs' reduced motion again)
   }, { chromiumOnly: "page.emulateMediaFeatures is CDP only" }],
 
   ["info buttons are marked up all over the page (the help popovers themselves are tested in each panel)", async ({ ok, page }) => {
@@ -1227,5 +1227,62 @@ export const steps = [
     await page.waitForFunction(() => window.__beforeReload === undefined && document.readyState === "complete", { timeout: 15000 });
     eq("Reload loads the page again, which asks the real server and shows no bar", await page.$eval("#updateBar", (e) => e.hidden), true);
     await pickLook("");
+  }],
+
+  ["formatDuration: one function for uptime and incidents, rounded once, so no minute shows 60 seconds and no hour 60 minutes", async ({ eq, moduleUrl, page }) => {
+    const got = await page.evaluate(async (url) => {
+      const { formatDuration } = await import(url);
+      const fine = (v) => formatDuration(v, { fine: true });
+      return { fine: [null, undefined, 0, 5, 59.4, 59.6, 60, 65, 119.7, 120, 3599.4, 3599.6, 3600, 3629, 3650, 7199.9, 90000].map(fine),
+        short: [null, 0, 45, 59.6, 60, 119, 119.7, 3599.6, 3600, 3720, 172799, 172800, 190800].map((v) => formatDuration(v)) };
+    }, await moduleUrl("format.js"));
+    eq("the fine shape (incidents)", got.fine.join("|"), "-|-|0s|5s|59s|1m 00s|1m 00s|1m 05s|2m 00s|2m 00s|59m 59s|1h 00m|1h 00m|1h 00m|1h 01m|2h 00m|25h 00m");
+    eq("the short shape (uptime, time connected)", got.short.join("|"), "-|0s|45s|1m|1m|1m|2m|1h 0m|1h 0m|1h 2m|47h 59m|2d 0h|2d 5h");
+  }],
+
+  ["api.js: the server's error as text, the sign-in rule only for a refused sign-in, and one 409 retry when a setting is saved", async ({ eq, moduleUrl, ok, page }) => {
+    const got = await page.evaluate(async (api, session, values) => {
+      const { detailText, request, getJson, ApiError } = await import(api);
+      const { refusedSignIn } = await import(session);
+      const { saveSettingValues, settingsValues } = await import(values);
+      const out = {};
+      out.detail = [detailText("Too bad", "x"), detailText([{ msg: "Value error, bad one" }, { msg: "worse" }], "x"), detailText([], "fallback"), detailText(undefined, "fallback"), detailText("", "fallback")];
+      const mk = (status, headers = {}) => new Response("{}", { status, headers });
+      out.signin = [refusedSignIn(mk(401, { "WWW-Authenticate": 'Bearer realm="x"' })), refusedSignIn(mk(401)), refusedSignIn(mk(403, { "WWW-Authenticate": 'Bearer realm="x"' })), refusedSignIn(mk(200))];
+      // a request that answers 422 (the stub is for this one address only; everything else goes on to the server)
+      const real = window.fetch;
+      const calls = [];
+      window.fetch = (url, opts = {}) => {
+        const path = new URL(String(url), location.href).pathname;
+        if (path === "/api/__api_test/422") return Promise.resolve(new Response(JSON.stringify({ detail: [{ loc: ["body", "x"], msg: "Value error, nope" }] }), { status: 422 }));
+        if (path === "/api/__api_test/html") return Promise.resolve(new Response("<html>proxy</html>", { status: 502 }));
+        if (path === "/api/settings" && opts.method === "PUT" && !window.__apiTestPut) { window.__apiTestPut = true; calls.push("PUT 409"); return Promise.resolve(new Response('{"conflicts":[]}', { status: 409 })); }
+        if (path === "/api/settings/values" || path === "/api/settings") calls.push(`${opts.method || "GET"} ${path}`);
+        return real(url, opts);
+      };
+      try {
+        const r = await request("/api/__api_test/422", { json: { a: 1 } });
+        out.r422 = [r.ok, r.status, detailText(r.detail, "fb")];
+        const h = await request("/api/__api_test/html");
+        out.html = [h.ok, h.status, JSON.stringify(h.data), h.detail === undefined];
+        try { await getJson("/api/__api_test/html"); out.thrown = "none"; } catch (e) { out.thrown = [e instanceof ApiError, e.message, e.status]; }
+        const key = "alerts.new_devices.follow_quiet_hours";
+        await (await import(values)).refreshSettingsValues();
+        calls.length = 0;
+        const res = await saveSettingValues({ [key]: settingsValues()[key] ?? true });
+        out.save = [res.ok, res.status, calls.join(", ")];
+      } finally {
+        window.fetch = real;
+        delete window.__apiTestPut;
+      }
+      return out;
+    }, await moduleUrl("api.js"), await moduleUrl("session.js"), await moduleUrl("settings-values.js"));
+    eq("detailText: a string, a list of messages, else the fallback", got.detail.join("|"), "Too bad|bad one · worse|fallback|fallback|fallback");
+    eq("only a 401 with Bearer realm sends the page to sign in", got.signin.join(), "true,false,false,false");
+    eq("a 422 list is read as text", JSON.stringify(got.r422), JSON.stringify([false, 422, "nope"]));
+    eq("a refused answer that is not JSON still answers (empty data, no detail)", JSON.stringify(got.html), JSON.stringify([false, 502, "{}", true]));
+    eq("getJson throws an ApiError, HTTP and the status", JSON.stringify(got.thrown), JSON.stringify([true, "HTTP 502", 502]));
+    ok(`saving a setting that was saved by someone else meanwhile reads the revision again and tries once more (${got.save[2]})`,
+      got.save[0] === true && got.save[2] === "GET /api/settings/values, PUT 409, GET /api/settings/values, PUT /api/settings");
   }],
 ];

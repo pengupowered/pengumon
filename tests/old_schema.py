@@ -1,7 +1,7 @@
 """Databases as older builds left them, for the migration tests that roll a database built by this build back to an
 older schema version and migrate it again."""
 
-from pengumon.db import legacy_samples
+from pengumon.db.migrations import frozen_samples as legacy_samples
 
 # The raw probe table back to its shape before schema v25 (latency and jitter in milliseconds as REAL), rows kept. Run
 # the statements in order, in one transaction, on a database of this build.

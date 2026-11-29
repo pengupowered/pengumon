@@ -144,7 +144,7 @@ export function parse(spec, text) {
 // ---------- the probe interval: the time the rules mean, and what the interval costs ----------
 
 // A number of seconds in words: "3 s", "90 s", "2.5 min", "1 h 5 min".
-export function secondsText(seconds) {
+function secondsText(seconds) {
   const s = Number(seconds);
   if (!(s >= 0)) return '';
   if (s < 120) return `${tidy(Math.round(s * 10) / 10)} s`;

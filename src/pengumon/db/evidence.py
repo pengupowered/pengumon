@@ -4,8 +4,8 @@ when the incident has closed and kept as long as the incident is.
 The shared tables (samples, rollup_10s, rollup_1m, device_samples, line_samples) are pruned by age, so an old incident
 would show less and less. `store_evidence` copies the rows its inspection window reads into incident_evidence_probes
 and incident_evidence_readings, once per incident (the incident_evidence row says it is done), and the inspector reads
-them first (analysis/incident.py). The window and its constants are the inspector's own (inspection_window,
-INSPECT_RAW_MAX_SECONDS, SNAPSHOT_PADDING_SECONDS), so they cannot drift apart.
+them first (incidents/inspector.py). The window and its constants are shared with it (incidents/window.py:
+inspection_window, INSPECT_RAW_MAX_SECONDS, SNAPSHOT_PADDING_SECONDS), so they cannot drift apart.
 
 What is kept: every probe of the window; when the window is longer than INSPECT_RAW_MAX_SECONDS, every probe of its
 first and last EVIDENCE_RAW_EDGE_SECONDS and 10-second buckets between (the hop table is exact either way: the episode
@@ -22,11 +22,10 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import aiosqlite
 
-from pengumon.analysis import incident as inspector
+from pengumon.incidents import window
 from pengumon.db.samples import DeviceSample, LineSample
 
 EVIDENCE_RAW_EDGE_SECONDS = 900  # raw probes kept at each end of a window longer than the inspector's raw limit
-RESOLUTIONS = ("raw", "mixed", "minute", "none")
 ROUTER, LINE = "router", "line"
 # An incident's evidence is written once nothing that belongs to it can arrive any more: the window's end, the
 # readings up to the padding (or the modem's poll interval, when there is none in the window) past it, and a margin
@@ -39,9 +38,9 @@ _ROUTER_FIELDS = ("status", "error_kind", "wan_rx_bytes", "wan_tx_bytes", "wan_r
 _LINE_FIELDS = ("technology", "status", "error_kind", "errors_total", "errors_recent", "summary", "detail")
 
 
-def settle_seconds(reach: float = inspector.SNAPSHOT_REACH_SECONDS) -> float:
+def settle_seconds(reach: float = window.SNAPSHOT_REACH_SECONDS) -> float:
     """How long after an incident's end its evidence is complete: `reach` is the modem's poll interval."""
-    return inspector.WINDOW_PADDING_SECONDS + max(inspector.SNAPSHOT_PADDING_SECONDS, reach) + SETTLE_MARGIN_SECONDS
+    return window.WINDOW_PADDING_SECONDS + max(window.SNAPSHOT_PADDING_SECONDS, reach) + SETTLE_MARGIN_SECONDS
 
 
 # --- writing -------------------------------------------------------------------------------------------------------
@@ -66,7 +65,7 @@ GROUP BY target, CAST(ts / 10 AS INTEGER)
 class ProbeCopy(NamedTuple):
     """How the probes of a window are copied out of `samples`: the raw copy (`{op}`: "<" or "<=" for the upper bound)
     and the 10-second buckets, both with the parameters (incident id, from, to). The v22 migration passes the SQL of
-    the table it met (db/legacy_samples.py)."""
+    the table it met (db/migrations/frozen_samples.py)."""
     raw: str
     slots: str
 
@@ -84,7 +83,7 @@ async def _copy_probes(db: aiosqlite.Connection, incident_id: int, window_start:
     """Copies the probes of the window; returns the resolution they give ("none": nothing was stored)."""
     copied = 0
     mixed = False
-    if window_end - window_start > inspector.INSPECT_RAW_MAX_SECONDS:
+    if window_end - window_start > window.INSPECT_RAW_MAX_SECONDS:
         # raw at both ends, 10-second slots between: whole slots, so the raw ends take the rest
         mid_lo = math.ceil((window_start + EVIDENCE_RAW_EDGE_SECONDS) / 10) * 10
         mid_hi = math.floor((window_end - EVIDENCE_RAW_EDGE_SECONDS) / 10) * 10
@@ -112,7 +111,7 @@ async def _copy_readings(db: aiosqlite.Connection, incident_id: int, window_star
     """The router's polls within SNAPSHOT_PADDING_SECONDS of the window and the modem's readings the inspector may show:
     those within the padding, or, for a device with none there, those within the poll interval `reach` (the nearest one
     is picked when the incident is read)."""
-    pad = inspector.SNAPSHOT_PADDING_SECONDS
+    pad = window.SNAPSHOT_PADDING_SECONDS
     async with db.execute(
         f"SELECT device_id, ts, {', '.join(_ROUTER_FIELDS)} FROM device_samples WHERE ts >= ? AND ts <= ?",
         (window_start - pad, window_end + pad),
@@ -123,7 +122,7 @@ async def _copy_readings(db: aiosqlite.Connection, incident_id: int, window_star
         "VALUES (?, ?, ?, ?, ?)",
         [(incident_id, ROUTER, r[0], r[1], _payload(r[2:], _ROUTER_FIELDS)) for r in rows],
     )
-    wide = max(reach, inspector.SNAPSHOT_REACH_SECONDS)
+    wide = max(reach, window.SNAPSHOT_REACH_SECONDS)
     async with db.execute(
         f"SELECT device_id, ts, {', '.join(_LINE_FIELDS)} FROM line_samples WHERE ts >= ? AND ts <= ? "
         "ORDER BY device_id, ts",
@@ -141,7 +140,7 @@ async def _copy_readings(db: aiosqlite.Connection, incident_id: int, window_star
 
 async def store_evidence(db: aiosqlite.Connection, incident_id: int, start_time: float, end_time: Optional[float],
                          duration_seconds: Optional[float], resolved: bool, *,
-                         reach: float = inspector.SNAPSHOT_REACH_SECONDS,
+                         reach: float = window.SNAPSHOT_REACH_SECONDS,
                          probe_copy: ProbeCopy = PROBE_COPY) -> Optional[str]:
     """Writes the evidence of one incident, inside the caller's transaction, unless it has some already. Returns the
     resolution written, None when there was a row. An incident with no probe left gets only its row (readings
@@ -149,7 +148,7 @@ async def store_evidence(db: aiosqlite.Connection, incident_id: int, start_time:
     async with db.execute("SELECT 1 FROM incident_evidence WHERE incident_id = ?", (incident_id,)) as cursor:
         if await cursor.fetchone() is not None:
             return None
-    win = inspector.inspection_window(start_time, end_time, duration_seconds, resolved)
+    win = window.inspection_window(start_time, end_time, duration_seconds, resolved)
     resolution = await _copy_probes(db, incident_id, win.window_start, win.window_end, probe_copy)
     if resolution != "none":
         await _copy_readings(db, incident_id, win.window_start, win.window_end, reach)
@@ -277,7 +276,7 @@ class EvidenceQueries:
             async with db.execute("SELECT COUNT(DISTINCT target) FROM incident_evidence_probes WHERE incident_id = ?",
                                   (incident_id,)) as cursor:
                 targets = (await cursor.fetchone())[0] or 1
-        width = max(math.ceil(span_seconds / inspector.INSPECT_MAX_POINTS), math.ceil(span_seconds * targets / HISTORY_ROW_CAP),
+        width = max(math.ceil(span_seconds / window.INSPECT_MAX_POINTS), math.ceil(span_seconds * targets / HISTORY_ROW_CAP),
                     unit)
         return math.ceil(width / unit) * unit
 
@@ -312,7 +311,7 @@ class EvidenceQueries:
             ) as cursor:
                 return [tuple(r) for r in await cursor.fetchall()]
 
-    async def write_incident_evidence(self, incident_id: int, reach: float = inspector.SNAPSHOT_REACH_SECONDS
+    async def write_incident_evidence(self, incident_id: int, reach: float = window.SNAPSHOT_REACH_SECONDS
                                       ) -> Optional[str]:
         """Writes the evidence of a resolved incident, in one transaction; the buffered probes are written first.
         Returns the resolution, None when it has some already or is not a resolved incident."""

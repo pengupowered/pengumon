@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from pengumon.capabilities import Capability, DriverError, PollResult, SystemReading, WanCounters
+from pengumon.capabilities import Capability, DriverError, Gap, PollResult, SystemReading, WanCounters
 from pengumon.drivers.common import CPU_MIN_INTERVAL_SECONDS, clean_text
 from pengumon.drivers.snmp_ber import COUNTER32, COUNTER64, INTEGER, TIMETICKS, Oid, SnmpClient, Value
 from pengumon.drivers.snmp_v3 import MAX_CONTEXT_NAME, MAX_USER_NAME, MIN_PASSWORD, Usm
@@ -25,6 +25,14 @@ from pengumon.observability import get_logger
 if TYPE_CHECKING:
     from pengumon.devices.settings import DeviceConfig
     from pengumon.secrets import Credentials
+
+# The card's "Not given" (Gap) for a reading the agent has no table for; the layout is found again every hour
+# (REDISCOVER_SECONDS), so tables turned on in the router's SNMP settings show up without a restart.
+NO_CPU = Gap("absent", "The router's SNMP agent reports no processor load (neither HOST-RESOURCES-MIB hrProcessorLoad "
+                       "nor the UCD-SNMP-MIB CPU counters).",
+             "Some routers add it when host resources are turned on in their SNMP settings.")
+NO_MEMORY = Gap("absent", "The router's SNMP agent reports no RAM (HOST-RESOURCES-MIB hrStorage).",
+                "Some routers add it when host resources are turned on in their SNMP settings.")
 
 
 def _oid(text: str) -> Oid:
@@ -202,9 +210,23 @@ def memory_pct(values: Dict[Oid, Value], ram: int, available: Optional[int],
 class SnmpDriver:
     name = "snmp"
     label = "SNMP device"  # what the device is, in the dashboard's words (devices.summary.device_label)
+    # How Settings > Add a device describes this kind (docs/devices.md, Supported devices: the status in short words)
+    picker = {
+        "order": 2,
+        "generic": True,
+        "icon": "service",
+        "models": "SNMP v2c or v3",
+        "gives": "Works with routers, switches and NAS boxes that have an SNMP agent switched on (v2c or v3).",
+        "gets": "Gives: WAN or uplink traffic, CPU, memory, model. No client list. Needs the community string (v2c) or the SNMPv3 login.",
+        "tested": "Lab emulation only (net-snmp 5.9.4). Best effort on real devices: none has been tried.",
+    }
     offers = frozenset({Capability.WAN_COUNTERS, Capability.ROUTER_SYSTEM})
     options_model = SnmpOptions
     url_schemes = ("snmp",)
+    # How the password travels: with version 2c it is the community, in clear text in every request; with SNMPv3 it
+    # only keys an HMAC (and the privacy password the encryption). A saved password is bound to these too
+    # (pengumon.secret_binding): a downgrade to 2c, or to a weaker level or protocol, is a new place.
+    place_options = ("version", "security_level", "auth_protocol", "priv_protocol")
     default_poll_seconds = 10.0  # one small GET per poll; 32-bit counters wrap after 34 s at 1 Gbit/s
     # the settings page's hint under the user name (devices.username)
     username_hint = "SNMPv3: the user name (with security level noAuthNoPriv it is set only here). Not used by SNMPv2c."
@@ -436,6 +458,11 @@ class SnmpDriver:
         if layout.ucd_cpu:
             cpu = self._ucd_cpu(values, restarted)
         mem = memory_pct(values, layout.ram, layout.available, layout.reclaimable) if layout.ram is not None else None
+        gaps = {}
+        if not layout.processors and not layout.ucd_cpu:
+            gaps["cpu"] = NO_CPU
+        if layout.ram is None:
+            gaps["mem"] = NO_MEMORY
         if cpu is None and mem is None:
             missing[Capability.ROUTER_SYSTEM] = ("the agent reports no processor load or RAM (HOST-RESOURCES-MIB "
                                                  "hrProcessorLoad, hrStorage)")
@@ -443,7 +470,7 @@ class SnmpDriver:
             readings[Capability.ROUTER_SYSTEM] = SystemReading(cpu_pct=cpu, mem_pct=mem, model=layout.model,
                                                                uptime_s=uptime // 100 if uptime is not None else None,
                                                                uptime_wrap_s=UPTIME_WRAP_SECONDS)
-        return PollResult(readings=readings, missing=missing)
+        return PollResult(readings=readings, missing=missing, gaps=gaps)
 
     async def read_wan_counters(self) -> Optional[WanCounters]:
         """The WAN counters alone, for a running speed test (Device.read_wan_counters, about once a second): one GET of

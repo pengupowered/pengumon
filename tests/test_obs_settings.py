@@ -8,7 +8,7 @@ import pytest
 import obs_helpers
 from obs_helpers import FakeTracer
 from pengumon.db.settings import SettingsConflict
-from pengumon.settings import preview as preview_module
+from pengumon.settings import rules_preview as preview_module
 from pengumon.settings.hub import Change, SettingsHub
 from pengumon.settings.manager import SecretsWriteFailed, SettingsInvalid
 

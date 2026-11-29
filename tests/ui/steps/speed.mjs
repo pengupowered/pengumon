@@ -61,13 +61,15 @@ export const steps = [
       ok("the next test", /^Next test in 1[12] h$/.test(await text(`${BODY} [data-v=next]`)));
       const used = await text(`${BODY} [data-v=usage]`);
       ok(`the data use against the limit (${used})`, /^\d[\d,]* MB of 2,000 MB this month$/.test(used));
-      // counted again here from the tests' own bytes (the server's clock is UTC in the container)
-      const counted = await page.evaluate(async () => {
+      // counted again here from the tests' own bytes: the month starts at midnight on the server's clock (its zone is the container's:
+      // UTC in the test image, a clock run's own in scripts/test-clock.sh; Node has the same TZ), which on the 1st is later than
+      // UTC's midnight in a zone west of it, and then the tests of 3 hours ago are last month's
+      const now = new Date();
+      const from = new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000;
+      const counted = await page.evaluate(async (since) => {
         const body = await (await fetch("/api/speedtests?hours=720&limit=500")).json();
-        const d = new Date();
-        const from = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;
-        return body.tests.filter((t) => t.ts >= from).reduce((a, t) => a + (t.bytes_down || 0) + (t.bytes_up || 0), 0) / 1e6;
-      });
+        return body.tests.filter((t) => t.ts >= since).reduce((a, t) => a + (t.bytes_down || 0) + (t.bytes_up || 0), 0) / 1e6;
+      }, from);
       eq("this month's MB match the tests' bytes", Number((used.match(/^[\d,]+/)[0]).replace(/,/g, "")), Math.round(counted));
       eq("the header names the provider", await text("#speedSummary"), "Cloudflare");
       eq("the newest test was good", await page.$eval("#speedCard", (c) => c.dataset.status), "good");

@@ -4,7 +4,7 @@ traffic per client and hour (traffic_hourly, traffic_apps)."""
 import aiosqlite
 
 from pengumon.db.migrations.common import columns
-from pengumon.db.schema import (
+from pengumon.db.migrations.frozen_ddl import (
     CREATE_DEVICE_EVENTS_INDEX, CREATE_DEVICE_EVENTS_TABLE, CREATE_TRAFFIC_APPS_INDEX, CREATE_TRAFFIC_APPS_TABLE,
     CREATE_TRAFFIC_HOURLY_TABLE, DEVICE_SAMPLES_V19_COLUMNS,
 )

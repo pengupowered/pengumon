@@ -21,6 +21,7 @@ import { quietKey, quietTargets, shortLabels } from '../../js/path.js';
 import standard from './view.js';
 import { everyWhileVisible } from '../../js/timers.js';
 import { fillRangeSelect, onRetentionChange, rangeOptions, retentionDays } from '../../js/ranges.js';
+import { getJson } from '../../js/api.js';
 
 const CELL = { ok: '', degraded: 'w', outage: 'c', busy: 'b', no_data: 'n' };
 const WORD = { ok: 'no loss', degraded: 'loss or a dead minute', outage: 'outage', busy: 'busy line (expected)', no_data: 'no data' };
@@ -122,7 +123,7 @@ export function fixture() {
   const names = { fx_router: 'Example router', fx_hop: 'Example hop 2', fx_dns: 'Example public DNS' };
   return present(data, {
     names: (id) => names[id], labels: { fx_router: 'Router', fx_hop: 'ISP hop 2', fx_dns: 'Internet' },
-    quiet: new Map([['fx_hop', { word: 'Ignores ping', why: 'Does not answer ping, but the hops after it do', strip: 'Ignores ping: the hops after it answer' }]])
+    quiet: new Map([['fx_hop', { word: 'No ping answer', why: 'Does not answer ping, but the hops after it do', strip: 'Doesn\'t answer ping — normal for some routers: the hops after it answer' }]])
   }, '24h');
 }
 
@@ -155,9 +156,7 @@ async function load() {
   const mine = ++seq;
   markWindow();
   try {
-    const res = await fetch(`/api/uptime?window=${win}&${zoneParams()}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const data = await getJson(`/api/uptime?window=${win}&${zoneParams()}`);
     if (mine === seq) renderStrips(data);
   } catch (e) {
     if (mine !== seq) return;

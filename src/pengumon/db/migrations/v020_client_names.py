@@ -2,7 +2,7 @@
 
 import aiosqlite
 
-from pengumon.db.schema import CREATE_CLIENT_NAMES_TABLE
+from pengumon.db.migrations.frozen_ddl import CREATE_CLIENT_NAMES_TABLE
 
 VERSION = 20
 

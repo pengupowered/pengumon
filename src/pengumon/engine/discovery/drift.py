@@ -40,6 +40,7 @@ from pengumon.engine.discovery.draft import address_key, diff_against, trim
 from pengumon.engine.discovery.engine import DiscoveryOptions, DiscoveryResult, discovery_trigger
 from pengumon.observability.telemetry import drift_checks, route_changes as route_change_count, tracer
 from pengumon.timeofday import next_wall_time, zone
+from pengumon.engine.discovery.repository_views import DriftRepository
 
 logger = logging.getLogger("pengumon.discovery")
 
@@ -134,7 +135,7 @@ def _reached(result: DiscoveryResult) -> bool:
 
 
 class DriftChecker:
-    def __init__(self, *, run: Run, paths: Paths, repository, jobs=None,
+    def __init__(self, *, run: Run, paths: Paths, repository: "DriftRepository", jobs=None,
                  notify: Optional[Callable[[List[str]], None]] = None, asn_lookup: bool = False,
                  settings: Any = None, timezone: Callable[[], str] = lambda: "UTC",
                  clock: Callable[[], float] = time.time, rng: Optional[random.Random] = None,

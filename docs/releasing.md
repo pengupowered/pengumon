@@ -24,6 +24,15 @@ Only the PyPI job and the two attestation jobs have `id-token: write`, and only 
 The jobs that download from the CI run also have `actions: read` (needed to read another run's artifacts). The CI
 artifacts are kept for 30 days, so a tag must follow the green `ci/` run within that time.
 
+## Which releases an upgrade is tested from
+
+CI upgrades this build from two published releases: the previous one (the newest release other than this version) and
+the oldest supported one, named in the one line of `scripts/oldest-supported-release` (now 0.25.2). It does so for the
+container image (`scripts/test-upgrade.sh`, the `upgrade` job) and for the install scripts on each OS (the `install`
+job). Raise that line when a release is no longer supported; a release whose image or install script cannot run any
+more (a download that is gone) must be raised past too. 0.25.0 and 0.25.1 were never published (the tags and the images
+start at 0.25.2), so 0.25.2 is the oldest 0.25 release.
+
 ## One-time setup (before the first tag)
 
 PyPI uses trusted publishing: no token or password exists anywhere. The steps, as the maintainer follows them:
@@ -37,10 +46,16 @@ PyPI uses trusted publishing: no token or password exists anywhere. The steps, a
 ## Cut a release
 
 1. On a feature branch, with the tests passing locally (`scripts/test.sh`, `scripts/test-ui.sh`).
+   That includes the contract snapshots (`tests/test_contracts.py`, `tests/contracts/`): the [compatibility
+   promise](compatibility.md) is only kept if every change to a snapshot in this release was a deliberate addition, so read
+   `git diff <last tag> -- tests/contracts` and check that nothing was removed or changed. A removed or renamed item must
+   instead be listed under "Deprecated" in the CHANGELOG (and keep working until the next major version). The same goes
+   for a change under "Security" that breaks something public: the entry says so.
 2. Bump the version in one place, `__version__` in `src/pengumon/__init__.py` (pyproject.toml reads it). Also change the
    image tag in `compose.release.yaml` (`tests/test_distribution.py` checks it).
 3. In `CHANGELOG.md`, move what is under `## [Unreleased]` into a new `## [X.Y.Z] - YYYY-MM-DD` section, leave
-   `[Unreleased]` empty, and update the two compare links at the bottom. Describe changes for people who run
+   `[Unreleased]` empty, and update the two compare links at the bottom. Check that every deprecation of a public name in this release (the compatibility promise) has an entry under
+   "Deprecated", and that nothing that 1.x promises was removed. Describe changes for people who run
    Pengumon, in plain words. `scripts/changelog-section.sh X.Y.Z` prints what the release notes will be.
 4. Commit (`chore: release X.Y.Z`, signed) as a single release commit.
 5. Push that commit to a candidate branch: `git push github HEAD:refs/heads/ci/release-X.Y.Z`. Wait for the CI run of

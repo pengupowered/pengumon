@@ -357,7 +357,8 @@ async def test_secret_slots_are_written_cleared_and_never_stored(tmp_path):
                         {"webhook.Alerts.url": "https://hooks.example.com/T0K3N", "webhook_header.alerts_auth": "Bearer s3",
                          "ntfy.url": "https://ntfy.example.com/my-topic", "ntfy.token": "tk_9"})
     states = manager.secret_states()
-    assert states["webhook.Alerts.url"] == {"set": True, "source": "secrets_file", "host": "hooks.example.com"}
+    assert states["webhook.Alerts.url"] == {"set": True, "source": "secrets_file", "host": "hooks.example.com",
+                                            "tag": manager.slot_tag("webhook.Alerts.url")}
     assert states["ntfy.token"] == {"set": True, "source": "secrets_file"}
     assert manager.secret_value("ntfy.url") == "https://ntfy.example.com/my-topic"
     assert manager.config.notifications.webhooks[0].url == "https://hooks.example.com/T0K3N"

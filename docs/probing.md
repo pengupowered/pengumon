@@ -183,6 +183,11 @@ or 60 seconds (the default is 1 s). A change applies at the next round, without 
 whatever their method (ping, TCP or HTTP), because Pengumon finds where a fault is by comparing hops probed at the same
 moment (router fine and ISP lost: the ISP).
 
+Within a round the probes start 25 ms apart, not all at once (all at once, some container runtimes' network proxies
+queue them and add about 0.2 ms to sub-millisecond LAN readings). On a path long enough that the last probe would start
+more than half way into the round (more than 20 hops and DNS lookups at 1 s) the gap shrinks to fit, so even a 64-hop
+path finishes its round in time.
+
 - **DNS lookups** have their own choice, **DNS lookups every**: the same choices, not shorter than the probe interval and
   a whole multiple of it (unset: every round). A lookup that is not due in a round is *not probed*: no sample, never
   counted as lost, and a DNS incident rule counts lookups, not rounds. When a change of the probe interval leaves the

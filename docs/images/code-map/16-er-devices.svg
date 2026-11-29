@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1300 880" width="1300" height="880" role="img" aria-labelledby="t d">
+<title id="t">Data model: device readings</title>
+<desc id="d">Entity-relationship sketch (internal, may change): the readings stored per device, their rollups, events and traffic.</desc>
+<rect x="0" y="0" width="1300" height="880" fill="#ffffff"/>
+<text x="20" y="28" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="17" text-anchor="start" fill="#1f2328" font-weight="700">Data model 3 of 3: device readings  (internal, may change)</text>
+<text x="20" y="47" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="12" text-anchor="start" fill="#4b5563">db/schema.py, db/devices.py, db/clients.py, db/traffic.py. device_id is the id of an item of the devices list (settings_items), by value</text>
+<rect x="30" y="100" width="420" height="202" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="30" y="100" width="420" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="240" y="117" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="240" y="130" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">device_samples</text>
+<text x="38" y="153" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK device_id  TEXT</text>
+<text x="38" y="168.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK ts  REAL</text>
+<text x="38" y="184" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">status, error_kind, error_message  TEXT</text>
+<text x="38" y="199.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">wan_rx_bytes, wan_tx_bytes  INTEGER</text>
+<text x="38" y="215" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">wan_rx_mbps, wan_tx_mbps  REAL</text>
+<text x="38" y="230.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">cpu_pct, mem_pct, cpu_temp_c  REAL</text>
+<text x="38" y="246" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">client_count, clients_online, clients_wired  INTEGER</text>
+<text x="38" y="261.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">clients_wifi_2g/5g/other  INTEGER</text>
+<text x="38" y="277" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">uptime_s, wan_link_mbps  INTEGER</text>
+<text x="38" y="292.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">model  TEXT</text>
+<rect x="30" y="400" width="420" height="124.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="30" y="400" width="420" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="240" y="417" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="240" y="430" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">device_rollup_1m</text>
+<text x="38" y="453" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK device_id  TEXT</text>
+<text x="38" y="468.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK minute  INTEGER</text>
+<text x="38" y="484" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">wan_rx_mbps_sum/_n/_max  REAL</text>
+<text x="38" y="499.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">cpu_pct_sum/_n/_max, mem_pct_*  REAL</text>
+<text x="38" y="515" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">clients_*_sum/_n  INTEGER</text>
+<rect x="30" y="560" width="420" height="93.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="30" y="560" width="420" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="240" y="577" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="240" y="590" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">device_rollup_15m</text>
+<text x="38" y="613" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK device_id  TEXT</text>
+<text x="38" y="628.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK quarter  INTEGER</text>
+<text x="38" y="644" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">(the same columns as the 1m rows)</text>
+<rect x="520" y="100" width="330" height="109" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="520" y="100" width="330" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="685" y="117" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="685" y="130" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">mesh_samples</text>
+<text x="528" y="153" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK device_id  TEXT</text>
+<text x="528" y="168.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK ts  REAL</text>
+<text x="528" y="184" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK node_id  TEXT</text>
+<text x="528" y="199.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">clients  INTEGER</text>
+<rect x="520" y="250" width="330" height="109" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="520" y="250" width="330" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="685" y="267" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="685" y="280" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">mesh_rollup_15m</text>
+<text x="528" y="303" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK device_id  TEXT</text>
+<text x="528" y="318.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK quarter  INTEGER</text>
+<text x="528" y="334" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK node_id  TEXT</text>
+<text x="528" y="349.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">clients_sum, clients_n, clients_max  INTEGER</text>
+<rect x="520" y="400" width="330" height="155.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="520" y="400" width="330" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="685" y="417" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="685" y="430" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">line_samples</text>
+<text x="528" y="453" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">device_id  TEXT</text>
+<text x="528" y="468.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">ts  REAL</text>
+<text x="528" y="484" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">technology  TEXT   (docsis)</text>
+<text x="528" y="499.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">status, error_kind, error_message  TEXT</text>
+<text x="528" y="515" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">errors_total, errors_recent  INTEGER</text>
+<text x="528" y="530.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">summary  TEXT</text>
+<text x="528" y="546" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">detail  TEXT (json channels)</text>
+<rect x="520" y="590" width="330" height="124.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="520" y="590" width="330" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="685" y="607" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="685" y="620" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">device_events</text>
+<text x="528" y="643" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK id  INTEGER</text>
+<text x="528" y="658.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">device_id  TEXT</text>
+<text x="528" y="674" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">ts  REAL</text>
+<text x="528" y="689.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">kind  TEXT</text>
+<text x="528" y="705" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">detail  TEXT</text>
+<rect x="910" y="100" width="360" height="124.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="910" y="100" width="360" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1090" y="117" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="1090" y="130" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">traffic_hourly</text>
+<text x="918" y="153" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK device_id  TEXT</text>
+<text x="918" y="168.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK hour  INTEGER</text>
+<text x="918" y="184" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK client  TEXT</text>
+<text x="918" y="199.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">up, down  INTEGER</text>
+<text x="918" y="215" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">read_at  REAL</text>
+<rect x="910" y="260" width="360" height="124.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="910" y="260" width="360" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1090" y="277" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="1090" y="290" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">traffic_apps</text>
+<text x="918" y="313" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">device_id, client  TEXT</text>
+<text x="918" y="328.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">day  TEXT</text>
+<text x="918" y="344" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">window_end  INTEGER</text>
+<text x="918" y="359.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">read_at  REAL</text>
+<text x="918" y="375" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">apps  TEXT (json)</text>
+<rect x="910" y="420" width="360" height="124.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="910" y="420" width="360" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1090" y="437" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="1090" y="450" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">traffic_app_hours</text>
+<text x="918" y="473" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK device_id  TEXT</text>
+<text x="918" y="488.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK client  TEXT</text>
+<text x="918" y="504" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK window_end  INTEGER</text>
+<text x="918" y="519.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">read_at  REAL</text>
+<text x="918" y="535" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">apps  TEXT (json)</text>
+<rect x="910" y="590" width="360" height="93.5" fill="#ffffff" stroke="#3d5170" stroke-width="1.3"/>
+<rect x="910" y="590" width="360" height="37" fill="#e6eefb" stroke="#3d5170" stroke-width="1.3"/>
+<text x="1090" y="607" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#4b5563">«table»</text>
+<text x="1090" y="620" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="13" text-anchor="middle" fill="#1f2328" font-weight="700">settings_items</text>
+<text x="918" y="643" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK list  TEXT   ('devices')</text>
+<text x="918" y="658.5" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">PK id  TEXT   (= device_id)</text>
+<text x="918" y="674" font-family="Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace" font-size="11" text-anchor="start" fill="#1f2328">config  TEXT (json)</text>
+<polyline points="240,302 240,400" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="234.5,389 240,400 245.5,389" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="248" y="354" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">summed per minute</text>
+<polyline points="240,524.5 240,560" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="234.5,549 240,560 245.5,549" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="248" y="545.2" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">summed per quarter hour</text>
+<polyline points="685,209 685,250" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<polyline points="679.5,239 685,250 690.5,239" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="693" y="232.5" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">summed per quarter hour</text>
+<polygon points="30,790 1259,790 1270,801 1270,849 30,849" fill="#fff8d6" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<polyline points="1259,790 1259,801 1270,801" fill="#f1e49a" stroke="#b59f33" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="39" y="808" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">device_id is the id of a device in the devices list (settings_items, list 'devices'). There is no table of devices:</text>
+<text x="39" y="823" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">a device that is removed keeps its history until retention prunes it (a warning names the orphans at start).</text>
+<text x="39" y="838" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328">Dashed arrows: rollup rows derived from the raw rows (db/devices.py, db/clients.py). line_samples has no rollup: the modem's readings are kept raw.</text>
+<polyline points="1090,590 1090,544.5" fill="none" stroke="#374151" stroke-width="1.3" stroke-linejoin="round"/>
+<line x1="1084" y1="582" x2="1096" y2="582" stroke="#374151" stroke-width="1.4"/>
+<line x1="1084" y1="578" x2="1096" y2="578" stroke="#374151" stroke-width="1.4"/>
+<line x1="1090" y1="555.5" x2="1096" y2="544.5" stroke="#374151" stroke-width="1.3"/>
+<line x1="1090" y1="555.5" x2="1090" y2="544.5" stroke="#374151" stroke-width="1.3"/>
+<line x1="1090" y1="555.5" x2="1084" y2="544.5" stroke="#374151" stroke-width="1.3"/>
+<text x="1098" y="570.2" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui, -apple-system, sans-serif" font-size="11" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">device_id = id</text>
+</svg>

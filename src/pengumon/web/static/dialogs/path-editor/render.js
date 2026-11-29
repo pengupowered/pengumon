@@ -7,7 +7,7 @@ import { cleanName } from '../../js/path.js';
 import { DEVICE_ROLES, ROLE_EFFECT, ROLE_HINT, ROLE_WORD, ROLES } from '../../js/roles.js';
 import { deviceLabel } from '../../js/device-text.js';
 import { deviceStatus } from '../../js/device-status.js';
-import { IGNORES_PING, IGNORES_PING_WHY, IGNORES_PROBE, NO_IPV6, NO_IPV6_WHY, NO_PINGS_WHY, shortLabels } from '../../js/path.js';
+import { IGNORES_PING_LINE, IGNORES_PING_WHY, IGNORES_PROBE, NO_IPV6, NO_IPV6_WHY, NO_PINGS_WHY, shortLabels } from '../../js/path.js';
 import { settingsValues, val } from '../../js/settings-values.js';
 import { state } from '../../js/state.js';
 import { canEdit } from '../../js/view-only.js';
@@ -52,7 +52,7 @@ function measurement(h) {
       return { level: 'unknown', html: `No reply · ${escapeHtml(IGNORES_PROBE.word.toLowerCase())} (not counted as an outage)`, title: IGNORES_PROBE.why, word: 'No reply' };
     }
     if (t.enabled !== false && t.ignores_ping === true) {
-      return { level: 'unknown', html: `No reply · ${escapeHtml(IGNORES_PING.toLowerCase())} (not counted as an outage)`, title: IGNORES_PING_WHY, word: 'No reply' };
+      return { level: 'unknown', html: `No reply · ${escapeHtml(IGNORES_PING_LINE)}, not counted as an outage`, title: IGNORES_PING_WHY, word: 'No reply' };
     }
     if (!t.sent) return { level: 'unknown', html: 'Waiting for the first probe', word: '…' };
     const { ms, loss } = figureOf(t);

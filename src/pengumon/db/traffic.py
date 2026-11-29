@@ -182,6 +182,7 @@ class TrafficQueries:
         """((ts, uptime_s), (ts, wan_link_mbps)) of the device's newest poll that read each, or None for one never read:
         what the device events compare the first reading after a start with."""
         out = []
+        await self.flush_device_samples()
         async with self._db.read() as db:
             for column in ("uptime_s", "wan_link_mbps"):
                 async with db.execute(

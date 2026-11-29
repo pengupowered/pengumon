@@ -6,7 +6,7 @@
 import { escapeHtml } from '../../js/escape.js';
 import { localFormat } from '../../js/clock.js';
 import { canon } from './model.js';
-import { detailText } from './problems.js';
+import { detailText, request } from '../../js/api.js';
 import { S, valueOf } from './store.js';
 
 const RULE_KEYS = /^(classifier\.|alerts\.|line\.(down|up)_mbps$)/;
@@ -20,6 +20,9 @@ function ruleValues() {
 export const hasRules = () => Object.keys(ruleValues()).length > 0;
 export const shown = () => hasRules() || !!P.job || !!P.error || P.running || P.canceled;
 const stale = () => !!P.job && P.sent !== canon(ruleValues());
+
+// The server drops a job nobody wants any more.
+const dropJob = (id) => request(`/api/settings/preview/${id}`, { method: 'DELETE', parse: false }).catch(() => {});
 
 const retention = () => Number(valueOf('database.retention_days')) || 7;
 export const defaultDays = () => Math.min(7, retention());
@@ -107,9 +110,9 @@ async function poll(seq) {
     await new Promise((r) => { P.timer = setTimeout(r, 700); });
     if (seq !== P.seq) return;
     try {
-      const res = await fetch(`/api/settings/preview/${P.id}`, { cache: 'no-store' });
+      const res = await request(`/api/settings/preview/${P.id}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
-      const job = await res.json();
+      const job = res.data;
       if (seq !== P.seq) return; // stopped or run again while the answer came
       P.job = job;
     } catch (e) {
@@ -144,18 +147,15 @@ export async function runPreview(daysText) {
   const seq = ++P.seq;
   render();
   try {
-    const res = await fetch('/api/settings/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values, days }) });
+    const res = await request('/api/settings/preview', { json: { values, days } });
     if (seq !== P.seq) { // canceled while the job was being made: this run's answer is not wanted, and its job is dropped
-      if (res.ok) res.json().then((j) => fetch(`/api/settings/preview/${j.id}`, { method: 'DELETE' })).catch(() => {});
+      if (res.ok) dropJob(res.data.id);
       return;
     }
     if (res.status === 429) throw new Error('Another preview is running. Try again in half a minute.');
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(detailText(body.detail, `The preview was refused (${res.status}).`));
-    }
-    const made = await res.json();
-    if (seq !== P.seq) { fetch(`/api/settings/preview/${made.id}`, { method: 'DELETE' }).catch(() => {}); return; }
+    if (!res.ok) throw new Error(detailText(res.detail, `The preview was refused (${res.status}).`));
+    const made = res.data;
+    if (seq !== P.seq) { dropJob(made.id); return; }
     P.id = made.id;
   } catch (e) {
     if (seq !== P.seq) return;
@@ -179,7 +179,7 @@ export function stopPreview() {
   P.sent = null;
   P.days = null;
   P.canceled = false;
-  if (id) fetch(`/api/settings/preview/${id}`, { method: 'DELETE' }).catch(() => {});
+  if (id) dropJob(id);
 }
 
 // The Cancel button: stop the replay (the server drops the job) and keep the panel, with the days typed.

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from pengumon.engine.classifier_settings import ClassifierConfig
-from pengumon.db.repository import DatabaseRepository
+from pengumon.engine.classifier.repository_views import TrackerRepository
 from pengumon.engine.classifier.verdict import Verdict
 from pengumon.engine.load import LoadReading
 from pengumon.incidents.model import Incident
@@ -41,7 +41,7 @@ class IncidentTracker:
     round's verdict (still from the episode's start): loss is never a spike, and the episode is counted once.
     """
 
-    def __init__(self, config: ClassifierConfig, repository: Optional[DatabaseRepository] = None):
+    def __init__(self, config: ClassifierConfig, repository: Optional[TrackerRepository] = None):
         self.config = config
         self.repository = repository
         self.active_incident: Optional[Incident] = None

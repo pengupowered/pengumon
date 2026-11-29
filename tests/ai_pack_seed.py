@@ -9,7 +9,8 @@ import time
 from types import SimpleNamespace
 from typing import Dict, List, Optional, Tuple
 
-from pengumon.db.schema import UPSERT_ROLLUP_10S_FROM_SAMPLES, UPSERT_ROLLUP_15M_FROM_1M, sample_cms
+from pengumon.db.migrations.frozen_ddl import UPSERT_ROLLUP_15M_FROM_1M
+from pengumon.db.schema import UPSERT_ROLLUP_10S_FROM_SAMPLES, sample_cms
 from pengumon.engine.prober_settings import DnsProbeConfig
 from pengumon.incidents.model import Incident
 from pengumon.models.probes import ProbeSample

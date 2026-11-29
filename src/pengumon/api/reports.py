@@ -16,7 +16,7 @@ from typing import Annotated, Any, Awaitable, Callable, Hashable, Literal, Optio
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from pengumon.api.common import StateDep, json_response
+from pengumon.api.common import StateDep, json_response, require_repository
 from pengumon.engine.path_rules import ignoring_ping_ids
 from pengumon.observability.telemetry import ai_pack_exports, api_rate_limited
 from pengumon.reports.common import pack_building
@@ -24,7 +24,7 @@ from pengumon.reports.loss_grid import build_loss_grid
 from pengumon.reports.reliability import build_report
 from pengumon.reports.spikes import spike_summary
 from pengumon.reports.uptime import build_uptime
-from pengumon.preview import from_request, preview_config, viewer_registry
+from pengumon.devices.preview import from_request, preview_config, viewer_registry
 from pengumon.security import rate_limit
 from pengumon.timeofday import viewer_zone
 
@@ -62,8 +62,7 @@ async def get_reliability_report(
 ):
     """Per-day availability per hop, incidents by cause (expected ones excluded) and the worst hours of the day (the
     hops that ignore ping and the hops removed from the path left out, as in the loss grid)."""
-    if not state.repository:
-        raise HTTPException(status_code=503, detail="Repository not initialized")
+    require_repository(state)
     zone, ignoring = viewer_zone(state.config, tz, tz_offset_minutes)[0], ignoring_ping_ids(state.prober)
     return await _kept(state, request, ("report", days, zone, frozenset(ignoring)),
                        lambda: build_report(state.repository, state.config, days, tz=zone, ignoring=ignoring))
@@ -82,8 +81,7 @@ async def get_loss_grid(
     when each cell begins (day_starts, hour_starts) and the zone used. Up to 31 days only; more are folded into 7 rows,
     Monday to Sunday (`fold: "weekday"`, `days` the number asked), each hour the sum of that weekday-hour over the window
     (up to the probe retention; 3650 at most)."""
-    if not state.repository:
-        raise HTTPException(status_code=503, detail="Repository not initialized")
+    require_repository(state)
     zone, ignoring = viewer_zone(state.config, tz, tz_offset_minutes)[0], ignoring_ping_ids(state.prober)
     return await _kept(state, request, ("loss-grid", days, zone, frozenset(ignoring)),
                        lambda: build_loss_grid(state.repository, days, tz=zone, ignoring=ignoring))
@@ -101,8 +99,7 @@ async def get_uptime(
     90d: calendar days; all: the whole probe retention, from the oldest stored probe, in calendar days up to 90 days
     and in local weeks beginning Monday beyond; `cell` says which: "15m", "day" or "week") of ok, degraded, outage, busy (explained by line load) or no_data, plus the availability over the
     window. From the rollups; each block's start and end (bounds) and the zone used."""
-    if not state.repository:
-        raise HTTPException(status_code=503, detail="Repository not initialized")
+    require_repository(state)
     zone = viewer_zone(state.config, tz, tz_offset_minutes)[0]
     return await _kept(state, request, ("uptime", window, zone),
                        lambda: build_uptime(state.repository, state.config, window, tz=zone))
@@ -125,8 +122,7 @@ async def get_latency_spikes(
     (`days` N: 24 * N hours, and it wins), ending now: the count (expected ones left out, counted in `expected`), the
     split by stage, and the count per local calendar day (the first and last `partial`, with the `hours` they hold).
     Days in the zone of /api/report. Kept and rate limited like the report (docs/api.md)."""
-    if not state.repository:
-        raise HTTPException(status_code=503, detail="Repository not initialized")
+    require_repository(state)
     seconds = (days * 24 if days is not None else hours) * 3600
     zone = viewer_zone(state.config, tz, tz_offset_minutes)[0]
 
@@ -155,8 +151,7 @@ async def get_ai_pack(
     ask for any level, Full included. Rate limited (6 a minute) and one build at a time (429 while another runs).
     Times are in the zone set in Settings (general.timezone), else in `tz`, else at `tz_offset_minutes`, else UTC; a
     `tz` the server does not know is ignored."""
-    if not state.repository:
-        raise HTTPException(status_code=503, detail="Repository not initialized")
+    require_repository(state)
     if (scope == "incident") != (incident_id is not None):
         raise HTTPException(status_code=422, detail="incident_id goes with scope=incident, and only with it")
     if incident_id is not None and await state.repository.get_incident_by_id(incident_id) is None:
@@ -166,7 +161,7 @@ async def get_ai_pack(
         raise HTTPException(status_code=429, detail="Another pack is being built; try again in a few seconds")
     from pengumon.reports.contributions import build_ai_pack  # imported when asked: nothing loads without it
 
-    preview = from_request(request)  # this browser's preview without a device (pengumon.preview)
+    preview = from_request(request)  # this browser's preview without a device (pengumon.devices.preview)
     config = preview_config(state.config, preview)
     async with pack_building:
         pack = await build_ai_pack(

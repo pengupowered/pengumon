@@ -7,7 +7,8 @@ does, after the same rules, so you can use either, both, or several webhooks:
   [When alerts go out](#when-alerts-go-out));
 - an announced incident resolves;
 - one of your [own apps](services.md) has failed for `notify_after_seconds`, and when it answers again;
-- your network path changed ([discovery](discovery.md)).
+- your network path changed ([discovery](discovery.md));
+- a device Pengumon has not seen before joins the network, or an unmarked one comes back ([`device_new`](#device_new)).
 
 Delivery runs in a background task with a timeout (5 s, `timeout_seconds`). A failed delivery is retried once after
 2 seconds when the cause looks temporary (timeout, connection error, HTTP 429 or 5xx) and then logged as
@@ -18,21 +19,24 @@ is often part of it) or a header value.
 
 Add webhooks on the **Settings** page (Alerts, Channels): name, URL, format, headers and timeout. The settings are shown below as YAML,
 the syntax that **Settings > Export** writes and **Import** reads. A `config.yaml` is read only for a one-time import on
-the first start of 0.21; after that, edits to it are ignored (see [configuration.md](configuration.md)).
+the first start; after that, edits to it are ignored (see [configuration.md](configuration.md)).
 
 ```yaml
 notifications:
   public_url: "http://pengumon.example:8000"   # optional: where people open the dashboard (http or https, no query)
   webhooks:
-    - name: "home-assistant"            # optional: shown in the Alerts dialog and the log
+    - id: home_assistant                # optional: 1-64 letters, digits, "_" or "-"; made from the name when left out
+      name: "home-assistant"            # optional: shown in the Alerts dialog and the log
       url: "http://homeassistant.lan:8123/api/webhook/pengumon-alerts"
       format: json                      # json (default), slack or discord
       headers:                          # optional
         Authorization: "secret:ha_token"
-      timeout_seconds: 5                # optional
+      timeout_seconds: 5                # optional; above 0, up to 60 (default 5)
 ```
 
-- `url` must be `http` or `https` and carry no `user:password@`; put credentials in `headers`. Redirects are followed
+- `url` must be `http` or `https` and carry no `user:password@`; put credentials in `headers`. It may not be a
+  link-local address (169.254.x.x, `fe80::`, the cloud metadata service); this computer's own `127.0.0.1` is fine, for a
+  Home Assistant or ntfy on the same computer ([security.md](security.md#what-webhooks-and-service-checks-can-reach)). Redirects are followed
   only within the same host (at most 3); one to another host fails the delivery, and so does one from `https` to plain `http` (the header secrets would go out in clear). `http` to `https` on the same host and port is followed.
 - A header value is sent as written, or, when it is `secret:<name>`, replaced by the secret `<name>`, looked up in
   this order: the environment variable `PENGUMON_WEBHOOK_SECRET_<NAME>` (upper case, other characters as `_`), the file
@@ -40,13 +44,30 @@ notifications:
   (`{"webhooks": {"ha_token": "Bearer ..."}}`, keep it mode 0600). `docker-compose.yml` passes none of the secret
   variables on, so use the secrets file or a secret mount. A webhook whose secret cannot be found is not used, and
   the log names the webhook and the secret (never a value).
+- **A header secret goes only to the webhooks it was typed for, at their whole URLs** (another path or query on the
+  same server can belong to someone else). Typed in a webhook's header box, it goes to that webhook (and to a webhook
+  added or changed in the same Save), not to every webhook that names it; the row lists the webhooks it goes to, and
+  the save warns about one that names it but will not get it. Another webhook that names it, or any change of that
+  webhook's URL, needs the secret typed again in its box: Settings > Alerts says so under the header, and nothing is
+  saved until it is. A secret from `PENGUMON_WEBHOOK_SECRET_<NAME>` or `/run/secrets` goes only to the webhooks and URLs
+  on record (where it was named at the first start of this version); its header row says "not sent here yet" for
+  another one, and **Confirm** there, typing the same value, sends it there too. Neither a restart nor a new value moves
+  it, and a wrong value is refused and counted. Removing a webhook leaves it no place: added back, it needs the secret
+  again. With a password set, sending a header secret to another webhook, or replacing it, needs the current password. Without this, anyone who may change settings could add a webhook of their own that
+  names your secret and press Send test ([security.md](security.md#stored-secrets-go-only-where-they-were-entered)).
 - Names must be unique. `public_url` is the "link" of a `json` message and a last line of Slack and Discord messages;
   without it there is no link.
 - The URL and the secret header values are entered on the Settings page. They are kept in
   `data/secrets.json` (`webhook_urls.<id>` and `webhooks.<name>`), never shown again, and a webhook added, changed
   or removed there is in use at once, without a restart. A webhook with no URL set is not used.
 - The ntfy topic address and token are the secrets `ntfy.url` and `ntfy.token` (`PENGUMON_NOTIFY_URL` and
-  `PENGUMON_NOTIFY_TOKEN` still win when set and not empty).
+  `PENGUMON_NOTIFY_TOKEN` still win when set and not empty). The token goes only to the server it was typed for: a new
+  address on another server removes it unless you type it again with the address (a new topic on the same server
+  keeps it). `PENGUMON_NOTIFY_TOKEN` goes only to the ntfy servers it was used at; a new one gets it when you type the
+  same token in its box.
+- With a password set, adding a webhook, giving one a new URL, setting a new ntfy address, or changing `public_url`
+  (every alert's link) also needs the current password: Settings asks for it in a small bar above Save. Removing one
+  asks nothing.
 
 The **Alerts** dialog lists every configured channel (name, format and host; no path, query or header) and **Send
 test** sends one message through all of them and shows what each answered. The same is `GET /api/notifications` and
@@ -66,6 +87,9 @@ alerts:
     start: "22:00"             # in general.timezone; may be later than end, which crosses midnight
     end: "07:00"
     critical_still: true       # a critical network incident goes out at once even in quiet hours
+  new_devices:
+    enabled: true              # alert about new devices (needs an asuswrt or openwrt router that lists its clients)
+    follow_quiet_hours: true   # held until quiet hours end, then one message; false: sent at once, even at night
 general:
   timezone: Europe/Berlin      # defaults to the server's time zone
 ```
@@ -104,8 +128,10 @@ fixed offsets such as `+01:00` always work.
 
 ### `json`
 
-A POST with `Content-Type: application/json`. Fields are stable: new ones may be added, none is renamed or changes
-meaning (`version` rises if that ever has to happen).
+A POST with `Content-Type: application/json`. Fields are stable ([compatibility.md](compatibility.md)): new ones may be
+added, none is renamed or changes meaning (`version` rises if that ever has to happen). The exception is the text meant for
+people, `title` and `message`: its wording may change in any release (0.25.0's US spelling did change it), so match on
+`event`, `severity` and `cause`, not on the text.
 
 ```json
 {
@@ -124,16 +150,17 @@ meaning (`version` rises if that ever has to happen).
   "ended_at": null,
   "duration_seconds": null,
   "load_pct": 72.0,
+  "devices": null,
   "link": "http://pengumon.example:8000"
 }
 ```
 
-- `event`: `incident_started`, `incident_resolved`, `service_down`, `service_up`, `path_changed`, `speed_slow`, `test`
+- `event`: `incident_started`, `incident_resolved`, `service_down`, `service_up`, `path_changed`, `speed_slow`, `device_new`, `test`
 - `severity`: `info`, `warning` or `critical` (the incident's; resolved, back and test are `info`, an app that is down `warning`)
-- `title`, `message`: The text ntfy shows
+- `title`, `message`: The text ntfy shows. Written for people: the wording is not promised
 - `outage_id`, `drops`: The [outage](diagnosis.md#outages) a network incident message is about: the id of its first incident and how many drops it had when the message was written (one start message and one resolved message per outage; `null` for an incident that is never grouped, and for the other events). With `incidents.group_gap_minutes: 0` every incident is an outage of one.
 - `incident_id`, `cause`: The incident (network incidents only; `null` otherwise; for an outage, its first incident). The same id is in the dashboard.
-  `cause` is one of these codes (more may be added, none changes meaning):
+  `cause` is one of these codes (more may be added; none changes meaning, and from 1.0 none is renamed or removed without a deprecation):
   - `local_wifi_mesh_drop`, `local_switch_cable_fault`: the router or mesh, Wi-Fi or cabling at home
   - `gateway_unreachable`: the gateway (modem) stopped answering on its home-side address while the router answered;
     those probes do not use the line, so it is the gateway itself or the link to it (older versions sent
@@ -144,10 +171,15 @@ meaning (`version` rises if that ever has to happen).
   - `internet_backbone_transit_loss`: the provider's first hop answers, the internet does not: its network beyond
   - `target_specific_outage`, `unknown_outage`: internet servers only, or a fault that cannot be placed
   - `dns_resolver_failure`: name lookups fail while pings work
+
+  These nine are all of them. The dashboard and the API know a few more cause codes (`nominal`, `load_induced_latency`,
+  `speed_test`, `service_unavailable`), but they belong to things that are not incidents (a healthy line, a busy line, a
+  speed test, an app check) and are never sent as `cause`.
 - `service_id`: The `service_checks` id, for `service_down` and `service_up`
 - `started_at`, `ended_at`: UTC, ISO 8601; `ended_at` is `null` until it has ended. For services, the start is when the checks began failing
 - `duration_seconds`, `load_pct`: When known, else `null`
-- `link`: `notifications.public_url`, or `null`; may end in a page (`#live`)
+- `devices`: `null` except for `device_new`: a list with one item per device (see [`device_new`](#device_new))
+- `link`: `notifications.public_url`, or `null`; may end in a page (`#live`, `#new-devices`)
 
 ### `slack`
 
@@ -174,6 +206,73 @@ Sent when a speed test measured under `speedtest.slow_alert_pct` percent of your
 speed per direction, and whether the speed is the line's rate your router measured during the test or the test's own
 (and, when the test itself got far less than the line carried, that the rest was other traffic). It is sent once: the next slow test sends nothing until a test has been above the line, and then
 the next slow one sends again. Quiet hours hold it like the other `info` events. `link` is `notifications.public_url`.
+
+### `device_new`
+
+Sent when a device Pengumon has not seen before joins the network, and when a device nobody has marked as known comes
+back (it was offline on every router and is online again), at most once in any 24 hours per device. It needs a router that
+lists its clients: an `asuswrt` or `openwrt` device, enabled and with its password ([clients.md](clients.md#new-devices));
+without one it is never sent. It is on by default (`alerts.new_devices.enabled`, Settings >
+Alerts > New devices or the Alerts dialog). The devices already on the network when Pengumon first reads a router's client
+list are learned without an alert, so switching it on, or upgrading, sends nothing for them.
+
+`severity` is `info`, `incident_id`, `cause` and `service_id` are `null`, the ntfy priority is the default and its tag is
+`new`. The devices of one client list are one message. With `alerts.new_devices.follow_quiet_hours` on (the default), a
+device that joins in quiet hours is held and the end of quiet hours sends one message for all of them ("Pengumon: while
+quiet hours were on (22:00-07:00): 2 new devices joined"); off, it is sent at once. `link` is `notifications.public_url`
+followed by `#new-devices`, which opens Local network on the New devices (ntfy's click action is the same link).
+
+`devices` has one item per device: `name` (the name given in Pengumon, else the router's), `maker`, `mac`, `mac_suffix`
+(the last four hex digits), `ip`, `band` (`"2.4 GHz"`, `"5 GHz"`, ..., `"wired"` for a cable), `node` (the mesh node's name),
+`private_address` (a locally administered MAC, as a phone's private Wi-Fi address is), `first_seen` and `seen_at` (UTC,
+ISO 8601) and `returning` (true for a device that came back). A value the router does not report is `null`.
+
+```json
+{
+  "version": 1, "source": "pengumon", "event": "device_new", "severity": "info",
+  "title": "Pengumon: new device on your network",
+  "message": "Pixel · Example Corp\n02:00:5E:10:00:01 (private address)\nIP 192.0.2.58 · 5 GHz\nNode: Study\nFirst seen 14:32",
+  "devices": [{"name": "Pixel", "maker": "Example Corp", "mac": "02:00:5E:10:00:01", "mac_suffix": "0001",
+               "ip": "192.0.2.58", "band": "5 GHz", "node": "Study", "private_address": true,
+               "first_seen": "2026-11-23T13:32:00Z", "seen_at": "2026-11-23T13:32:00Z", "returning": false}],
+  "link": "http://pengumon.example:8000/#new-devices"
+}
+```
+
+**What leaves the network.** How much of a device an alert carries follows `privacy.client_details`, decided when the alert is
+sent: `full` always sends the full details, `masked` never does, and the default `token` sends them only when a password is
+set (Settings > Sign-in). Full details are the name, MAC address, IP address and mesh node, and they go to whatever ntfy
+server and webhooks are configured. On the public ntfy.sh server the topic name is the only protection: anyone who knows
+or guesses it can read the alerts, so use a long random topic or your own server. Masked, an alert has only the maker and the
+last four characters of the address ("Example Corp device (…0001)"), and `name`, `mac`, `ip`, `band` and `node` are `null`.
+Without a password anyone on your network can add a webhook in Settings, which is why `token` masks until one is set.
+
+An alert that was held (quiet hours) when Pengumon restarted is sent at the next start from what is stored of the device: the maker and the last four characters of its address, whatever the privacy setting, with the line "(Details are not available after a restart.)"; a device seen again while it is held gets the live details. In Discord messages the characters of its markdown in a device's name are escaped.
+
+## The ntfy request
+
+ntfy gets the same alerts. Each one is a `POST` to the topic address (`ntfy.url`) with the message text as the body (UTF-8)
+and these headers. Compatibility promises the header names and the `Priority` and `Tags` values below
+([compatibility.md](compatibility.md)); the words of `Title` and the body may be reworded.
+
+| Header | Value |
+|---|---|
+| `Title` | The alert's title. Text with characters outside ASCII is sent as RFC 2047 encoded words, which ntfy decodes. |
+| `Priority` | See the table. |
+| `Tags` | See the table. |
+| `Click` | Only when `notifications.public_url` is set and the alert names a page: `public_url` followed by the page. Today that is `path_changed` (`#live`) and `device_new` (`#new-devices`); the other events send no `Click`. |
+| `Authorization` | `Bearer <token>`, only when an ntfy token is set. |
+
+| Event | `Priority` | `Tags` |
+|---|---|---|
+| `incident_started` | `high` for a critical incident or outage, else `default` | `rotating_light` |
+| `incident_resolved` | `default` | `white_check_mark` |
+| `service_down` | `default` | `warning` |
+| `service_up` | `default` | `white_check_mark` |
+| `path_changed` | `default` | `world_map` |
+| `speed_slow` | `default` | `turtle` |
+| `device_new` | `default` | `new` |
+| `test` (Send test) | `default` | `white_check_mark` |
 
 ## Examples
 

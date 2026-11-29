@@ -168,7 +168,9 @@ def test_secret_files_are_opened_without_newline_translation(tmp_path, monkeypat
     sources = _sources(tmp_path, files={"pengumon_wan_password": "pw\r\n"})
     assert sources.resolve(_device()).password == "pw"
     secrets_module.write_secrets({"devices": {}}, tmp_path / "written.json")
-    assert seen == {"pengumon_wan_password": True, "written.json.tmp": True}
+    seen.pop(tmp_path.name, None)  # the folder, opened to flush the move (no text mode there)
+    temp = [name for name in seen if name.startswith("written.json.") and name.endswith(".tmp")]
+    assert len(temp) == 1 and seen == {"pengumon_wan_password": True, temp[0]: True}
 
 
 def test_non_string_values_are_ignored(tmp_path):
@@ -206,6 +208,32 @@ def test_written_credentials_are_read_back(tmp_path):
     creds = CredentialSources(env={}, secrets_dir=None, secrets_file=path).resolve(_device("router"))
     assert (creds.username, creds.password) == ("root", "router-pw")
     assert creds.password_source == f"{path} devices.router.password"
+
+
+@posix_files
+def test_a_planted_temp_file_or_link_is_never_written_through(tmp_path, monkeypatch):
+    """L4: secrets.json is written through a temp file of its own: a new, unique name created with O_EXCL and
+    O_NOFOLLOW. A link planted under the name it tries first is skipped, not followed (the secrets would land in its
+    target, and the target would become 0600)."""
+    path = tmp_path / "secrets.json"
+    target = tmp_path / "elsewhere.txt"
+    target.write_text("kept")
+    names = iter(["planted", "fresh"])
+    monkeypatch.setattr(secrets_module, "token_hex", lambda n: next(names))
+    (tmp_path / "secrets.json.planted.tmp").symlink_to(target)
+    secrets_module.write_secrets({"devices": {"router": {"password": SECRET}}}, path)
+    assert target.read_text() == "kept"
+    assert not path.is_symlink() and json.loads(path.read_text())["devices"]["router"]["password"] == SECRET
+    assert_mode(path, 0o600)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["elsewhere.txt", "secrets.json", "secrets.json.planted.tmp"]
+
+
+def test_a_failed_write_leaves_no_temp_file(tmp_path, monkeypatch):
+    path = tmp_path / "secrets.json"
+    monkeypatch.setattr(secrets_module.json, "dump", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        secrets_module.write_secrets({"devices": {}}, path)
+    assert list(tmp_path.iterdir()) == []
 
 
 # --- /run/secrets files ---------------------------------------------------------------------------------------------

@@ -5,7 +5,9 @@
 
 import { clone, same, sameItems } from './model.js';
 
-const emptyDraft = () => ({ values: {}, lists: {}, secrets: {} });
+// `targets`: header secret slot -> the webhook ids whose box it was typed in (PUT secret_targets): a typed header secret
+// goes to that webhook, never to every webhook that names it (pengumon.secret_binding)
+const emptyDraft = () => ({ values: {}, lists: {}, secrets: {}, targets: {} });
 
 export const S = {
   schema: null,
@@ -84,10 +86,14 @@ export function setList(name, items) {
   changed();
 }
 
-export function setSecret(slot, text) {
+export function setSecret(slot, text, target) {
   if (text === undefined) delete S.draft.secrets[slot]; else S.draft.secrets[slot] = text;
+  if (text === undefined || !target) delete S.draft.targets[slot]; else S.draft.targets[slot] = [target];
   changed();
 }
+
+// What the PUT and the validation send as secret_targets: the targets of the slots still typed in the draft.
+export const draftTargets = () => Object.fromEntries(Object.entries(S.draft.targets || {}).filter(([slot]) => slot in S.draft.secrets));
 
 export const changeCount = () => Object.keys(S.draft.values).length + Object.keys(S.draft.lists).length + Object.keys(S.draft.secrets).length;
 export const hasProblems = () => Object.keys(S.invalid).length > 0 || Object.keys(S.errors).length > 0;

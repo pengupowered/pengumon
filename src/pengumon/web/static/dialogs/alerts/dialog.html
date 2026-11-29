@@ -27,6 +27,16 @@
         <ul class="al-channels" id="alChannels"></ul>
         <p class="fine" id="alServerResult" role="status"></p>
       </section>
+      <section class="al-new" id="alNewDevices" aria-labelledby="alNewTitle" hidden>
+        <h3 class="al-new-t" id="alNewTitle"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>New devices</h3>
+        <div class="opt-row"><div><b id="alNewOnLabel">Alert me about new devices</b><span id="alNewDetails"></span></div>
+          <label class="switch"><input type="checkbox" role="switch" id="alNewOn" data-change="setNewDeviceAlerts" data-arg="enabled" data-needs-edit aria-labelledby="alNewOnLabel"><span></span></label></div>
+        <div class="opt-row"><div><b id="alNewQuietLabel">Follow quiet hours</b><span>On: held until quiet hours end, then sent together in one message. Off: sent at once, even at night.</span></div>
+          <label class="switch"><input type="checkbox" role="switch" id="alNewQuiet" data-change="setNewDeviceAlerts" data-arg="follow_quiet_hours" data-needs-edit aria-labelledby="alNewQuietLabel"><span></span></label></div>
+        <p class="al-fixed"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span>A device stays new until you mark it as known in Local network. Until then it alerts again when it comes back, at most once a day.</span></p>
+        <p class="al-fixed"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span><b>Private addresses:</b> alert like any device.</span></p>
+        <p class="fine" id="alNewResult" role="status"></p>
+      </section>
     </div>
     <footer class="modal-f"><button type="button" class="btn primary" data-action="closeModal" data-arg="alertsModal">Done</button></footer>
   </div>

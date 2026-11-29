@@ -21,7 +21,8 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 from pengumon.capabilities import Capability, Client, ClientsReading
 from pengumon.db.traffic import parse_apps
 from pengumon.drivers.common import BRACES
-from pengumon.windows import day_cells
+from pengumon.time_windows import day_cells
+from pengumon.devices.repository_views import TrafficRepository
 
 HOUR = 3600
 DEFAULT_HOURS = 24
@@ -141,7 +142,7 @@ def hint_of(apps: Sequence[Sequence], window_end: float, now: float) -> Optional
     return str(name).translate(BRACES)  # it goes into sentences, which must not carry a time token it made
 
 
-async def traffic_hints(repository, device_id: str, now: Optional[float] = None) -> Dict[str, str]:
+async def traffic_hints(repository: "TrafficRepository", device_id: str, now: Optional[float] = None) -> Dict[str, str]:
     """MAC -> its main app (hint_of) from the latest app windows."""
     now = time.time() if now is None else now
     out = {}
@@ -243,7 +244,7 @@ def _covered(chosen: Sequence[Tuple[int, Sequence[Sequence]]]) -> Dict[str, Any]
     return {"hours": len(chosen) * 24, "windows": [w for w, _ in chosen]}
 
 
-async def _window(repository, device_id: str, hours: int, days: Optional[int], now: float) -> Tuple[int, int, int]:
+async def _window(repository: "TrafficRepository", device_id: str, hours: int, days: Optional[int], now: float) -> Tuple[int, int, int]:
     """(start, end, hours) of a range: the last `hours` hours (`days` * 24 with `days`) that end at the newest hour
     the router published when that is within an hour of the current hour, else at the current hour (the hour in
     progress is never counted)."""
@@ -269,7 +270,7 @@ def _daily(rows: Sequence[Dict[str, Any]], start: float, end: float, tz: tzinfo)
     return out
 
 
-async def summary(repository, device_id: str, hours: int, namer: Namer, now: Optional[float] = None,
+async def summary(repository: "TrafficRepository", device_id: str, hours: int, namer: Namer, now: Optional[float] = None,
                   top: Optional[int] = None, *, days: Optional[int] = None, tz: Optional[tzinfo] = None,
                   with_hours: Optional[bool] = None) -> Dict[str, Any]:
     """The last `hours` hours (`days` * 24 with `days`), a rolling window that ends at the newest hour the router
@@ -330,7 +331,7 @@ SPAN_TOP = 3
 SPAN_MAX_TOP = 50
 
 
-async def span_summary(repository, device_id: str, start: int, end: int, namer: Namer,
+async def span_summary(repository: "TrafficRepository", device_id: str, start: int, end: int, namer: Namer,
                        top: int = SPAN_TOP) -> Dict[str, Any]:
     """One hour or one day of the router's traffic, [start, end): the WAN's download and upload (null when no hour of
     it is stored), how many hours of it are stored, and the `top` clients by download in it (the Internet use card's
@@ -345,7 +346,7 @@ async def span_summary(repository, device_id: str, start: int, end: int, namer: 
     }
 
 
-async def client_detail(repository, device_id: str, mac: str, hours: int, namer: Namer,
+async def client_detail(repository: "TrafficRepository", device_id: str, mac: str, hours: int, namer: Namer,
                         now: Optional[float] = None, tz: Optional[tzinfo] = None, *,
                         days: Optional[int] = None) -> Dict[str, Any]:
     """One client over the last `hours` hours (`days` * 24 with `days`; the window of `summary`): its hourly series (0
@@ -382,7 +383,7 @@ async def client_detail(repository, device_id: str, mac: str, hours: int, namer:
     }
 
 
-async def stored_clients(repository, device_id: str, hours: int = MAX_HOURS,
+async def stored_clients(repository: "TrafficRepository", device_id: str, hours: int = MAX_HOURS,
                          now: Optional[float] = None) -> List[str]:
     """The MACs with traffic stored in the last `hours` (to resolve an opaque key back to a MAC)."""
     now = time.time() if now is None else now
@@ -394,7 +395,7 @@ async def stored_clients(repository, device_id: str, hours: int = MAX_HOURS,
 
 # --- explaining a span: an incident, a busy spell ---------------------------------------------------------------------
 
-async def hours_explained(repository, device_id: str, start: float, end: float, namer: Namer, *, top: int = 3,
+async def hours_explained(repository: "TrafficRepository", device_id: str, start: float, end: float, namer: Namer, *, top: int = 3,
                           max_hours: int = 6, tz: Optional[tzinfo] = None) -> List[Dict[str, Any]]:
     """The clock hours [start, end] touches (at most `max_hours`, the busiest when there are more): for each, the
     WAN's download and upload and the top clients by download, from the stored hours. An hour without a stored WAN row

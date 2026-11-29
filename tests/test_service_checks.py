@@ -8,7 +8,7 @@ from pengumon.db.repository import DatabaseRepository
 from pengumon.services.checker import ServiceChecker
 from pengumon.incidents.model import Incident
 from pengumon.notify.notifier import Notifier
-from pengumon.reports.common import _split_incidents
+from pengumon.reports.common import split_incidents
 
 
 def checks(*services, failures=3):
@@ -112,7 +112,7 @@ def test_config_defaults_to_no_service_checks():
 def test_network_reports_leave_service_incidents_out():
     rows = [{"kind": "gateway_down", "expected": 0}, {"kind": "busy_latency", "expected": 1},
             {"kind": "service_down", "expected": 0}]
-    real, excluded = _split_incidents(rows)
+    real, excluded = split_incidents(rows)
     assert [r["kind"] for r in real] == ["gateway_down"] and excluded == 1
 
 

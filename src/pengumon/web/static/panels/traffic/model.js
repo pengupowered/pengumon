@@ -25,6 +25,7 @@ import standard from './view.js';
 import { everyWhileVisible, whenVisible } from '../../js/timers.js';
 import { has } from '../../js/values.js';
 import { allStoredWords, onRetentionChange, rangeOptions, retentionDays } from '../../js/ranges.js';
+import { getJson } from '../../js/api.js';
 
 const POLL_MS = 60000;
 const REDRAW_MS = 60000;
@@ -33,7 +34,7 @@ const REDRAW_MS = 60000;
 // clock hour (asked with `hourly`), past that a point per calendar day. The card offers Last hour (`hour`); the device dialog
 // starts at 24 hours.
 const MAX_DAYS = 400;
-export const HOURLY_MAX_HOURS = 90 * 24;
+const HOURLY_MAX_HOURS = 90 * 24;
 export const rangeList = ({ hour = false } = {}) => rangeOptions({ days: Math.min(retentionDays('traffic'), MAX_DAYS), min: hour ? '1h' : '24h' }).map((o) => ({
   arg: o.id, hours: o.seconds / 3600, query: `hours=${o.seconds / 3600}`, label: o.short, title: o.words, all: o.all
 }));
@@ -368,7 +369,7 @@ function readText(d, now) {
   return has(d.read_at) ? `read ${clock(d.read_at)}${every}${next ? ` · ${next}` : ''}` : `not read since Pengumon started${every}`;
 }
 
-// The view model: { state: 'loading' | 'error' | 'ready', error, summary, status, read, notice, totals, pick, chart, clients,
+// The view model: { state: 'loading' | 'error' | 'ready', error, summary, status, read, notice, totals, pick, chart, ranges, clients,
 // apps, empty }: `totals` the top of the card (the range), `pick` the strip of the picked hour (null while none is). (summary,
 // status and read are the frame's, kept by render below.)
 export function present(d, ui, now) {
@@ -392,6 +393,7 @@ export function present(d, ui, now) {
     totals: chart ? topOf(d) : null,
     pick: chart && chart.chosen && !chart.single ? stripOf(d, chart) : null,
     chart,
+    ranges: chart || !d.available ? null : modes(), // the chart brings its own range control; with none drawn the card keeps one, so a range with nothing in it is not a dead end
     clients: !anything ? null : chart && chart.chosen ? pickedClientsOf(chart, (ui.spans || spans).get(`${chart.hours[chart.picked]}-${chart.ends[chart.picked]}`)) : clientsOf(d),
     apps: !anything ? null : chart && chart.chosen ? pickedAppsOf(chart) : appsOf(d, now)
   };
@@ -457,9 +459,7 @@ async function refresh() {
     const chosen = list.find((r) => r.arg === range) || list[0];
     range = chosen.arg;
     const body = await loadTraffic(chosen, async (hours) => {
-      const res = await fetch(`/api/devices/${encodeURIComponent(device.id)}/traffic?hours=${hours}&top=${TOP}${hours <= HOURLY_MAX_HOURS ? '&hourly=true' : ''}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      return getJson(`/api/devices/${encodeURIComponent(device.id)}/traffic?hours=${hours}&top=${TOP}${hours <= HOURLY_MAX_HOURS ? '&hourly=true' : ''}`);
     }, () => mine === seq);
     if (mine !== seq) return; // another range was chosen meanwhile
     data = body && Array.isArray(body.wan) ? body : null;
@@ -482,9 +482,7 @@ async function loadSpan(start, end) {
   spans.set(key, 'loading');
   if (spans.size > SPANS_KEPT) spans.delete(spans.keys().next().value);
   try {
-    const res = await fetch(`/api/devices/${encodeURIComponent(device.id)}/traffic/span?start=${start}&end=${end}&top=${TOP}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = await res.json();
+    const body = await getJson(`/api/devices/${encodeURIComponent(device.id)}/traffic/span?start=${start}&end=${end}&top=${TOP}`);
     spans.set(key, body && Array.isArray(body.clients) ? body : 'failed');
   } catch (e) {
     console.warn('Failed to load the picked hour of the internet use:', e);
