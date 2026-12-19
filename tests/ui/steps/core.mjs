@@ -59,6 +59,10 @@ const clippedText = (page) => page.evaluate(() => {
   return out.slice(0, 8);
 });
 
+// Steps about what the page does with a message (the bus, the models, which card is drawn): the same script in every browser,
+// so one browser is enough. What a browser does its own way (layout, history, sockets, observers, forms) runs in both.
+const PAGE_LOGIC = "what the page does with a message, the same in every browser";
+
 export const steps = [
   ["page loads gray (Connecting), then the websocket connects and the favicon is served", async ({ base, eq, outDir, page, path, waitText }) => {
     await page.goto(base + "/", { waitUntil: "load" });
@@ -70,23 +74,6 @@ export const steps = [
     eq("favicon", icon, "200 image/x-icon");
     await page.screenshot({ path: path.join(outDir, "dashboard.png") });
   }, { variants: [...ALL_VARIANTS, "longpath"], fatal: true }],
-
-  ["a subscriber that throws does not stop the others: the matrix keeps updating, a late subscriber gets the last value", async ({ moduleUrl, eq, page, showCard, text, until, waitCount }) => {
-    await showCard("matrix"); // Hop details is not drawn while it is off screen
-    await waitCount("#hopMatrixBody tr", 5); // the first targets message has arrived (the bus keeps it for a late subscriber)
-    const seen = await page.evaluate(async (src) => {
-      const { bus } = await import(src);
-      window.__busCalls = 0;
-      bus.subscribe("targets", () => { throw new Error("smoke-boom"); });
-      bus.subscribe("targets", () => { window.__busCalls++; });
-      return window.__busCalls; // the last value arrives at once, before any new message
-    }, await moduleUrl("bus.js"));
-    eq("sticky last value reaches a late subscriber", seen, 1);
-    const before = await text("#hopMatrixBody tr:first-child [data-f=total]");
-    await until((b) => document.querySelector("#hopMatrixBody tr:first-child [data-f=total]").textContent !== b, before);
-    await until(() => window.__busCalls >= 3); // a subscriber after the thrower still runs on every message
-    await page.evaluate(() => window.scrollTo(0, 0)); // the later steps start at the page's top
-  }, { variants: ALL_VARIANTS }],
 
   ["lan pill shows the access URL and copies it", async ({ click, eq, ok, page, text, until }) => {
     // wide enough for the chip in any browser's fonts (where it fits or moves to the menu is sign-out.mjs's header-fit step)
@@ -571,65 +558,43 @@ export const steps = [
     await page.evaluate(() => { history.replaceState(null, "", location.pathname); });
   }],
 
-  ["a socket that dies without a close: the badge says Stale, then the page opens a new socket and is live again", async ({ eq, ok, page, until, waitText }) => {
+  ["the server restarts as a newer version: the connection banner, a new socket, and the bar that offers a reload", async ({ eq, page, text, until, waitText }) => {
+    // (which version is offered when, a connection that dies silently and a sign-in that ended: tests/ui/logic)
     await page.goto((await page.evaluate(() => location.origin)) + "/", { waitUntil: "load" });
     await waitText("#wsText", /^Live/);
-    const before = await page.evaluate(() => {
-      const socket = window.__smokeSockets.at(-1);
-      socket.onmessage = null; // the page hears nothing more from it and is never told it closed
-      return window.__smokeSockets.length;
+    eq("a page of the current version shows no bar", await page.$eval("#updateBar", (e) => e.hidden), true);
+    await page.evaluate(() => {
+      const real = window.fetch.bind(window);
+      window.fetch = (u, ...a) => (new URL(String(u), location.href).pathname !== "/api/health" ? real(u, ...a)
+        : Promise.resolve(new Response(JSON.stringify({ status: "ok", version: "9.9.9", probing: "ok" }), { status: 200, headers: { "content-type": "application/json" } })));
+      window.__beforeReload = true;
+      window.__smokeSockets.at(-1).close();
     });
-    await until(() => /Stale/.test(document.getElementById("wsText").textContent));
-    ok("a stale badge is not green", await page.$eval("#wsStatus", (e) => !e.className.includes("live-live")));
-    await until((n) => window.__smokeSockets.length > n, before);
-    await waitText("#wsText", /^Live/);
-    eq("the connection banner is gone", await page.evaluate(() => document.getElementById("connBanner").hidden), true);
+    await until(() => !document.getElementById("connBanner").hidden);
+    await until(() => !document.getElementById("updateBar").hidden);
+    eq("live again, and the banner is gone", `${await text("#wsText")} ${await page.evaluate(() => document.getElementById("connBanner").hidden)}`, "Live · 1 s true");
+    eq("the bar", await page.$eval("#updateBar", (e) => e.textContent.replace(/\s+/g, " ").trim()), "Pengumon was updated to 9.9.9. Reload to use it. Reload");
+    await page.$eval("#updateBar [data-action=reloadPage]", (b) => b.click());
+    await page.waitForFunction(() => window.__beforeReload === undefined && document.readyState === "complete", { timeout: 15000 });
+    eq("Reload loads the page again", await page.$eval("#updateBar", (e) => e.hidden), true);
   }],
 
-  ["close code 1008 while this browser changes its sign-in: the page stays and the socket is opened again (no dead end)", async ({ eq, moduleUrl, page, until, waitText }) => {
-    await page.goto((await page.evaluate(() => location.origin)) + "/", { waitUntil: "load" });
-    await waitText("#wsText", /^Live/);
-    const url = await moduleUrl("session.js");
-    const before = await page.evaluate(async (src) => {
-      const { holdSignIn } = await import(src);
-      window.__holding = holdSignIn(() => new Promise((release) => { window.__release = release; }));
-      const socket = window.__smokeSockets.at(-1);
-      socket.dispatchEvent(new CloseEvent("close", { code: 1008 })); // what the server sends when the sign-in changed
-      return window.__smokeSockets.length;
-    }, url);
-    await until((n) => window.__smokeSockets.length > n, before);
-    await waitText("#wsText", /^Live/);
-    eq("still on the dashboard", await page.evaluate(() => location.pathname), "/");
-    await page.evaluate(() => { window.__release(); return window.__holding; });
-  }],
-
-  ["the live message's unchanged topics are not published again: the verdict, a device's snapshot and the scalars reach their subscribers when they change", async ({ moduleUrl, nextMessages, ok, page }) => {
-    const src = await moduleUrl("bus.js");
+  ["six calm messages: the verdict, a device's snapshot and the scalars are published once at most, and no card writes its status again", async ({ moduleUrl, nextMessages, eq, ok, page }) => {
+    await nextMessages(2); // (the page was just loaded: its first status is written)
+    // (what the real server repeats must be equal, or every card is drawn each second: the rule itself is tests/ui/logic/live.test.mjs)
     await page.evaluate(async (u) => {
       const { bus } = await import(u);
       window.__pub = { diagnosis: 0, "device:router": 0, incidents_version: 0, message: 0 };
-      window.__seen = [];
-      Object.keys(window.__pub).forEach((topic) => bus.subscribe(topic, (v) => { window.__pub[topic]++; if (topic === "diagnosis") window.__seen.push(v); }));
-    }, src);
-    await nextMessages(6);
-    const n = await page.evaluate(() => window.__pub);
-    const seen = await page.evaluate(() => window.__seen.map((v) => JSON.stringify({ ...v, timestamp: 0 })));
-    ok(`the verdict was published ${n.diagnosis} times for 6 messages (its own replay included): ${seen.length > 1 ? seen.slice(0, 2).join(" <> ").slice(0, 600) : ""}`, n.diagnosis <= 3);
-    ok(`the router's snapshot ${n["device:router"]} times`, n["device:router"] <= 3);
-    ok(`incidents_version ${n.incidents_version} times`, n.incidents_version <= 2);
-    ok(`the whole message still came every time (${n.message})`, n.message >= 6);
-  }],
-
-  ["a tab-dot observer is not woken by a card that writes its status again: nothing in the cards changes when nothing changed", async ({ nextMessages, eq, page }) => {
-    await page.evaluate(() => {
-      window.__statusWrites = 0;
-      window.__statusWatch = new MutationObserver((records) => { window.__statusWrites += records.length; window.__statusWho = records.map((r) => `${r.target.id || r.target.className} ${r.attributeName}=${r.target.getAttribute(r.attributeName)} was ${r.oldValue}`); });
+      Object.keys(window.__pub).forEach((topic) => bus.subscribe(topic, () => { window.__pub[topic]++; }));
+      window.__status = [];
+      window.__statusWatch = new MutationObserver((records) => window.__status.push(...records.map((r) => `${r.target.id || r.target.className} was ${r.oldValue}`)));
       window.__statusWatch.observe(document.getElementById("panels"), { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ["data-status"] });
-    });
+    }, await moduleUrl("bus.js"));
     await nextMessages(6);
-    const writes = await page.evaluate(() => { window.__statusWatch.disconnect(); return window.__statusWrites; });
-    eq(`status writes in 6 messages (${await page.evaluate(() => window.__statusWho)})`, writes, 0);
-  }],
+    const { pub, status } = await page.evaluate(() => { window.__statusWatch.disconnect(); return { pub: window.__pub, status: window.__status }; });
+    ok(`published, its own replay included: ${JSON.stringify(pub)}`, pub.diagnosis <= 3 && pub["device:router"] <= 3 && pub.incidents_version <= 2 && pub.message >= 6);
+    eq("status writes (a tab-dot observer is not woken)", status.join(), "");
+  }, { chromiumOnly: PAGE_LOGIC }],
 
   ["a card on a hidden tab is not redrawn: the latency chart keeps its last drawing off screen, and catches up when its tab shows", async ({ click, layoutMounted, nextMessages, ok, page, until, PHONE }) => {
     await page.setViewport(PHONE);
@@ -645,59 +610,7 @@ export const steps = [
     ok("the hidden chart was not redrawn", (await lastLabel()) === before);
     await click("#mobileTabs [data-arg=live]");
     await until((b) => window.Chart.getChart(document.querySelector("[data-panel=latency] canvas")).data.labels.at(-1) !== b, before);
-  }],
-
-  ["keyed lists, action names and the other helpers hold up against odd input", async ({ eq, moduleUrl, page }) => {
-    const out = await page.evaluate(async ([cards, dispatch, escape, path]) => {
-      const { kit } = await import(cards);
-      const { registerActions } = await import(dispatch);
-      const { numText } = await import(escape);
-      const { shortLabels } = await import(path);
-      const box = document.createElement("div");
-      const render = (item) => { const li = document.createElement("li"); li.textContent = item.t; return li; };
-      kit.list(box, [{ k: "a", t: "one" }, { k: "a", t: "two" }], { key: (i) => i.k, render });
-      const twice = box.children.length;
-      kit.list(box, [{ k: "a", t: "one" }], { key: (i) => i.k, render });
-      let registered = "no";
-      try { registerActions("click", { constructor: () => {}, toString: () => {} }); registered = "yes"; } catch (e) { registered = e.message; }
-      const labels = shortLabels([{ id: "x", category: "__proto__", name: "Odd", address: "192.0.2.1", enabled: true }]);
-      const inherited = shortLabels([{ id: "y", category: "constructor", name: "Odd two", address: "192.0.2.2", enabled: true }]);
-      return { twice, after: box.children.length, registered, numbers: [numText("<img>"), numText(" "), numText(null), numText("12.50"), numText(3)].join("|"), labelled: Object.hasOwn(labels, "x"), inherited: inherited.y };
-    }, [await moduleUrl("cards.js"), await moduleUrl("dispatch.js"), await moduleUrl("escape.js"), await moduleUrl("path.js")]);
-    eq("two rows with one key are two rows", out.twice, 2);
-    eq("and one row is left when one is wanted (no orphan)", out.after, 1);
-    eq("action names that Object.prototype also has can be registered", out.registered, "yes");
-    eq("numText", out.numbers, "|||12.5|3");
-    eq("a category named __proto__ does not break the labels", out.labelled, true);
-    eq("a category named constructor is not the role table's inherited function", out.inherited, "Odd two");
-  }],
-
-  ["the settings values rendered into the page carry their revision: a first live message with another revision reads them again, with the same one it does not", async ({ eq, layoutMounted, nextMessages, ok, page, waitText }) => {
-    const reads = () => page.evaluate(() => performance.getEntriesByType("resource").filter((r) => /\/api\/settings\/values/.test(r.name)).length);
-    const live = await page.evaluate(async () => (await (await fetch("/api/settings/values", { cache: "no-store" })).json()).revision);
-    await page.reload({ waitUntil: "load" });
-    await layoutMounted();
-    eq("the page carries the revision it was rendered at", await page.evaluate(() => document.body.dataset.settingsRevision), String(live));
-    await waitText("#wsText", /^Live/);
-    await nextMessages(2);
-    eq("nothing changed since the render: the first message needed no read", await reads(), 0);
-    // a Save between the render and the connection: the page claims another revision than the server's
-    const hook = await page.evaluateOnNewDocument((fake) => {
-      new MutationObserver((_, obs) => { if (document.body) { document.body.dataset.settingsRevision = String(fake); obs.disconnect(); } }).observe(document, { childList: true, subtree: true });
-    }, live + 1000);
-    try {
-      await page.reload({ waitUntil: "load" });
-      await layoutMounted();
-      eq("(the page claims a revision the server is not at)", await page.evaluate(() => document.body.dataset.settingsRevision), String(live + 1000));
-      await waitText("#wsText", /^Live/);
-      await nextMessages(2);
-      ok("the first message's revision differed: the values were read again", (await reads()) >= 1);
-    } finally {
-      await page.removeScriptToEvaluateOnNewDocument(hook.identifier);
-      await page.reload({ waitUntil: "load" });
-      await layoutMounted();
-    }
-  }],
+  }, { chromiumOnly: PAGE_LOGIC }],
 
   ["the zone changes: Uptime, the report and the loss grid read their data again; the settings values are read one at a time", async ({ eq, ok, moduleUrl, page, sleep }) => {
     const calls = await page.evaluate(async (settings) => {
@@ -719,28 +632,6 @@ export const steps = [
     eq("reads", true, true);
   }],
 
-  ["a discovery that never ends is given up after its limit; reloads of the incident list asked together are one read", async ({ eq, moduleUrl, page }) => {
-    const out = await page.evaluate(async ([api, list]) => {
-      const real = window.fetch;
-      window.fetch = (url, ...rest) => {
-        if (String(url).includes("/api/discovery/")) return Promise.resolve(new Response(JSON.stringify({ state: "running", progress: "x" }), { status: 200 }));
-        return real(url, ...rest);
-      };
-      const { waitDiscovery } = await import(api);
-      let gaveUp = "never";
-      try { await waitDiscovery("stuck", () => {}, 5, 60); } catch (e) { gaveUp = e.message; }
-      window.fetch = real;
-      const { reload } = await import(list);
-      const counted = [];
-      window.fetch = (url, ...rest) => { counted.push(String(url)); return real(url, ...rest); };
-      await Promise.all([reload(), reload(), reload(), reload(), reload()]);
-      window.fetch = real;
-      return { gaveUp, reads: counted.filter((u) => /\/api\/incidents\?/.test(u)).length };
-    }, [await moduleUrl("path-api.js"), (await moduleUrl("main.js")).replace("js/main.js", "panels/incidents/list.js")]);
-    eq("gave up", /too long/.test(out.gaveUp), true);
-    eq("the incident list was read once for five reloads", out.reads, 1);
-  }],
-
   ["stale reading: a line read 2 h ago (poll every 30 min) is stale; one read 10 min ago is not; a router 5 min old is", async ({ LINE, ROUTER, SHOTS, click, eq, layoutMounted, ok, page, shot, text, until }) => {
     // the keys of the real message, for the next steps
     const keys = await page.evaluate(() => new Promise((res) => { window.__smokeMutate = (d) => { res(Object.keys(d)); window.__smokeMutate = null; }; }));
@@ -758,7 +649,7 @@ export const steps = [
     await setMutate(page, `if (d.devices && d.devices.router) d.devices.router.timestamp = Date.now() / 1000 - 300; ${modem(7200)}`);
     await until((s) => document.querySelector(s)?.classList.contains("is-stale"), ROUTER);
     if (SHOTS) { await click("#mobileTabs [data-arg=line]"); await new Promise((r) => setTimeout(r, 400)); await shot("state-stale"); }
-  }],
+  }, { chromiumOnly: PAGE_LOGIC }],
 
   ["device error: unreachable and sign-in refused say what happened and offer the fix", async ({ LINE, SHOTS, click, ok, page, shot, text, until }) => {
     await setMutate(page, `if (d.devices && d.devices.modem) { Object.assign(d.devices.modem, { status: "error", error_message: "The modem did not answer on 192.168.99.1. Check that it is on." }); }`);
@@ -789,7 +680,7 @@ export const steps = [
     if (SHOTS) await shot("state-busy");
     await setMutate(page, null);
     await until(() => document.body.dataset.status === "good");
-  }],
+  }, { chromiumOnly: PAGE_LOGIC }],
 
   ["keyboard focus is visible and reduced motion stops the animations", async ({ eq, ok, page }) => {
     await page.setViewport({ width: 1400, height: 1000 });
@@ -807,9 +698,11 @@ export const steps = [
     ok("info buttons are all over the page", await page.$$eval(".info[data-help]", (bs) => bs.length > 15));
   }],
 
-  ["without devices: no device cards, sparklines and the history modal still work", async ({ click, count, eq, until }) => {
+  ["without devices: no device cards, sparklines and the history modal still work", async ({ click, count, eq, showCard, until }) => {
     eq("no line or router cards", await count("[data-panel=line] .panel, [data-panel=router] .panel"), 0);
     eq("no nodes built", await count("#topologyBody .tn"), 0);
+    await showCard("matrix"); // not drawn while it is off screen
+    await until(() => Number(document.querySelector("#hopMatrixBody tr:first-child [data-f=total]").textContent.match(/\/ (\d+)\)/)?.[1]) > 12); // (seconds of probes: the history read below is what is stored by then)
     await click("#hopMatrixBody tr:first-child");
     await until(() => (Chart.getChart(document.getElementById("targetHistLatency"))?.data.datasets[0]?.data.length ?? 0) > 5);
     await click("[data-action=closeModal][data-arg=targetHistModal]");
@@ -865,34 +758,23 @@ export const steps = [
     await setTheme(null);
   }],
 
-  ["a hidden tab publishes only the diagnosis; the newest message comes once when it shows, and the live chart refills", async ({ eq, ok, page, until, waitCount }) => {
+  ["a tab that was hidden fetches what the live chart missed, and the feed goes on", async ({ page, until, waitCount }) => {
+    // (what a hidden tab publishes, and the one message when it shows: tests/ui/logic/live.test.mjs)
     await waitCount("#pathChain .node[data-node]", 3);
-    await page.evaluate(async () => {
-      const bus = (await import(performance.getEntriesByType("resource").map((r) => r.name).find((n) => n.endsWith("/js/bus.js")))).bus;
-      window.__seen = { message: 0, targets: 0, diagnosis: 0 };
-      Object.keys(window.__seen).forEach((t) => bus.subscribe(t, () => { window.__seen[t]++; }));
-      Object.keys(window.__seen).forEach((t) => { window.__seen[t] = 0; }); // subscribing replays the last value
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    const visible = (shown) => page.evaluate((s) => {
+      if (s) delete document.hidden; else Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
       document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await setMutate(page, `d.diagnosis.title = "Hidden " + Math.floor(d.timestamp)`); // the diagnosis changes every message; targets always do
-    await new Promise((r) => setTimeout(r, 4500));
-    const hidden = await page.evaluate(() => ({ ...window.__seen, history: performance.getEntriesByType("resource").filter((r) => /\/api\/history\?/.test(r.name)).length }));
-    eq("hidden: no message published", hidden.message, 0);
-    eq("hidden: no targets published", hidden.targets, 0);
-    ok(`hidden: the diagnosis still is (${hidden.diagnosis}), as alerts need it`, hidden.diagnosis >= 3);
-    await setMutate(page, null);
-    const shown = await page.evaluate(() => {
-      delete document.visibilityState; delete document.hidden;
-      document.dispatchEvent(new Event("visibilitychange"));
-      return { ...window.__seen };
-    });
-    eq("shown: the newest message is published once", shown.message, 1);
-    eq("shown: and its targets", shown.targets, 1);
-    await until((h) => performance.getEntriesByType("resource").filter((r) => /\/api\/history\?/.test(r.name)).length > h, hidden.history);
-    await until(() => window.__seen.message >= 3); // and the feed goes on
-  }],
+      return performance.getEntriesByType("resource").filter((r) => /\/api\/history\?/.test(r.name)).length;
+    }, shown);
+    await visible(false);
+    await page.evaluate(() => new Promise((seen) => { let n = 0; window.__smokeMutate = () => { if (++n === 3) { window.__smokeMutate = null; seen(); } }; })); // three messages it does not draw
+    const before = await visible(true);
+    await until((n) => performance.getEntriesByType("resource").filter((r) => /\/api\/history\?/.test(r.name)).length > n, before);
+    const last = await page.$eval("#hopMatrixBody tr:first-child [data-f=total]", (e) => e.textContent).catch(() => null);
+    if (last !== null) await page.$eval("#hopMatrixBody", (e) => e.scrollIntoView());
+    await until((was) => document.querySelector("#hopMatrixBody tr:first-child [data-f=total]")?.textContent !== was, last);
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }, { chromiumOnly: PAGE_LOGIC }],
 
   ["Path health off screen is not drawn: live messages change nothing in its chain, and it shows the newest values once scrolled into view", async ({ eq, nextMessages, ok, page, showCard, until, waitCount }) => {
     const chain = "#pathChain";
@@ -913,7 +795,7 @@ export const steps = [
     await until((sel) => /77\.7/.test(document.querySelector(sel).textContent), chain);
     await setMutate(page, null);
     await page.evaluate(() => { window.__offObs.disconnect(); window.scrollTo(0, 0); });
-  }],
+  }, { chromiumOnly: PAGE_LOGIC }],
 
   ["Hop details off screen is not drawn: live messages change nothing in its body, and it shows the newest values once scrolled into view", async ({ eq, moduleUrl, ok, page, until, waitCount }) => {
     const body = "[data-panel=matrix] .panel-b"; // the last card: off screen while the page is at its top
@@ -948,7 +830,7 @@ export const steps = [
       window.__offObs.disconnect();
       window.scrollTo(0, 0);
     });
-  }],
+  }, { chromiumOnly: PAGE_LOGIC }],
 
   ["dialogs load when first opened: only the alerts dialog at start, a control the pointer reaches loads its dialog ahead of the click, and #settings opens on load", async ({ click, eq, ok, page, layoutMounted, until }) => {
     await page.setViewport({ width: 1400, height: 1000 });
@@ -1131,21 +1013,6 @@ export const steps = [
     await layoutMounted();
   }],
 
-  ["the range control: what a chart offers follows its data's finest step and how long that kind of data is kept (90 d gone below 90 days, All's words, never a range All repeats)", async ({ eq, moduleUrl, page }) => {
-    const url = await moduleUrl("ranges.js");
-    const offered = (args) => page.evaluate(async (u, a) => { const m = await import(u); return m.rangeOptions(a).map((o) => o.words).join(" | "); }, url, args);
-    eq("the default: 180 days", await offered({ days: 180, min: "1h" }), "Last hour | Last 24 hours | Last 7 days | Last 30 days | Last 90 days | All · 180 d");
-    eq("365 days is a year", await offered({ days: 365, min: "1h" }), "Last hour | Last 24 hours | Last 7 days | Last 30 days | Last 90 days | All · 1 y");
-    eq("90 days: All would repeat 90 d, so there is none", await offered({ days: 90, min: "1h" }), "Last hour | Last 24 hours | Last 7 days | Last 30 days | Last 90 days");
-    eq("60 days: no 90 d, All is 60", await offered({ days: 60, min: "1h" }), "Last hour | Last 24 hours | Last 7 days | Last 30 days | All · 60 d");
-    eq("30 days: All would repeat 30 d, no 90 d", await offered({ days: 30, min: "1h" }), "Last hour | Last 24 hours | Last 7 days | Last 30 days");
-    eq("kept forever (incidents: 0): All says no number", await offered({ days: 0, min: "7d" }), "Last 7 days | Last 30 days | Last 90 days | All");
-    eq("a range finer than the data is left out (speed tests, daily)", await offered({ days: 180, min: "24h" }), "Last 24 hours | Last 7 days | Last 30 days | Last 90 days | All · 180 d");
-    eq("the latency views have Live and 15 m", await offered({ days: 180, min: "1h", live: true, quarter: true }), "Live | Last 15 minutes | Last hour | Last 24 hours | Last 7 days | Last 30 days | Last 90 days | All · 180 d");
-    eq("the AI pack stops at 30 days and has no All", await offered({ min: "1h", max: "30d", all: false }), "Last hour | Last 24 hours | Last 7 days | Last 30 days");
-    eq("the widths of a long chart give 400-800 points", await page.evaluate(async (u) => { const m = await import(u); return [90, 180, 365].map((d) => Math.round((d * 86400) / m.longBucket(d * 86400))).join(); }, url), "720,720,730");
-  }],
-
   ["a retention that is saved changes every control at once: 90 d goes below 90 days, All takes the new number, a range that is gone gives way", async ({ chooseRange, eq, moduleUrl, page, rangeState, until }) => {
     const settings = await moduleUrl("settings-values.js");
     const kept = async (days) => {
@@ -1183,106 +1050,49 @@ export const steps = [
     await page.evaluate(() => { window.fetch = window.__realFetch; });
   }],
 
-  ["the update bar: a newer server version is offered as a reload, once per version, in every theme and on a phone", async ({ eq, everyLook, noSideways, ok, page, phone, pickLook, until }) => {
-    eq("a page of the current version shows no bar", await page.$eval("#updateBar", (e) => e.hidden), true);
-    const serve = (version) => page.evaluate((v) => {
-      window.__realFetch = window.__realFetch || window.fetch.bind(window);
-      window.fetch = (u, ...a) => (new URL(String(u), location.href).pathname === "/api/health"
-        ? Promise.resolve(new Response(JSON.stringify({ status: "ok", version: v, probing: "ok" }), { status: 200, headers: { "content-type": "application/json" } }))
-        : window.__realFetch(u, ...a));
-    }, version);
-    const reconnect = () => page.evaluate(() => window.__smokeSockets.at(-1).close()); // a restart: the socket comes back
-    await serve("9.9.9");
-    await reconnect();
-    await until(() => !document.getElementById("updateBar").hidden);
-    eq("it says so", await page.$eval("#updateBar", (e) => e.textContent.replace(/\s+/g, " ").trim()), "Pengumon was updated to 9.9.9. Reload to use it. Reload");
-    ok("with a Reload button and a close", await page.$eval("#updateBar", (e) => !!e.querySelector("[data-action=reloadPage]") && !!e.querySelector("[data-action=closeUpdateBar]")));
-    await everyLook(async (look) => {
-      const box = await page.$eval("#updateBar", (e) => { const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return { w: r.width, h: r.height, bg: c.backgroundColor, ink: c.color }; });
-      ok(`${look}: the bar is shown across the page (${box.w} x ${box.h}) in colors of its own (${box.bg} / ${box.ink})`, box.w >= 1000 && box.h >= 30 && box.bg !== box.ink && box.bg !== "rgba(0, 0, 0, 0)");
-    });
-    await phone(async () => {
-      await serve("9.9.9");
-      await reconnect();
-      await until(() => !document.getElementById("updateBar").hidden);
-      const box = await page.$eval("#updateBar", (e) => { const r = e.getBoundingClientRect(); return { w: r.width, right: r.right, buttons: [...e.querySelectorAll("button")].every((b) => b.getBoundingClientRect().right <= innerWidth) }; });
-      ok(`phone: the bar fits (${box.w} px wide) and so do its buttons`, box.w <= 390 && box.buttons);
-      ok("phone: no sideways scroll", await noSideways());
-    });
-    await serve("9.9.9");
-    await reconnect();
-    await until(() => !document.getElementById("updateBar").hidden);
-    await page.$eval("#updateBar [data-action=closeUpdateBar]", (b) => b.click());
-    eq("the close hides it", await page.$eval("#updateBar", (e) => e.hidden), true);
-    await reconnect();
-    await page.waitForFunction(() => window.__smokeSockets.length >= 2, { timeout: 15000 });
-    await new Promise((r) => setTimeout(r, 4000));
-    eq("and it stays hidden for the same version, after another reconnect", await page.$eval("#updateBar", (e) => e.hidden), true);
-    await serve("9.9.10");
-    await reconnect();
-    await until(() => !document.getElementById("updateBar").hidden);
-    eq("a newer one shows it again", await page.$eval("#updateBar [data-f=version]", (e) => e.textContent), "9.9.10");
-    await page.evaluate(() => { window.__beforeReload = true; });
-    await page.$eval("#updateBar [data-action=reloadPage]", (b) => b.click());
-    await page.waitForFunction(() => window.__beforeReload === undefined && document.readyState === "complete", { timeout: 15000 });
-    eq("Reload loads the page again, which asks the real server and shows no bar", await page.$eval("#updateBar", (e) => e.hidden), true);
-    await pickLook("");
-  }],
-
-  ["formatDuration: one function for uptime and incidents, rounded once, so no minute shows 60 seconds and no hour 60 minutes", async ({ eq, moduleUrl, page }) => {
-    const got = await page.evaluate(async (url) => {
-      const { formatDuration } = await import(url);
-      const fine = (v) => formatDuration(v, { fine: true });
-      return { fine: [null, undefined, 0, 5, 59.4, 59.6, 60, 65, 119.7, 120, 3599.4, 3599.6, 3600, 3629, 3650, 7199.9, 90000].map(fine),
-        short: [null, 0, 45, 59.6, 60, 119, 119.7, 3599.6, 3600, 3720, 172799, 172800, 190800].map((v) => formatDuration(v)) };
-    }, await moduleUrl("format.js"));
-    eq("the fine shape (incidents)", got.fine.join("|"), "-|-|0s|5s|59s|1m 00s|1m 00s|1m 05s|2m 00s|2m 00s|59m 59s|1h 00m|1h 00m|1h 00m|1h 01m|2h 00m|25h 00m");
-    eq("the short shape (uptime, time connected)", got.short.join("|"), "-|0s|45s|1m|1m|1m|2m|1h 0m|1h 0m|1h 2m|47h 59m|2d 0h|2d 5h");
-  }],
-
-  ["api.js: the server's error as text, the sign-in rule only for a refused sign-in, and one 409 retry when a setting is saved", async ({ eq, moduleUrl, ok, page }) => {
-    const got = await page.evaluate(async (api, session, values) => {
-      const { detailText, request, getJson, ApiError } = await import(api);
-      const { refusedSignIn } = await import(session);
-      const { saveSettingValues, settingsValues } = await import(values);
-      const out = {};
-      out.detail = [detailText("Too bad", "x"), detailText([{ msg: "Value error, bad one" }, { msg: "worse" }], "x"), detailText([], "fallback"), detailText(undefined, "fallback"), detailText("", "fallback")];
-      const mk = (status, headers = {}) => new Response("{}", { status, headers });
-      out.signin = [refusedSignIn(mk(401, { "WWW-Authenticate": 'Bearer realm="x"' })), refusedSignIn(mk(401)), refusedSignIn(mk(403, { "WWW-Authenticate": 'Bearer realm="x"' })), refusedSignIn(mk(200))];
-      // a request that answers 422 (the stub is for this one address only; everything else goes on to the server)
-      const real = window.fetch;
-      const calls = [];
-      window.fetch = (url, opts = {}) => {
-        const path = new URL(String(url), location.href).pathname;
-        if (path === "/api/__api_test/422") return Promise.resolve(new Response(JSON.stringify({ detail: [{ loc: ["body", "x"], msg: "Value error, nope" }] }), { status: 422 }));
-        if (path === "/api/__api_test/html") return Promise.resolve(new Response("<html>proxy</html>", { status: 502 }));
-        if (path === "/api/settings" && opts.method === "PUT" && !window.__apiTestPut) { window.__apiTestPut = true; calls.push("PUT 409"); return Promise.resolve(new Response('{"conflicts":[]}', { status: 409 })); }
-        if (path === "/api/settings/values" || path === "/api/settings") calls.push(`${opts.method || "GET"} ${path}`);
-        return real(url, opts);
-      };
-      try {
-        const r = await request("/api/__api_test/422", { json: { a: 1 } });
-        out.r422 = [r.ok, r.status, detailText(r.detail, "fb")];
-        const h = await request("/api/__api_test/html");
-        out.html = [h.ok, h.status, JSON.stringify(h.data), h.detail === undefined];
-        try { await getJson("/api/__api_test/html"); out.thrown = "none"; } catch (e) { out.thrown = [e instanceof ApiError, e.message, e.status]; }
-        const key = "alerts.new_devices.follow_quiet_hours";
-        await (await import(values)).refreshSettingsValues();
-        calls.length = 0;
-        const res = await saveSettingValues({ [key]: settingsValues()[key] ?? true });
-        out.save = [res.ok, res.status, calls.join(", ")];
-      } finally {
-        window.fetch = real;
-        delete window.__apiTestPut;
+  // ---- the `longhistory` variant: 200 days of made-up history (tests/test_ui_smoke.py seed_long_history) ----
+  // The steps of each panel go through every range in the standard theme. This one is the other half, the themes: every card
+  // at once, with a month and then everything stored, looked at with the card tests' own checks (cards/check.mjs).
+  ["every theme draws every card with months of data: nothing cut off, overlapping, blank or too thin to see, on a desktop and a phone", async ({ PHONE, DESKTOP, cardProblems, chooseRange, eq, everyLook, frames, noSideways, ok, openPanel, page, pageReady, rangeState, settled }) => {
+    const CARDS = [ // [panel, its tab on a phone, its range control]
+      ["latency", "live", "#timeRangeButtons"], ["strips", "live", "#stripsRanges"],
+      ["speed", "network", "[data-panel=speed]"], ["traffic", "network", "[data-panel=traffic] .panel-b"],
+      ["heat", "incidents", "#heatRanges"], ["incidents", "incidents", "#incidentRanges"], ["report", "incidents", "#reportRangeButtons"]];
+    // the thinnest a bar or cell may be (the first and last hold only the hours the window reaches: narrower by design)
+    const THIN = [["#heatGrid > .cell, #heatGrid > i.fold", 5, 5], ["#stripsBody .strip:first-of-type .cell", 2.5, 5], ["#reportOutput .days .day, #reportOutput .sw-col", 2, 2]];
+    const look = async (where, panels, phone) => {
+      eq(`${where}: nothing is wrong with ${panels.join(", ")}`, (await cardProblems(panels)).join("; "), "");
+      for (const [sel, desktopPx, phonePx] of THIN) {
+        const widths = await page.$$eval(sel, (e) => e.map((x) => x.getBoundingClientRect().width).slice(1, -1));
+        if (!widths.some((w) => w > 0)) { ok(`${where}: ${sel} is drawn`, phone); continue; } // (on a phone: a card of another tab)
+        ok(`${where}: the narrowest of ${sel} is ${Math.min(...widths).toFixed(1)} px`, Math.min(...widths) >= (phone ? phonePx : desktopPx));
       }
-      return out;
-    }, await moduleUrl("api.js"), await moduleUrl("session.js"), await moduleUrl("settings-values.js"));
-    eq("detailText: a string, a list of messages, else the fallback", got.detail.join("|"), "Too bad|bad one · worse|fallback|fallback|fallback");
-    eq("only a 401 with Bearer realm sends the page to sign in", got.signin.join(), "true,false,false,false");
-    eq("a 422 list is read as text", JSON.stringify(got.r422), JSON.stringify([false, 422, "nope"]));
-    eq("a refused answer that is not JSON still answers (empty data, no detail)", JSON.stringify(got.html), JSON.stringify([false, 502, "{}", true]));
-    eq("getJson throws an ApiError, HTTP and the status", JSON.stringify(got.thrown), JSON.stringify([true, "HTTP 502", 502]));
-    ok(`saving a setting that was saved by someone else meanwhile reads the revision again and tries once more (${got.save[2]})`,
-      got.save[0] === true && got.save[2] === "GET /api/settings/values, PUT 409, GET /api/settings/values, PUT /api/settings");
-  }],
+      ok(`${where}: nothing sticks out sideways`, await noSideways());
+    };
+    const all = CARDS.map(([panel]) => panel);
+    try {
+      await page.setViewport({ ...DESKTOP, height: 7000 }); // (every card on screen: one off screen is not drawn)
+      for (const range of ["30d", "all"]) {
+        for (const [, , host] of CARDS) await chooseRange(host, range);
+        await settled();
+        for (const [panel, , host] of CARDS) eq(`${panel} is at ${range}`, (await rangeState(host)).value, range);
+        await everyLook(async (id) => { await settled(); await look(`${id} ${range}`, all, false); });
+      }
+      await page.setViewport({ ...PHONE, height: 5000 });
+      await pageReady();
+      for (const [panel, tab, host] of CARDS) { await openPanel(panel, tab); await chooseRange(host, "all"); }
+      await settled();
+      await everyLook(async (id) => {
+        for (const tab of ["live", "network", "incidents"]) {
+          const here = CARDS.filter((c) => c[1] === tab).map(([panel]) => panel);
+          await openPanel(here[0], tab);
+          await frames(3);
+          await look(`phone ${id} all`, here, true);
+        }
+      });
+    } finally {
+      await page.setViewport(DESKTOP);
+      await pageReady();
+    }
+  }, { variants: ["longhistory"] }],
 ];

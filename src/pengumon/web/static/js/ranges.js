@@ -91,8 +91,8 @@ export function longBucket(seconds, points = 800) {
 }
 
 // The first of the months inside [min, max] (epoch ms, midnights on the page's clock), thinned to every 1st, 2nd, 3rd, 6th or
-// 12th month so there are at most `most` of them: the ticks of a long axis, labeled with monthLabel.
-export function monthTicks(min, max, most = 7) {
+// 12th month so there are at most 7 of them and none are closer than `apart` ms: the ticks of a long axis, labeled with monthLabel.
+export function monthTicks(min, max, apart = 0) {
   const wall = (y, m) => { const w = Date.UTC(y, m, 1); return w - zoneOffsetMs(w - zoneOffsetMs(w)); };
   const from = new Date(min + zoneOffsetMs(min));
   const all = [];
@@ -101,11 +101,21 @@ export function monthTicks(min, max, most = 7) {
     if (t > max) break;
     if (t >= min) all.push({ t, index: y * 12 + m });
   }
-  const step = [1, 2, 3, 6, 12].find((k) => all.filter((x) => x.index % k === 0).length <= most) || 12;
+  const step = [1, 2, 3, 6, 12].find((k) => k * 28 * DAY * 1000 >= apart && all.filter((x) => x.index % k === 0).length <= 7) || 12;
   return all.filter((x) => x.index % step === 0).map((x) => x.t);
 }
 const MONTH_YEAR = { month: 'short', year: 'numeric' };
 export const monthLabel = (ms) => localFormat(ms, MONTH_YEAR);
+// The month ticks of a Chart.js time axis, as far apart as their labels need in the theme's font (on a phone a monospaced
+// theme's "Sep 2026" and "Oct 2026" would touch).
+export function monthTicksOn(scale, min = scale.min, max = scale.max) {
+  const px = scale.width || scale.maxWidth || 0;
+  scale.ctx.save();
+  scale.ctx.font = window.Chart.helpers.toFont(scale.options.ticks.font).string;
+  const label = scale.ctx.measureText(monthLabel(max)).width + 12;
+  scale.ctx.restore();
+  return monthTicks(min, max, px ? (label * (max - min)) / px : 0).map((value) => ({ value }));
+}
 
 // A bucket width in words: "15 min", "6 h", "1 d".
 export function stepWords(seconds) {
@@ -217,13 +227,15 @@ export function axisLabel(ms, seconds) {
 }
 
 // The ticks of a category axis (one label per point) when neighbouring points share a label (a date or a month over many
-// points): the first point of each label, thinned evenly to at most `most`, so no label shows twice in a row. null when no
+// points): the first point of each label (but of a first one cut short), thinned evenly to at most `most`, so no label shows twice in a row. null when no
 // two neighbours share one (the axis keeps its own ticks). Chart.js blanks labels before it skips ticks, so a callback that
 // blanks a repeat cannot do this; use it from the scale's afterBuildTicks.
 export function distinctTickIndexes(labels, most = 8) {
   if (!Array.isArray(labels) || !labels.some((l, i) => i > 0 && l === labels[i - 1])) return null;
   const starts = [];
   labels.forEach((l, i) => { if (i === 0 || l !== labels[i - 1]) starts.push(i); });
+  // the window cuts the first day or month short: under half of the next one, its label would run into that one's
+  if (starts.length > 2 && (starts[1] - starts[0]) * 2 < starts[2] - starts[1]) starts.shift();
   const n = Math.max(2, most);
   const pick = starts.length <= n ? starts : Array.from({ length: n }, (_, k) => starts[Math.round((k * (starts.length - 1)) / (n - 1))]);
   return pick.map((value) => ({ value }));

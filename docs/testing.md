@@ -289,7 +289,49 @@ Pushing a branch named `ci/<topic>` runs the whole workflow before a merge.
 
 ## Dashboard browser tests
 
-Three opt-in test files cover the dashboard (`test_ui_smoke.py`, `test_ui_steps.py`, `test_ui_lint.py`). Run them with `scripts/test-ui.sh` (extra arguments go to pytest). It builds
+### Which kind of UI test
+
+Test a thing at the cheapest level that can catch it being wrong:
+
+| Level | For | Where | Time |
+|---|---|---|---|
+| Logic test | words, numbers, states, what a card says for given data, what becomes a link, what is asked of the server and what its answer does | `tests/ui/logic/*.test.mjs`, plain Node | all in about 2 s |
+| Card test | how a card looks: every card, drawn from its sample data in every theme at four widths | `tests/ui/cards/`, one browser page | about 15 s |
+| Browser step | whole flows in the running app: sign-in, saving, live data, keyboard and focus, the page as a whole | `tests/ui/steps/` | seconds **per step** |
+
+- **Start at the top.** A new check is a logic test unless it needs something drawn, and a card test unless it needs the
+  running app. A step that only reads text or imports a module and calls it belongs in a logic test.
+- **A card that looked wrong with some data** gets that data in `tests/ui/cards/extremes.mjs`, not a new step.
+- **No loop over the themes in a step.** A card in every theme is the card tests' job; every card with months of data in every
+  theme is one step (`core.mjs`, "every theme draws every card with months of data"), which uses the same checks. A panel's
+  own step goes through its ranges in the standard theme, on a desktop and a phone.
+- **No fixed waits.** Wait for the thing itself (`until`, `settled`, ...). `tests/ui/serve.py` makes the API's rate limits 50
+  times as high, so a step never sleeps through one; the real limits are tested in the unit suite.
+- **Take a browser step out only when a smaller test fails for the same planted bug.**
+
+**While working**, `scripts/test-ui.sh --quick` runs the logic tests, the card tests, ESLint and the step-file guards, with no
+browser steps. Before a merge, run `scripts/test-ui.sh`.
+
+**Logic tests** import the dashboard's own modules. `page-stub.mjs` stands in for what those touch while they are imported (it
+draws and finds nothing), so import it first and the module with its `dashboard("panels/services/model.js")`. For a module
+that listens or asks, it also has a page that fires its events and keeps what is set on the elements named (`livePage`), a
+press of a button by its `data-action` (`press`) and a stand-in server (`serve`); `node:test`'s mock timers are the clock
+(`live.test.mjs`: a connection that dies, without the 10 s wait). The Settings page's rows and tables are text built from the
+schema, so `settings-page.mjs` opens the page on the server's real one, which `tests/test_ui_logic.py` writes for it.
+`samples.test.mjs` checks that the line card's sample readings use only grades the server sends.
+
+**Card tests** load the page once, without its start script, so it has no live data and no timers, and draw every card
+(`run.mjs`, and `page.mjs` in the page) from the `fixture()` its model exports, its `fixture.variants` and `extremes.mjs`. A card
+fails if it throws, if its data changes nothing on it, if a part of it stays empty or keeps its loading placeholder, if a part
+sticks out of its sides or is cut off without an ellipsis, if text runs into other text, if the labels of a chart's time axis
+touch, or if a chart is blank (`tests/ui/kit/check.mjs`). The bar that offers a new version is looked at the same way. A new card is found
+by its `fixture()`; a panel without one fails. They do not see wiring (a button that
+does nothing) or wrong but tidy output (a wrong color): the steps and the logic tests do. `CARD_SHOTS=<dir>` saves a picture
+of each card with a problem; `node tests/ui/cards/run.mjs <address of a running app> <panel>` draws one card.
+
+### The whole suite
+
+Five opt-in test files cover the dashboard (`test_ui_smoke.py`, `test_ui_cards.py`, `test_ui_logic.py`, `test_ui_steps.py`, `test_ui_lint.py`). Run them with `scripts/test-ui.sh` (extra arguments go to pytest). It builds
 `Dockerfile.ui`, which adds pengumon's Python test setup to the shared UI test runner image
 `localhost/ui-test-runner:1` (Debian's Chromium, Firefox ESR, Node, and `puppeteer-core`, `eslint` and `globals` from a pinned
 lockfile). Build that once with `tests/ui/runner/build.sh`, or point `UI_RUNNER_BASE` at an equivalent image; the
@@ -300,9 +342,9 @@ tooling and never enter the production image (see `docs/supply-chain.md`).
 
 `scripts/test-ui.sh` runs the browser runs side by side with pytest-xdist: `full` as four slices of the step files
 (`smoke.mjs`'s SHARD argument; the files that run last stay together because they build on one another), the other
-variants (`longhistory`, 200 days of made-up history for every chart at every range in every theme, desktop and phone, as three slices) and the two Firefox slices (listed in `RUNS` in `tests/test_ui_smoke.py`), 4 at a time
+variants (`longhistory`, 200 days of made-up history for every chart at every range on a desktop and a phone, and every card in every theme, as two slices) and the one Firefox run (listed in `RUNS` in `tests/test_ui_smoke.py`), 4 at a time, 6 on a machine with 16 or more cores
 (`PENGUMON_UI_WORKERS`, `-n <N>` wins). The memory cap is 1 GB plus 800 MB per worker (`PENGUMON_TEST_MEMORY`), as each
-run is an app, Node and Chromium. The CPU cap is two cores per worker (`PENGUMON_TEST_CPUS`, `0` for none), so the suite
+run is an app, Node and Chromium. The CPU cap is two cores per worker, at most 10 (`PENGUMON_TEST_CPUS`, `0` for none), so the suite
 never takes a whole machine (one core per worker made the runs nearly twice as long and used more CPU in all: a page
 open longer keeps drawing its live charts).
 The browsers run with reduced motion (`lib.mjs`; Firefox through its `ui.prefersReducedMotion` preference): the page's
@@ -341,10 +383,11 @@ allows storage (an error page, a blank document) it goes back to the app first a
 - **Firefox, one pass.** The runner image also has Firefox ESR (Mozilla's release tarball, version and SHA-256 pinned in
   `tests/ui/runner/Dockerfile`, checked by `fetch-firefox.py`; nothing in the app or the release image). `test_ui_smoke.py`
   runs one extra browser run, `full-firefox` (`PENGUMON_BROWSER=firefox`, puppeteer-core over WebDriver BiDi), beside the
-  Chromium slices: only `core.mjs` and `settings.mjs` (`FIREFOX_FILES` in `smoke.mjs`), which cover the page, the layout, the
+  Chromium slices: only `core.mjs` and `settings.mjs` (`firefoxFiles` in `smoke.mjs`), which cover the page, the layout, the
   live data and the dialog with the most forms. Firefox has no CDP, so a step that needs `page.emulateMediaFeatures` (dark and light
   from the OS, reduced motion) is marked `{ chromiumOnly: "<reason>" }` and skipped there, with the reason in the run's
-  `skipped` list; Firefox also does not report canceled requests (`NS_BINDING_ABORTED`) as problems.
+  `skipped` list. So is a step about what the page's own script does with a message (`PAGE_LOGIC` in `core.mjs`) or what Settings
+  says, drafts and saves (`SAME_CODE` in `settings.mjs`), which no browser does its own way: one browser is enough for it. Firefox also does not report canceled requests (`NS_BINDING_ABORTED`) as problems.
   Firefox's own sandbox cannot start in the locked-down container, so the image sets `MOZ_DISABLE_*_SANDBOX` (as
   Chromium gets `--no-sandbox`); the container is the sandbox. That includes the utility process's sandbox
   (`MOZ_DISABLE_UTILITY_SANDBOX`): without it Firefox crashed that process on every exit and each run left two core
@@ -353,14 +396,19 @@ allows storage (an error page, a blank document) it goes back to the app first a
 - `tests/test_ui_lint.py` runs ESLint (`tests/ui/eslint.config.mjs`: `no-undef`, module source type, `Chart` global)
   over the modules and over the browser test itself (`tests/ui/*.mjs`). Module scripts are strict, so an undeclared variable is a runtime error.
 
-`test_ui_smoke.py` and `test_ui_lint.py` are skipped unless `PENGUMON_UI_SMOKE=1` is set and node and the packages exist (`test_ui_steps.py` needs node only). Alternative without the container: run `npm ci --ignore-scripts` in a copy of `tests/ui/runner` (its `package.json` and
+`test_ui_smoke.py`, `test_ui_cards.py` and `test_ui_lint.py` are skipped unless `PENGUMON_UI_SMOKE=1` is set and node and the packages exist (`test_ui_steps.py` and `test_ui_logic.py` need node only). Alternative without the container: run `npm ci --ignore-scripts` in a copy of `tests/ui/runner` (its `package.json` and
 `package-lock.json`), then set `PENGUMON_UI_SMOKE=1`, `PGBROWSER` (that directory), `PUPPETEER_EXECUTABLE_PATH` (an
 installed Chrome) and optionally `PENGUMON_BROWSER_ARGS`, and run `pytest tests/test_ui_smoke.py tests/test_ui_lint.py`.
 
 ### How the browser test is laid out (`tests/ui/`)
 
-- `smoke.mjs`: the runner. Launches the browser, finds the step files, checks them, runs the steps of the variant and
-  reports every failure (not only the first), then page errors, console errors, CSP violations and failed requests.
+- `kit/` and `runner/`: copies of a small test kit that several apps share: the step runner and its guards, the browser with its
+  error collection and waits, the stand-in page of the logic tests, the card check, the container's limits and the browser
+  image. They are never edited here (`test_ui_kit.py` compares them with `kit/kit.json`); what knows Pengumon's page is in the
+  files below, `logic/page-stub.mjs` and `cards/`.
+- `smoke.mjs`: starts the runner (`kit/runner.mjs`) with what only Pengumon knows: how long each step file takes, its dialogs,
+  which files Firefox runs, when the page is ready. The runner finds the step files, checks them, runs the steps of the variant,
+  lists the five slowest and reports every failure (not only the first), then page errors, console errors, CSP violations and failed requests.
 - `lib.mjs`: the shared context every step receives (`page`, `base`, `outDir`, `variant`, `bare`, `LINE`, `ROUTER`, and the
   helpers `until`, `text`, `count`, `click`, `waitText`, `waitCount`, `eq`, `ok`, `setTheme`, `shots`, `snap`, `phone`, ...). Defined once.
 - `steps/<id>.mjs`: the steps. `core.mjs` holds the page-level steps (load, bus, header, desktop and phone layout, tab bar,
@@ -378,9 +426,10 @@ installed Chrome) and optionally `PENGUMON_BROWSER_ARGS`, and run `pytest tests/
 - Each file after the first starts from a reset page (desktop size, system theme, nothing stored, fresh load), so it relies
   only on what its own earlier steps did. Where a step needs something done by a user (the `clients` feature needs the
   router's password stored) it does it itself (`signIn`). A failed step ends its file, not the run; `fatal` ends the run.
-- Guards (`guards.mjs`, run before any step and by `test_ui_steps.py`): two step files may not declare the same top-level
+- Guards (`kit/guards.mjs`, run before any step and by `test_ui_steps.py`): two step files may not declare the same top-level
   helper, a step file may not redeclare a name `lib.mjs` owns (put shared helpers in `lib.mjs`), the file name must match
   its subject, and a file for a panel or dialog that does not exist fails.
 - Adding a panel's browser test: create `steps/<panel-id>.mjs` with `subject`, `variants` and `steps`; nothing else changes.
   Fake data for a new capability goes in its own function in `serve.py`.
-- `PENGUMON_SMOKE_SHOTS=1` still writes the phone and states screenshots (`ps-*.png`).
+- `PENGUMON_SMOKE_SHOTS=1` writes the screenshots (`ps-*.png` the phone and the states, the others the dialogs). Without it no
+  picture is taken: nothing looks at them, and they go with the container.

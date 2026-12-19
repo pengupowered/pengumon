@@ -23,4 +23,4 @@ COPY tests/ tests/
 USER 10001
 ENV PENGUMON_UI_SMOKE=1
 ENV PENGUMON_BROWSER_ARGS=${UI_BROWSER_ARGS}
-CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_ui_smoke.py", "tests/test_ui_lint.py", "tests/test_ui_steps.py"]
+CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_ui_smoke.py", "tests/test_ui_cards.py", "tests/test_ui_logic.py", "tests/test_ui_lint.py", "tests/test_ui_steps.py"]

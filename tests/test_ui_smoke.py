@@ -435,18 +435,19 @@ FULL_SHARDS = 4
 # One run (a slice of `full` is about 100 s of steps on an idle machine, twice that on a 4-vCPU CI runner busy with the
 # other runs): scripts/test-ui.sh sets the hang guard above it.
 RUN_TIMEOUT_S = 420
-# The order matters to pytest-xdist (scripts/test-ui.sh, 4 workers, `--dist worksteal`): each worker starts on a block of
-# four runs and idle workers take the unstarted ones of the others, but never the last one. A slice of `full` every fourth
-# run keeps two of them from queuing on one worker.
+# The order matters to pytest-xdist (scripts/test-ui.sh, `--dist load --maxschedchunk 1`): each worker is given the next two
+# runs of this list, then one more whenever it finishes one. This order was found by trying many against the measured times,
+# for 4 workers (CI) and 6 (a machine with 16 or more cores), also with times up to 20 % off; `--durations=20` shows the times
+# when it needs doing again. (Sorted by length, or with `worksteal`, long runs queue on one worker while others sit idle.)
 RUNS = [pytest.param(*r, id="-".join([r[0]] + ([r[1].replace("/", "of")] if r[1] != "1/1" else []) + ([r[2]] if len(r) > 2 else []))) for r in (
-    # one pass in Firefox (core and Settings steps only, smoke.mjs FIREFOX_FILES), in two slices like `full`; they run beside the
-    # Chromium ones
-    ("full", "4/4"), ("full", "2/2", "firefox"), ("longpath", "1/1"),
-    ("full", "1/4"), ("token", "1/1"), ("tworouters", "1/1"),
-    ("full", "2/4"), ("viewonly", "1/1"), ("bare", "1/1"),
-    ("full", "3/4"), ("full", "1/2", "firefox"), ("unknownline", "1/1"), ("firstrun", "1/1"),
-    # every chart at every range, in every theme, on a desktop and a phone (the steps flagged `longhistory`), in three slices
-    ("longhistory", "1/3"), ("longhistory", "2/3"), ("longhistory", "3/3"))]
+    # longhistory: every chart at every range on a desktop and a phone, and every card in every theme (the steps flagged `longhistory`)
+    # firefox: one pass, core and Settings steps only (smoke.mjs FIREFOX_FILES)
+    ("viewonly", "1/1"), ("full", "1/4"), ("bare", "1/1"),
+    ("full", "1/1", "firefox"), ("unknownline", "1/1"),
+    ("token", "1/1"), ("firstrun", "1/1"),
+    ("full", "3/4"), ("full", "2/4"), ("tworouters", "1/1"),
+    ("longhistory", "1/2"), ("longhistory", "2/2"),
+    ("longpath", "1/1"), ("full", "4/4"))]
 assert {r.values[0] for r in RUNS} == set(DEVICES) and sum(r.values[0] == "full" and len(r.values) == 2 for r in RUNS) == FULL_SHARDS
 
 

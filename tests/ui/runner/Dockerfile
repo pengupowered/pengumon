@@ -40,7 +40,7 @@ COPY --from=firefox /opt/firefox /opt/firefox
 # capabilities, no new privileges) is the sandbox, and Chromium's own cannot start inside it. MOZ_DISABLE_*_SANDBOX: the
 # same for Firefox (its content process cannot chroot here and would never load a page). The utility process too: its
 # sandbox cannot chroot here either, and Firefox crashed it on every exit, so each Firefox run left two core dumps on the
-# host (the "Utility Process" and its "Chroot Helper"; 2 828 of them by 2026-11-22).
+# host (the "Utility Process" and its "Chroot Helper"; thousands of them on a development machine, from browser test runs).
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin tester
 USER 10001
 WORKDIR /tmp

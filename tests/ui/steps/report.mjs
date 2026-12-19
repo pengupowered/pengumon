@@ -42,7 +42,7 @@ export const steps = [
     await until(() => ![...document.querySelectorAll("#reportOutput .rep-hops tbody tr")].some((r) => /No ping answer/.test(r.textContent)));
   }],
 
-  ["every range draws the report (a bar per day to 30 days, a bar per week past it, bars wide enough to see), on a desktop, a phone and in every theme", async ({ atEveryRange, chooseRange, eq, everyLook, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard }) => {
+  ["every range draws the report (a bar per day to 30 days, a bar per week past it, bars wide enough to see); on a desktop and a phone", async ({ atEveryRange, chooseRange, eq, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard }) => {
     // (Synthwave draws the card with its own view: columns and a title of its own)
     const BARS = "#reportOutput .days .day, #reportOutput .sw-col";
     const TITLE = "#reportOutput .rep-days h3, #reportOutput .sw-days .sw-t";
@@ -68,14 +68,6 @@ export const steps = [
     await showCard("report");
     eq("7 d to All", (await rangeState("#reportRangeButtons")).ids.join(), "7d,30d,90d,all");
     await atEveryRange("#reportRangeButtons", "#reportOutput", async (id) => { await check("desktop")(id); });
-    await everyLook(async (look) => {
-      await showCard("report");
-      for (const id of ["30d", "all"]) {
-        await chooseRange("#reportRangeButtons", id);
-        await settled();
-        await check(look)(id);
-      }
-    });
     await phone(async () => {
       await openPanel("report", "incidents");
       await atEveryRange("#reportRangeButtons", "#reportOutput", async (id) => { await check("phone")(id); });
@@ -113,7 +105,7 @@ export const steps = [
     await settled();
   }],
 
-  ["latency spikes per week past 31 days: the row follows the bars of what was lost (a bar a week), the average is still per day, in every theme and on a phone", async ({ chooseRange, eq, everyLook, noSideways, ok, openPanel, page, phone, settled, showCard, until }) => {
+  ["latency spikes per week past 31 days: the row follows the bars of what was lost (a bar a week), the average is still per day, also on a phone", async ({ chooseRange, eq, noSideways, ok, openPanel, page, phone, settled, showCard, until }) => {
     const row = () => page.evaluate(() => ({ title: document.querySelector("#reportOutput [data-v=spikesTitle]")?.textContent, avg: document.querySelector("#reportOutput [data-v=spikesAvg]")?.textContent,
       tips: [...document.querySelectorAll("#reportOutput .rep-sp .sp-day")].map((b) => b.dataset.tip), widths: [...document.querySelectorAll("#reportOutput .rep-sp .sp-day")].map((b) => b.getBoundingClientRect().width),
       lost: document.querySelectorAll("#reportOutput .days .day, #reportOutput .sw-col").length }));
@@ -135,10 +127,6 @@ export const steps = [
     await showCard("report");
     for (const id of ["30d", "90d", "all"]) { await chooseRange("#reportRangeButtons", id); await settled(); await check("desktop")(id); }
     ok("a week's tip names the week", (await row()).tips.every((t) => /^week of [A-Z][a-z]{2} \d{1,2} · /.test(t)));
-    await everyLook(async (look) => {
-      await showCard("report");
-      for (const id of ["30d", "all"]) { await chooseRange("#reportRangeButtons", id); await settled(); await check(look || "default")(id); }
-    });
     await phone(async () => {
       await openPanel("report", "incidents");
       for (const id of ["30d", "all"]) { await chooseRange("#reportRangeButtons", id); await settled(); await check("phone")(id); }

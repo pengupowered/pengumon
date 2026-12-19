@@ -92,8 +92,13 @@ def test_the_test_containers_have_a_timeout_a_memory_cap_and_a_process_cap():
     for flag in ("--timeout", "--memory", "--memory-swap", "--pids-limit", '-n "$workers"'):
         assert flag in unit, flag
     ui = (ROOT / "scripts" / "test-ui.sh").read_text()
-    for flag in ("--timeout", "--memory \"$memory\"", "--pids-limit", "faulthandler_timeout=480"):
-        assert flag in ui, flag
+    for part in ('. "$ROOT/tests/ui/kit/limits.sh"\n', "\nui_limits PENGUMON ", 'podman run "${container_args[@]}"', "faulthandler_timeout=480"):
+        assert part in ui, part
+    assert ui.count("podman run") == 1
+    limits = (ROOT / "tests" / "ui" / "kit" / "limits.sh").read_text(encoding="utf-8")
+    container_args = limits[limits.index("container_args=("):]
+    for flag in ("--timeout \"$seconds\"", "--memory \"$memory\" --memory-swap \"$memory\"", "--pids-limit", "--network none", "--cap-drop=ALL", "--read-only"):
+        assert flag in container_args, flag
     container = (ROOT / "scripts" / "test-container.sh").read_text()
     assert container.count('"${backstop[@]}"') == 3
     # nothing left behind: the fresh container's anonymous volume goes with it, and a killed run's network and

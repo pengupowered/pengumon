@@ -19,6 +19,14 @@ import time
 
 import uvicorn
 
+import pengumon.security as security
+
+# The steps ask far faster than a person, and used to sleep through the API's rate limits (two minutes in all). Here every
+# limit is 50 times as high; the real ones are tested in the unit suite. Route modules take rate_limit when they are
+# imported, so this stays above the imports below.
+_real_rate_limit = security.rate_limit
+security.rate_limit = lambda name, calls, per_seconds: _real_rate_limit(name, calls * 50, per_seconds)
+
 from pengumon.devices.device import Device
 from pengumon.engine.icmp_base import ProbeResult
 from pengumon.engine.prober import NetworkProber
@@ -244,14 +252,6 @@ async def no_restore(self):
 
 
 Device._restore = no_restore
-
-# The report's rate limit (60 fresh answers a minute per client, api/reports.py) is tested in the unit suite; the Settings
-# steps save and reload faster than a person does, and each save makes the report a fresh answer, so with quick page loads
-# a run sometimes passed 60 in a minute and the page logged an HTTP 429 (2026-11-22, full-2of4). The browser runs allow 600.
-import pengumon.api.reports as _reports  # noqa: E402
-from pengumon.security import rate_limit as _rate_limit  # noqa: E402
-
-_reports.REPORTS_RATE = _rate_limit("reports", 600, 60)
 
 
 if __name__ == "__main__":

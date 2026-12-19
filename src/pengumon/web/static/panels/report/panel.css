@@ -3,6 +3,8 @@
 .rep-hero { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--sp-4); flex-wrap: wrap; }
 .hero-num { font-size: 40px !important; letter-spacing: -.03em; line-height: 1.05; }
 .rep-mini { display: flex; gap: var(--sp-4); }
+/* the downtime keeps its width (a monospaced or large figure ran over the incident count); the text beside it wraps */
+.rep-mini .stat:first-child { flex: none; }
 .rep-days { margin-top: var(--sp-4); }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 64px; margin-top: var(--sp-2); border-bottom: 1px solid var(--line); }
 .day { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--ink-3); }

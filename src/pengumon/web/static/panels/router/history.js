@@ -8,7 +8,7 @@ import { formatClock, zoneOffsetMs } from '../../js/clock.js';
 import { keepKeyboard, openModal } from '../../js/modal.js';
 import { setText } from '../../js/dom.js';
 import { series as tone, token } from '../../js/chart-theme.js';
-import { allStoredWords, axisLabel, distinctTicks, fillRangeSelect, loadFromOldest, monthTicks, monthsPast, rangeOptions, retentionDays, stepWords } from '../../js/ranges.js';
+import { allStoredWords, axisLabel, distinctTicks, fillRangeSelect, loadFromOldest, monthTicksOn, monthsPast, rangeOptions, retentionDays, stepWords } from '../../js/ranges.js';
 import { getJson } from '../../js/api.js';
 import { makeChart } from '../../js/chart.js';
 
@@ -119,7 +119,7 @@ function onKey(ev) {
 const STEPS_MIN = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 5760, 10080, 20160];
 function niceTicks(scale) {
   const { min, max } = scale;
-  if (monthsPast(drawnSeconds)) { scale.ticks = monthTicks(min, max).map((value) => ({ value })); return; } // months past 90 days
+  if (monthsPast(drawnSeconds)) { scale.ticks = monthTicksOn(scale, min, max); return; } // months past 90 days
   const step = (STEPS_MIN.find((m) => (max - min) / (m * 60000) <= 7) || 20160) * 60000;
   const off = -zoneOffsetMs(min); // the page's clock is UTC minus this
   const ticks = [];

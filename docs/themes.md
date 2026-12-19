@@ -554,7 +554,7 @@ legend, a mode switch, the history views feeding the same model). Steps:
 8. **Remove what the engine does**: a `themechange` listener that redrew the card (the engine calls `update` again),
    module-level DOM references that a theme switch would make stale.
 9. **Check**: `scripts/test.sh -p no:warnings tests/test_frontend.py tests/test_themes.py`, `scripts/test-ui.sh` (the
-   card's steps unchanged and green; the parity step now covers the card), and the review screenshots of the default
+   card's steps unchanged and green; the parity step and the card tests now cover the card), and the review screenshots of the default
    theme before and after, which must look the same.
 
 ## Checks every theme must pass

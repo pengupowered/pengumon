@@ -5,6 +5,25 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-19
+### Fixed
+- **Reliability card:** the downtime no longer runs over the number of incidents in the Amber CRT and Digital Rain themes, and in
+  Mission Control on a phone.
+- **Line card:** with a count of errors in the millions, the word after it no longer runs off the card in Mission Control on a
+  phone.
+- **Latency and Clients charts:** past 90 days the first month's name is no longer printed over the second's, and no month in
+  between goes missing for it.
+- **Charts over months on a phone:** the month names no longer touch each other in a monospaced theme (every second or third
+  month is named when there is no room for all).
+
+### Security
+- **Test tooling only, never part of an install:** the browser tests' ESLint is 10.17.0, with minimatch 11.0.12 (GHSA-c859-jr93-m5j4)
+  and cross-spawn 7.1.2 (GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f), and ws is 8.23.2. Pengumon itself was not affected.
+
+### Changed
+- **Test tooling only:** the browser tests take less than half the time. What needs no browser is tested in plain Node, and every card
+  is checked in every theme and width on one loaded page. `scripts/test-ui.sh --quick` runs only those small tests.
+
 ## [1.0.0] - 2026-11-29
 ### Added
 - **New-device alerts.** Pengumon tells you when a device it has not seen before joins your network, and again (at most once
@@ -1231,7 +1250,8 @@ or the internet beyond. It runs as one container with one SQLite file.
 - Install from the published container image (`ghcr.io/pengupowered/pengumon`, amd64 and arm64) with
   `compose.release.yaml`, or build from source.
 
-[Unreleased]: https://github.com/pengupowered/pengumon/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/pengupowered/pengumon/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/pengupowered/pengumon/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/pengupowered/pengumon/compare/v0.30.0...v1.0.0
 [0.30.0]: https://github.com/pengupowered/pengumon/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/pengupowered/pengumon/compare/v0.28.0...v0.29.0

@@ -3,7 +3,7 @@
 The dashboard is a single page served by the FastAPI app: plain ES modules (no build step), a strict CSP
 (`script-src 'self'`, no inline script or handlers) and one live WebSocket. This page describes what a person sees and
 how the code is organized. Tests that guard it: `scripts/test.sh` (`tests/test_frontend.py`) and `scripts/test-ui.sh`
-(a headless-browser smoke test and ESLint).
+(logic tests in Node, every card drawn in every theme, a headless-browser smoke test and ESLint; [testing.md](testing.md#which-kind-of-ui-test)).
 
 ## The header
 
@@ -587,7 +587,7 @@ the three files and one section with its own id, and module ids match folder nam
 and import only core files; a folder imports only `static/js` and its own files, never another folder; no inline
 handlers or scripts; every delegated action in the markup is registered (once); every `getElementById` literal exists;
 no vendor names or fixed hosts; device templates carry no ids (one card per device); help keys exist and are used;
-tabs are named consistently. Add a smoke step to `tests/ui/smoke.mjs` for what a person does with the panel.
+tabs are named consistently. Add a smoke step (`tests/ui/steps/<panel-id>.mjs`) for what a person does with the panel.
 
 ## Ask AI (the troubleshooting pack)
 

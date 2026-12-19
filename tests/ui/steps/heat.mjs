@@ -172,7 +172,7 @@ export const steps = [
     eq("back on 7 d", await text("#heatMeta"), "loss by hour, 7 days");
   }],
 
-  ["every window draws the loss grid (a row per date to 30 days, a row per weekday past it), on a desktop, a phone and in every theme", async ({ atEveryRange, chooseRange, eq, everyLook, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard, text }) => {
+  ["every window draws the loss grid (a row per date to 30 days, a row per weekday past it); on a desktop and a phone", async ({ atEveryRange, chooseRange, eq, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard, text }) => {
     const check = (where) => async (id) => {
       const what = `${where} ${id}`;
       const rows = await page.$$eval("#heatGrid > [data-v=day]", (e) => e.map((x) => x.textContent));
@@ -196,14 +196,6 @@ export const steps = [
     await showCard("heat");
     eq("7 d to All", (await rangeState("#heatRanges")).ids.join(), "7d,30d,90d,all");
     await atEveryRange("#heatRanges", "#heatGrid", check("desktop"));
-    await everyLook(async (look) => {
-      await showCard("heat");
-      for (const id of ["30d", "all"]) {
-        await chooseRange("#heatRanges", id);
-        await settled();
-        await check(look)(id);
-      }
-    });
     await phone(async () => {
       await openPanel("heat", "incidents");
       await atEveryRange("#heatRanges", "#heatGrid", check("phone"));

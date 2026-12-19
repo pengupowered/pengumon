@@ -141,7 +141,7 @@ export default {
         name: 'Uncorrectable errors', help: { key: 'docsis.uncorr', label: 'About uncorrectable errors' },
         status: { level: e.level, icon: STATUS[e.level].icon }, serious: e.level === 'crit',
         value: (snap.uncorrectables_recent || 0).toLocaleString(),
-        per: `new · ${(snap.uncorrectables_total || 0).toLocaleString()} since boot`,
+        per: `new · ${(snap.uncorrectables_total || 0).toLocaleString()}\u00a0since\u00a0boot`, // (the total and its words wrap as one)
         note: e.text, detail: e.detail,
         bars: counts.some((n) => n > 0)
           ? { values: counts, level: e.level, aria: `New errors in each of the last ${counts.length} readings, up to ${Math.max(...counts).toLocaleString()}`, since: 'since this page opened', now: 'now' }
@@ -155,7 +155,7 @@ export default {
       // beside "no new errors" is not a riddle
       const graded = down.filter((c) => offGrade(c).length).length;
       const summary = ch.length
-        ? [{ b: String(down.length) }, ' down · ', { b: String(up.length) }, ` up locked · ${errored.length ? '' : 'no new errors'}`]
+        ? [{ b: String(down.length) }, ' downstream · ', { b: String(up.length) }, ` upstream channels locked · ${errored.length ? '' : 'no new errors'}`]
         : (snap.channel_count ? [{ b: String(snap.channel_count) }, ' channels'] : []);
       if (ch.length && errored.length) summary.push({ b: String(errored.length) }, ' with new errors');
       if (ch.length && graded) summary.push(' · ', { b: String(graded) }, ' outside the good range');

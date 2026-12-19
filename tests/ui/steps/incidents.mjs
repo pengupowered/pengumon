@@ -145,48 +145,6 @@ export const steps = [
     eq("no outages read: every incident is a row", found.none, "incident:1,incident:2,incident:3");
   }],
 
-  ["older incidents are loaded until an outage's drops are all there (the pages are cut through an outage)", async ({ eq, ok, page, text, until, waitText }) => {
-    await page.reload({ waitUntil: "load" });
-    await until(() => document.querySelectorAll("#incidentsBody tr.incident-row").length > 0);
-    await page.evaluate(() => {
-      const now = Date.now() / 1000;
-      // 120 incidents, one every 3 days (the week holds the first 3); the outage is 9049, 9050 and 9051:
-      // the week ends before it
-      const all = Array.from({ length: 120 }, (_, i) => ({ id: 9000 + i, kind: "isp_loss", title: `Synthetic ${i}`, description: "", severity: "critical", cause_code: "access_line_drop", cause: "line",
-        start_time: now - 600 - i * 259200, end_time: now - 540 - i * 259200, duration_seconds: 60, expected: false, affected_targets: [] }));
-      const outage = { id: 9049, start_time: all[51].start_time, end_time: all[49].end_time, ongoing: false, settling: false, duration_seconds: 2 * 259200 + 60, down_seconds: 180, affected_seconds: 180,
-        drops: 3, critical_drops: 3, severity: "critical", places: ["line"], title: "Synthetic 49", cause_code: "access_line_drop", likely_maintenance: false, incident_ids: [9049, 9050, 9051] };
-      const real = window.fetch;
-      window.__asked = [];
-      window.__realFetch = real;
-      const json = (body) => Promise.resolve(new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }));
-      window.fetch = (url, opts) => {
-        const u = new URL(String(url), location.href);
-        if (u.pathname === "/api/incidents/count") return json({ total: all.length, expected: 0 });
-        if (u.pathname === "/api/outages") return json({ gap_minutes: 10, outages: [outage] });
-        if (u.pathname !== "/api/incidents") return real(url, opts);
-        const limit = Number(u.searchParams.get("limit")), offset = Number(u.searchParams.get("offset") || 0), since = Number(u.searchParams.get("since") || 0);
-        window.__asked.push(`${since > 1e9 ? "range" : limit}@${offset}`);
-        return json(all.filter((i) => i.end_time >= since).slice(offset, offset + limit));
-      };
-    });
-    await new Promise((r) => setTimeout(r, 2500)); // the first message has set the version the panel compares with
-    await page.evaluate(() => { window.__smokeMutate = new Function("d", "d.incidents_version = (d.incidents_version || 0) + 1000"); });
-    await until(() => window.__asked.length >= 2);
-    await page.evaluate(() => { window.__smokeMutate = null; });
-    eq("the week (3 incidents), then the next page because the outage reaches into it", await page.evaluate(() => window.__asked.slice(0, 2).join(" ")), "range@0 50@3");
-    await page.select("#incidentPageSizeSelect", "100");
-    await until(() => document.querySelectorAll("#incidentsBody tr.outage-row").length === 1);
-    ok("the outage is a row", /3 drops/.test(await text("#incidentsBody tr.outage-row")));
-    ok("its drops are not rows of their own", !/Synthetic 50|Synthetic 51/.test(await text("#incidentsBody")));
-    await waitText("#incidentCountBadge", /^\d+\+? events · 120 incidents$/);
-    await page.evaluate(() => { window.fetch = window.__realFetch; });
-    await page.reload({ waitUntil: "load" });
-    await until(() => document.querySelectorAll("#incidentsBody tr.incident-row").length === 10);
-    await page.select("#incidentPageSizeSelect", "50"); // (as the steps before this one left it)
-    await until(() => document.querySelectorAll("#incidentsBody tr.incident-row").length === 15);
-  }],
-
   ["Amber CRT draws the outage: its line, summary and label, and its drops as lines that open the inspector", async ({ click, count, eq, ok, page, pickLook, text, until, waitText }) => {
     await page.select("#incidentPageSizeSelect", "50"); // (the outage is older than the first ten rows)
     await pickLook("amber-crt");
@@ -209,54 +167,6 @@ export const steps = [
     await click("[data-panel=incidents] .ac-outage button[data-action=toggleOutage]");
     await until(() => document.querySelectorAll("[data-panel=incidents] .ac-drop").length === 0);
     await pickLook("");
-  }],
-
-  ["every theme draws the outage inside the card at 1400 and at 390 px: nothing sticks out sideways, a drop's row is reachable", async ({ eq, page, phone, pickLook, until }) => {
-    // as the screenshot reviews measure it: an element past the window's right edge, or cut off by a box that hides its overflow
-    const sticksOut = (width) => page.evaluate((w) => {
-      const out = [];
-      const name = (e) => `${e.tagName.toLowerCase()}${typeof e.className === "string" && e.className ? "." + e.className.split(" ")[0] : ""}`;
-      document.querySelectorAll("[data-panel=incidents] .panel *").forEach((e) => {
-        if (!e.offsetParent && getComputedStyle(e).position !== "fixed") return;
-        const r = e.getBoundingClientRect();
-        if (!r.width || !r.height) return;
-        let edge = w, scrolls = false;
-        for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
-          const o = getComputedStyle(p).overflowX;
-          if (o === "auto" || o === "scroll") { scrolls = true; break; }
-          if (o === "hidden" || o === "clip") edge = Math.min(edge, p.getBoundingClientRect().right);
-        }
-        if (!scrolls && r.right > edge + 1 && getComputedStyle(e).textOverflow !== "ellipsis") out.push(`${name(e)} +${Math.round(r.right - edge)}px`);
-      });
-      return `${out.slice(0, 4).join(", ")}|${document.documentElement.scrollWidth <= w}`;
-    }, width);
-    const open = async () => {
-      await page.select("#incidentPageSizeSelect", "50"); // (the outage is older than the first ten rows)
-      await until(() => document.querySelector("[data-panel=incidents] [data-action=toggleOutage]") !== null);
-      await until(() => { const b = document.querySelector("[data-panel=incidents] [data-action=toggleOutage]"); if (b.getAttribute("aria-expanded") !== "true") b.click(); return document.querySelectorAll("[data-panel=incidents] [data-action=inspectIncident][data-arg]").length >= 3; });
-    };
-    const looks = (await page.evaluate(() => JSON.parse(document.documentElement.dataset.looks).map((l) => l.id)));
-    const seen = [];
-    // (a theme is picked in the header's menu: a page load per theme would run into the rate limit of the history)
-    for (const id of ["", ...looks]) {
-      await pickLook(id);
-      await open();
-      eq(`${id || "default"} at 1400 px`, await sticksOut(1400), "|true");
-      seen.push(id || "default");
-    }
-    await phone(async () => {
-      await page.evaluate(() => { location.hash = "incidents"; });
-      await until(() => !document.querySelector("[data-panel=incidents]").hidden);
-      for (const id of ["", ...looks]) {
-        await pickLook(id);
-        await open();
-        eq(`${id || "default"} at 390 px`, await sticksOut(390), "|true");
-      }
-    });
-    await pickLook("");
-    await page.select("#incidentPageSizeSelect", "50"); // (the phone reloaded the page: back to what the steps after this one expect)
-    await until(() => document.querySelectorAll("#incidentsBody tr.incident-row").length === 15);
-    eq("the default theme and every built-in one were looked at", seen.length >= 5, true);
   }],
 
   ["incident timeline: bars, lanes by cause, a day line at every midnight in the window", async ({ count, ok, page, until }) => {
@@ -674,68 +584,10 @@ export const steps = [
     await stubFetch(null);
   }],
 
-  ["90 d and All draw every incident of the range with 700 stored (no 500 limit): one request per range, only for what is older than the list holds", async ({ chooseRange, eq, ok, page, rangeState, settled, showCard, until }) => {
-    await showCard("incidents");
-    // a server with 700 incidents, one every 6 hours (175 days), newest first, answering ranges (since, until, limit, offset) as the real one does
-    await page.evaluate(() => {
-      const now = Date.now() / 1000;
-      const all = Array.from({ length: 700 }, (_, i) => ({ id: 30000 + i, kind: "gateway_down", title: `Range ${i}`, description: "", severity: "warning", cause_code: "unknown_outage", cause: "isp",
-        start_time: now - 600 - i * 21600, end_time: now - 560 - i * 21600, duration_seconds: 40, expected: false, affected_targets: [] }));
-      const real = window.fetch;
-      window.__realFetch = real;
-      window.__asked = [];
-      window.__outagesAsked = [];
-      const json = (body) => Promise.resolve(new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }));
-      window.fetch = (url, opts) => {
-        const u = new URL(String(url), location.href);
-        if (u.pathname === "/api/incidents/count") return json({ total: all.length, expected: 0 });
-        if (u.pathname === "/api/outages") { window.__outagesAsked.push(u.search); return json({ gap_minutes: 10, outages: [] }); }
-        if (u.pathname !== "/api/incidents") return real(url, opts);
-        window.__asked.push(u.search);
-        const since = Number(u.searchParams.get("since") || 0), limit = Number(u.searchParams.get("limit")), offset = Number(u.searchParams.get("offset") || 0);
-        const until = u.searchParams.get("until") === null ? Infinity : Number(u.searchParams.get("until"));
-        return json(all.filter((i) => i.end_time >= since && i.start_time <= until).slice(offset, offset + limit));
-      };
-    });
-    await new Promise((r) => setTimeout(r, 2500)); // the first message has set the version the panel compares with
-    await page.evaluate(() => { window.__smokeMutate = new Function("d", "d.incidents_version = (d.incidents_version || 0) + 1000"); });
-    await until(() => window.__asked.length >= 1);
-    await page.evaluate(() => { window.__smokeMutate = null; });
-    await new Promise((r) => setTimeout(r, 2500)); // (a message already on its way may still ask for one more read)
-    await chooseRange("#incidentRanges", "7d");
-    await settled();
-    const bars = () => page.$$eval("[data-panel=incidents] .tl .tl-bar", (b) => b.length);
-    const inRange = (days) => page.evaluate((d) => { const now = Date.now() / 1000; return Array.from({ length: 700 }, (_, i) => now - 560 - i * 21600).filter((t) => t >= now - d * 86400).length; }, days);
-    eq("7 d: the week's incidents", await bars(), await inRange(7));
-    const before = await page.evaluate(() => window.__asked.length);
-    for (const id of ["90d", "all"]) {
-      await chooseRange("#incidentRanges", id);
-      await settled();
-      const days = id === "all" ? 180 : 90;
-      eq(`${id}: every incident of the range is drawn (${await inRange(days)})`, await bars(), await inRange(days));
-    }
-    const asked = await page.evaluate((n) => window.__asked.slice(n), before);
-    eq(`90 d and All: one request each (${asked.join(" ")})`, asked.length, 2);
-    ok(`each asks for what is older than the list holds (${asked.join(" ")})`, asked.every((q) => /until=/.test(q) && /limit=5000/.test(q)));
-    ok("and their outages are not asked again for each page", (await page.evaluate(() => window.__outagesAsked.length)) <= 4);
-    ok("more than 500 are stored and all of them are drawn", (await inRange(180)) > 500);
-    await page.evaluate(() => { window.fetch = window.__realFetch; });
-    await page.reload({ waitUntil: "load" });
-    await until(() => document.querySelectorAll("#incidentsBody tr.incident-row").length === 10);
-    eq("(the real page again)", (await rangeState("#incidentRanges")).value, "7d");
-  }],
-
-  ["a Save made between the page render and the live connection re-reads the incident list: the panel starts from the revision the page was rendered at", async ({ eq, layoutMounted, nextMessages, ok, page, sleep, waitText }) => {
+  ["a Save made between the page render and the live connection re-reads the incident list: the panel starts from the revision the page was rendered at", async ({ eq, layoutMounted, nextMessages, ok, page, until, waitText }) => {
     const reads = () => page.evaluate(() => performance.getEntriesByType("resource").filter((r) => /\/api\/incidents\?/.test(r.name)).length);
     const live = await page.evaluate(async () => (await (await fetch("/api/settings/values", { cache: "no-store" })).json()).revision);
-    await page.reload({ waitUntil: "load" });
-    await layoutMounted();
-    await waitText("#wsText", /^Live/);
-    await nextMessages(3);
-    await sleep(500);
-    const plain = await reads();
-    ok(`the list was read at the start (${plain})`, plain >= 1);
-    // the page claims another revision than the server's, as after a Save between the render and the connection
+    // (a start without a Save reads the list once: the step "the list loads by range") the page claims another revision than the server's, as after a Save between the render and the connection
     const hook = await page.evaluateOnNewDocument((fake) => {
       new MutationObserver((_, obs) => { if (document.body) { document.body.dataset.settingsRevision = String(fake); obs.disconnect(); } }).observe(document, { childList: true, subtree: true });
     }, live + 1000);
@@ -744,10 +596,9 @@ export const steps = [
       await layoutMounted();
       eq("(the page claims a revision the server is not at)", await page.evaluate(() => document.body.dataset.settingsRevision), String(live + 1000));
       await waitText("#wsText", /^Live/);
-      await nextMessages(3);
-      await sleep(500);
-      const after = await reads();
-      ok(`the first message's revision differed: the list was read again (${after} reads, ${plain} without a Save)`, after > plain);
+      await nextMessages(2);
+      await until(() => performance.getEntriesByType("resource").filter((r) => /\/api\/incidents\?/.test(r.name)).length >= 2).catch(() => {});
+      ok(`the first message's revision differed: the list was read again (${await reads()} reads)`, (await reads()) >= 2);
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(hook.identifier);
       await page.reload({ waitUntil: "load" });
@@ -755,7 +606,7 @@ export const steps = [
     }
   }],
 
-  ["every range draws the incident timeline (bars, a line per midnight to 30 days, per week past it, month labels past 60 days that do not overlap), on a desktop, a phone and in every theme", async ({ atEveryRange, chooseRange, eq, everyLook, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard }) => {
+  ["every range draws the incident timeline (bars, a line per midnight to 30 days, per week past it, month labels past 60 days that do not overlap); on a desktop and a phone", async ({ atEveryRange, chooseRange, eq, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard }) => {
     const TL = "[data-panel=incidents] .tl"; // (a theme's own view, Amber CRT's, keeps the standard timeline without its id)
     const WANT = { "7d": { bars: 10, lines: [6, 8], label: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/ }, "30d": { bars: 10, lines: [29, 31], label: /^[A-Z][a-z]{2} \d{1,2}$/ },
       "90d": { bars: 30, lines: [12, 14], label: /^[A-Z][a-z]{2}( \d{4})?$/ }, all: { bars: 40, lines: [22, 25], /* All reaches the oldest stored incident, not the retention: the seed's oldest is 166 days back (seed_long_history: 44 blips 3.7 days apart from 3 days ago), 24 weeks */ label: /^[A-Z][a-z]{2}( \d{4})?$/ } };
@@ -774,14 +625,6 @@ export const steps = [
     await showCard("incidents");
     eq("7 d to All (kept 180 days)", (await rangeState("#incidentRanges")).ids.join(), "7d,30d,90d,all");
     await atEveryRange("#incidentRanges", "#incidentTimeline", async (id) => { await check("desktop")(id); }, { pause: 600 });
-    await everyLook(async (look) => {
-      await showCard("incidents");
-      for (const id of ["30d", "all"]) {
-        await chooseRange("#incidentRanges", id);
-        await settled();
-        await check(look)(id);
-      }
-    });
     await phone(async () => {
       await openPanel("incidents", "incidents");
       await atEveryRange("#incidentRanges", "#incidentTimeline", async (id) => { await check("phone")(id); }, { pause: 600 });
@@ -852,26 +695,6 @@ export const steps = [
     await page.evaluate(() => { window.fetch = window.__realFetch; });
     await again();
     await until(() => !document.getElementById("incidentSpikes").hidden && /^5 in 7 days/.test(document.querySelector("#incidentSpikes [data-v=spikes]")?.textContent ?? ""));
-  }],
-
-  ["latency spikes: the block is in every theme at 1400 and at 390 px, with the same bars, and nothing sticks out sideways", async ({ eq, everyLook, noSideways, ok, openPanel, page, phone, settled, showCard }) => {
-    const check = (where) => async () => {
-      await settled();
-      const sel = "[data-panel=incidents] .inc-spikes";
-      const box = await page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); const card = e.closest(".panel").getBoundingClientRect(); return { hidden: e.hidden || r.width === 0, inside: r.left >= card.left - 1 && r.right <= card.right + 1, bars: e.querySelectorAll(".sp-day").length, tall: e.querySelectorAll(".sp-day i").length }; });
-      ok(`${where}: the block is shown, with a bar per day (${JSON.stringify(box)})`, !box.hidden && box.bars >= 7);
-      ok(`${where}: inside its card`, box.inside);
-      ok(`${where}: nothing sticks out sideways`, await noSideways());
-      eq(`${where}: the line is there`, await page.$eval(sel + " [data-v=spikes]", (e) => /^\d+ in 7 days · \d+ today$/.test(e.textContent)), true);
-    };
-    await showCard("incidents");
-    await check("desktop")();
-    await everyLook(async (look) => { await showCard("incidents"); await check(look || "default")(); });
-    await phone(async () => {
-      await openPanel("incidents", "incidents");
-      await check("phone")();
-      await everyLook(async (look) => { await openPanel("incidents", "incidents"); await check(`phone ${look || "default"}`)(); });
-    });
   }],
 
   ["latency spikes: 7 d, 30 d, 90 d and All hold each other, bars add up to the count at every range, one request per range", async ({ chooseRange, eq, forgetRequests, ok, page, requestsTo, settled, showCard, until }) => {

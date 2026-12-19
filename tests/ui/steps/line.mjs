@@ -13,13 +13,13 @@ export const steps = [
     await waitText(`${LINE} [data-f=note]`, /^Brief error burst on 1 channel \(537 MHz\) in the last 30 min, no measurable loss\.$/);
     eq("a short burst is not a big red number", await page.$eval(`${LINE} [data-f=g_uncorr]`, (e) => e.classList.contains("serious")), false);
     ok("server note underneath", /short burst/.test(await text(`${LINE} [data-f=detail]`)));
-    ok("channel summary", /3 down · 1 up locked/.test(await text(`${LINE} [data-f=chanTxt]`)));
+    ok("channel summary", /3 downstream · 1 upstream channels locked/.test(await text(`${LINE} [data-f=chanTxt]`)));
   }],
 
   ["channels modal lists every channel and flags the ingress", async ({ LINE, click, count, eq, ok, outDir, page, path, text, waitCount }) => {
     await click(`${LINE} [data-action=openChannelsModal]`);
     await waitCount("#channelsTableBody tr", 4);
-    ok("summary", /3 down · 1 up locked/.test(await text("#channelsSummaryBadge")));
+    ok("summary", /3 downstream · 1 upstream channels locked/.test(await text("#channelsSummaryBadge")));
     eq("a burst graded good raises no alert", await page.$eval("#channelsAlertBox", (e) => e.hidden), true);
     ok("the channel with errors first", /Down 2/.test(await text("#channelsTableBody tr:first-child")) && /\+42/.test(await text("#channelsTableBody tr:first-child")));
     eq("three gauges", await count("#channelsGauges .gauge"), 3);
@@ -144,7 +144,7 @@ export const steps = [
     ok("meta", /^Fiber · [\d.]+ · Xfinity gateway$/.test((await text(`${LINE} [data-f=meta]`)).trim()));
   }, { variants: ["unknownline"] }],
 
-  ["every range draws the channel history (a heatmap of every channel and the detail chart of one), on a desktop and a phone, in every theme", async ({ LINE, atEveryRange, axisOk, chartAxis, chooseRange, click, eq, everyLook, noSideScroll, ok, page, phone, rangeState, settled, until }) => {
+  ["every range draws the channel history (a heatmap of every channel and the detail chart of one), on a desktop and a phone, in every theme", async ({ LINE, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, page, phone, rangeState, settled, until }) => {
     const open = async () => {
       await click(`${LINE} [data-action=openChannelsModal]`);
       await click("#btnChannelsHistory");
@@ -169,12 +169,10 @@ export const steps = [
     await open();
     eq("the line keeps 180 days: 24 h to All", (await rangeState("#chHistRanges")).ids.join(), "24h,7d,30d,90d,all");
     await atEveryRange("#chHistRanges", "#chHistDetailChart", check("desktop"));
-    await everyLook(async (look) => {
-      for (const id of ["7d", "all"]) {
-        await chooseRange("#chHistRanges", id);
-        await settled();
-        await check(look)(id, await chartAxis("#chHistDetailChart"));
-      }
+    await everyLook(async (look) => { // (on the last range, All)
+      await settled();
+      await check(look)("all", await chartAxis("#chHistDetailChart"));
+      eq(`${look}: nothing is wrong with the dialog`, (await dialogProblems("channelsModal")).join("; "), "");
     });
     await click("[data-action=closeModal][data-arg=channelsModal]");
     await phone(async () => {

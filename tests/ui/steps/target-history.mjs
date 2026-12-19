@@ -175,7 +175,7 @@ export const steps = [
     await page.setViewport({ width: 1400, height: 1000 });
   }],
 
-  ["every range draws the target's latency and loss (400-800 points from 7 d on, axis labels of the range's kind), on a desktop, a phone and in every theme", async ({ atEveryRange, axisOk, chartAxis, chooseRange, click, eq, everyLook, noSideScroll, ok, openPanel, phone, rangeState, settled, until }) => {
+  ["every range draws the target's latency and loss (400-800 points from 7 d on, axis labels of the range's kind), on a desktop, a phone and in every theme", async ({ atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, openPanel, phone, rangeState, settled, until }) => {
     const open = async (onPhone = false) => {
       if (onPhone) await openPanel("matrix", "live"); // (the hop table is on the Live tab, and a tap needs it on screen)
       await until(() => document.querySelectorAll("#hopMatrixBody tr [data-f=last]").length >= 3); // (the rows are drawn from the first message on)
@@ -193,12 +193,10 @@ export const steps = [
     await open();
     eq("eight ranges", (await rangeState("#targetHistRanges")).ids.join(), "live,15m,1h,24h,7d,30d,90d,all");
     await atEveryRange("#targetHistRanges", "#targetHistLatency", check("desktop"));
-    await everyLook(async (look) => {
-      for (const id of ["24h", "all"]) {
-        await chooseRange("#targetHistRanges", id);
-        await settled();
-        await check(look)(id, await chartAxis("#targetHistLatency"));
-      }
+    await everyLook(async (look) => { // (on the last range, All)
+      await settled();
+      await check(look)("all", await chartAxis("#targetHistLatency"));
+      eq(`${look}: nothing is wrong with the dialog`, (await dialogProblems("targetHistModal")).join("; "), "");
     });
     await click("[data-action=closeModal][data-arg=targetHistModal]");
     await phone(async () => {

@@ -67,7 +67,7 @@ function render(snap) {
   const channels = snap.channels || [];
   const down = channels.filter((c) => c.direction === 'downstream');
   const up = channels.filter((c) => c.direction === 'upstream');
-  document.getElementById('channelsSummaryBadge').textContent = `${device.model ? String(device.model).replace(/_/g, ' ') : DEFAULT_TITLE} · DOCSIS · ${down.length} down · ${up.length} up locked`;
+  document.getElementById('channelsSummaryBadge').textContent = `${device.model ? String(device.model).replace(/_/g, ' ') : DEFAULT_TITLE} · DOCSIS · ${down.length} downstream · ${up.length} upstream channels locked`;
   document.getElementById('channelsGauges').innerHTML = [
     ['Downstream power', 'ds_power', snap.downstream_power_avg, spreadOf(channels, 'downstream', 'power_dbmv')],
     ['Downstream SNR', 'ds_snr', snap.downstream_snr_avg, spreadOf(channels, 'downstream', 'snr_db')],

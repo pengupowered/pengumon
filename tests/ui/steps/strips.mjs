@@ -302,7 +302,7 @@ export const steps = [
     ok("IPv6 back: blocks again", (await text("#stripsBody")).includes("%"));
   }],
 
-  ["every window draws the uptime strips (cells wide enough to see, week cells past 90 days, dates on the axis), on a desktop, a phone and in every theme", async ({ atEveryRange, chooseRange, eq, everyLook, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard }) => {
+  ["every window draws the uptime strips (cells wide enough to see, week cells past 90 days, dates on the axis); on a desktop and a phone", async ({ atEveryRange, chooseRange, eq, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard }) => {
     const WANT = { "24h": [96, 96], "7d": [7, 8], "30d": [30, 31], "90d": [90, 91], all: [26, 27] };
     const check = (where) => async (id) => {
       const what = `${where} ${id}`;
@@ -320,14 +320,6 @@ export const steps = [
     await showCard("strips");
     eq("24 h to All", (await rangeState("#stripsRanges")).ids.join(), "24h,7d,30d,90d,all");
     await atEveryRange("#stripsRanges", "#stripsBody", check("desktop"));
-    await everyLook(async (look) => {
-      await showCard("strips");
-      for (const id of ["24h", "all"]) {
-        await chooseRange("#stripsRanges", id);
-        await settled();
-        await check(look)(id);
-      }
-    });
     await phone(async () => {
       await openPanel("strips", "live");
       await atEveryRange("#stripsRanges", "#stripsBody", check("phone"));

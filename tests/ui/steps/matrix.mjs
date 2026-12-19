@@ -46,11 +46,19 @@ export const steps = [
   }, { variants: ALL_VARIANTS }],
 
   ["sparkline update cost per message stays small", async ({ report, moduleUrl, ok, page, showCard }) => {
-    // the card draws only while it is on screen, and the cost is recorded only for the messages it drew: in view, then the
-    // next ten drawn messages (about one a second; the rows were built by the steps before)
+    // the card draws only while it is on screen, and the cost is recorded only for what it drew: in view, then ten messages
+    // published one after the other, each with new samples (the rows were built by the steps before)
     await showCard("matrix");
-    const from = await page.evaluate(() => window.__pengumonPerf?.drawn ?? 0);
-    await page.waitForFunction((n) => (window.__pengumonPerf?.drawn ?? 0) >= n + 10, { timeout: 40000 }, from);
+    const drawn = await page.evaluate(async (u) => {
+      const { bus } = await import(u);
+      const was = window.__pengumonPerf?.drawn ?? 0;
+      for (let i = 0; i < 10; i++) {
+        bus.publish("targets", bus.last("targets").map((t) => ({ ...t, sent: t.sent + 1, recent_latencies: [...(t.recent_latencies || []).slice(1), 5 + i] })));
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      }
+      return window.__pengumonPerf.drawn - was;
+    }, await moduleUrl("bus.js"));
+    ok(`the card drew each of them (${drawn} of 10)`, drawn >= 10);
     const perf = await page.evaluate(() => window.__pengumonPerf);
     const sorted = perf.matrixMs.slice(-10).sort((a, b) => a - b);
     const mean = sorted.reduce((a, b) => a + b, 0) / sorted.length;

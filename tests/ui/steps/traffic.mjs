@@ -345,37 +345,6 @@ export const steps = [
     await stubFetch(null);
   }],
 
-  ["internet use card: every theme draws it (chart with ink, devices, apps), on a desktop and a phone, without sideways scroll", async ({ DESKTOP, SHOTS, eq, ok, outDir, page, path, pickLook, showCard, until }) => {
-    const looks = await page.evaluate(() => JSON.parse(document.documentElement.dataset.looks).map((t) => (t.id === document.documentElement.dataset.lookDefault ? "" : t.id)));
-    ok(`the theme menu lists themes (${looks.length})`, looks.length >= 5 && looks.includes("starship") && looks.includes("mission-control") && looks.includes("amber-crt"));
-    const drawn = () => page.evaluate(() => {
-      const b = document.querySelector("[data-panel=traffic] .panel-b");
-      const c = b.querySelector("canvas");
-      const ink = c ? c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0) : false;
-      return [b.querySelector(".trf-devices [data-v=name]")?.textContent, b.querySelector(".trf-apps [data-v=name]")?.textContent, b.querySelectorAll(".trf-row").length, ink].join("|");
-    });
-    for (const look of looks) {
-      await pickLook(look);
-      await showCard("traffic");
-      await until(() => { const b = document.querySelector("[data-panel=traffic] .panel-b"); return b.dataset.view && b.dataset.view !== "loading" && !!Chart.getChart(b.querySelector("canvas")); });
-      eq(`${look || "default"}: first device, first app, rows and chart ink`, await drawn(), "Desk PC|Sony PlayStation|8|true");
-      eq(`${look || "default"}: nothing sticks out`, JSON.stringify(await trafficOverflow(page)), "[]");
-      if (SHOTS) await (await page.$(`${TRAFFIC_CARD} .panel`)).screenshot({ path: path.join(outDir, `ps-traffic-${look || "default"}.png`) });
-      await page.setViewport({ width: 390, height: 844 });
-      try {
-        await page.evaluate(() => { location.hash = "#network"; });
-        await until(() => !document.querySelector("[data-panel=traffic]").hidden);
-        await showCard("traffic");
-        eq(`${look || "default"} on a phone: nothing sticks out`, JSON.stringify(await trafficOverflow(page)), "[]");
-        if (SHOTS) await (await page.$(`${TRAFFIC_CARD} .panel`)).screenshot({ path: path.join(outDir, `ps-traffic-${look || "default"}-phone.png`) });
-      } finally {
-        await page.setViewport(DESKTOP);
-        await page.evaluate(() => { history.replaceState(null, "", location.pathname); });
-      }
-    }
-    await pickLook("");
-  }],
-
   ["device dialog on a phone: no sideways scroll, in the default theme and Starship", async ({ DESKTOP, click, eq, noSideScroll, page, pickLook, until, waitText }) => {
     for (const look of ["", "starship"]) {
       await pickLook(look);
@@ -423,7 +392,7 @@ export const steps = [
     await click("[data-action=closeModal][data-arg=incidentInspectorModal]");
   }],
 
-  ["every range draws the Internet use chart (a point per hour up to 90 days, per day past that; Last hour a sentence) and the device dialog's, on a desktop, a phone and in every theme", async ({ atEveryRange, axisOk, chartAxis, chooseRange, click, dialogKeys, eq, everyLook, noSideScroll, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard, until, waitText }) => {
+  ["every range draws the Internet use chart (a point per hour up to 90 days, per day past that; Last hour a sentence) and the device dialog's; on a desktop and a phone", async ({ atEveryRange, axisOk, chartAxis, chooseRange, click, dialogKeys, eq, noSideScroll, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard, until, waitText }) => {
     const CHART = `${TRAFFIC_CARD} canvas`;
     // points: 24 hours, 168 hours, 720 hours, 2160 hours, then about 180 days (the retention: the first cut by the range); the axis
     // labels of 24 h are clock times, of 7 d date and clock, to 90 d dates, of All months
@@ -451,14 +420,6 @@ export const steps = [
     await atEveryRange(TRAFFIC_BODY, CHART, check("desktop"), { skip: ["1h"] });
     ok("past 90 days a point per day, said in the card", /per day/.test(await page.$eval(CHART, (c) => c.getAttribute("aria-label"))));
     await lastHour("desktop");
-    await everyLook(async (look) => {
-      await showCard("traffic");
-      for (const id of ["24h", "all"]) {
-        await chooseRange(TRAFFIC_BODY, id);
-        await settled();
-        await check(look)(id, await chartAxis(CHART));
-      }
-    });
     await phone(async () => {
       await openPanel("traffic", "network");
       await atEveryRange(TRAFFIC_BODY, CHART, check("phone"), { skip: ["1h"] });
@@ -495,7 +456,6 @@ export const steps = [
     });
   }, { variants: ["longhistory"] }],
   ["All starts at the first stored day when that is younger than the retention: the Internet use card and the device dialog (42 days of data: a point per hour; 400: a point per day)", async ({ chartAxis, chooseRange, click, eq, forgetRequests, ok, page, requestsTo, settled, showCard, sleep, until, youngData }) => {
-    await sleep(62000); // (the traffic routes answer 60 calls a minute: the step before this one used them up)
     const CHART = `${TRAFFIC_CARD} canvas`;
     await showCard("traffic");
     for (const { days, card, per, dialog, label } of [

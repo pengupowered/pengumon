@@ -8,7 +8,7 @@ import { setText } from '../../js/dom.js';
 import { state } from '../../js/state.js';
 import { gradeByRange } from '../../js/grades.js';
 import { series, token } from '../../js/chart-theme.js';
-import { allStoredWords, axisLabel, distinctTicks, fillRangeSelect, loadFromOldest, monthTicks, monthsPast, rangeOptions, retentionDays } from '../../js/ranges.js';
+import { allStoredWords, axisLabel, distinctTicks, fillRangeSelect, loadFromOldest, monthTicksOn, monthsPast, rangeOptions, retentionDays } from '../../js/ranges.js';
 import { getJson } from '../../js/api.js';
 import { makeChart } from '../../js/chart.js';
 
@@ -201,7 +201,7 @@ function drawDetail() {
       scales: {
         x: {
           type: 'linear', min: data.start * 1000, max: data.end * 1000, grid: {},
-          afterBuildTicks(scale) { if (monthsPast(drawn())) scale.ticks = monthTicks(scale.min, scale.max).map((value) => ({ value })); },
+          afterBuildTicks(scale) { if (monthsPast(drawn())) scale.ticks = monthTicksOn(scale); },
           ticks: { maxTicksLimit: 8, font: { size: 10 }, callback: distinctTicks(axisTime) }
         },
         y: { grid: {}, ticks: { font: { size: 10 } }, title: { display: true, text: 'dB / dBmV', font: { size: 10 } } },

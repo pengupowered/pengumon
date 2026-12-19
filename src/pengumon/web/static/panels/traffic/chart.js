@@ -14,7 +14,7 @@
 
 import { series, token } from '../../js/chart-theme.js';
 import { formatBytes } from '../../js/format.js';
-import { axisLabel, monthTicks, monthsPast } from '../../js/ranges.js';
+import { axisLabel, monthTicksOn, monthsPast } from '../../js/ranges.js';
 import { CHART_BASE, makeChart } from '../../js/chart.js';
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
@@ -102,9 +102,9 @@ const marks = {
 
 // The x axis' ticks, as the Speed card's: every 4 hours up to a day, a day up to a week, 5 days up to a month, 15 days up to
 // 90 days, the first of each month past that; counted back from the end of the range.
-function ticksOf(min, max) {
+function ticksOf(scale, min, max) {
   const days = (max - min) / 86400000;
-  if (monthsPast((max - min) / 1000)) return monthTicks(min, max).map((value) => ({ value }));
+  if (monthsPast((max - min) / 1000)) return monthTicksOn(scale, min, max);
   const step = days <= 1.05 ? 4 * 3600000 : (days <= 7.05 ? 1 : days <= 31 ? 5 : 15) * 86400000;
   const out = [];
   for (let v = max; v >= min; v -= step) out.unshift({ value: v });
@@ -135,7 +135,7 @@ export function hoursChart(canvas, { pickable = false } = {}) {
       scales: {
         x: {
           type: 'linear', min: xMin(), max: xMax(), grid: { display: false },
-          afterBuildTicks(scale) { scale.ticks = ticksOf(xMin(), xMax()); },
+          afterBuildTicks(scale) { scale.ticks = ticksOf(scale, xMin(), xMax()); },
           ticks: { font: { size: 10 }, maxRotation: 0, callback: (v) => axisLabel(v, (xMax() - xMin()) / 1000) }
         },
         y: {

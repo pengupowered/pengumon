@@ -1,0 +1,17 @@
+{
+ "about": "Copied from the UI test kit by its scripts/vendor.py: change the kit and copy it again, never these files.",
+ "commit": "e908532",
+ "files": {
+  "kit/browser.mjs": "299bb666a5edfbf1cc67a2063dbb8b2d33120cb6e8629ff464d505570e9d4500",
+  "kit/check.mjs": "0bb57c6cb92296aba3681d1a323dc32571f7a9bc7a5b57219ca998998767bd04",
+  "kit/guards.mjs": "1c51043a0bda1f305fe10efc3a7bf6ecd066e09640b1936878e86727c59f7c77",
+  "kit/limits.sh": "5793e3e9734a32d01015143864690a3c1a504fcb50d25229459569716dcb4382",
+  "kit/runner.mjs": "e7a21fba91fdda32b8aa2191fe1812bef34b2ebcdb2eb4a28c18b56dc6ac80b9",
+  "kit/stand-in.mjs": "5e5eb0765b0e5f408e8dfbee5072a000b2a9f8ffac793e4ac89e06749dddff7c",
+  "runner/Dockerfile": "599a4c08e91bacf10bfb041e1ffaa3334a9349e2645306c919200373e97af6d9",
+  "runner/build.sh": "28d8cddb69d49dd0e67d4ee51fe52f2b1804fe09385070242251bb0bb9b9fdff",
+  "runner/fetch-firefox.py": "db9466baf521dc247ca9e9ba7d8a7c6e14328ddf76b5cd9edcf0d4155cdb3e01",
+  "runner/package-lock.json": "27d6472dea0c72c3b2f8a034040fbcc33f38b889e2f6cc3795be47d0c76853c2",
+  "runner/package.json": "acdebfc61e5c87575e44745f180ede6941b2d043252d64646e9cb6a187bfe481"
+ }
+}

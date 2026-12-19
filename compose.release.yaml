@@ -24,7 +24,7 @@
 # To upgrade, change the tag below to the new version and run `docker compose up -d` again.
 services:
   pengumon:
-    image: ghcr.io/pengupowered/pengumon:1.0.0
+    image: ghcr.io/pengupowered/pengumon:1.0.1
     restart: always
     network_mode: host
     # Every capability dropped but NET_RAW, and no way to gain more (no-new-privileges). The image grants NET_RAW to the

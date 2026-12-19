@@ -1,8 +1,8 @@
-// Guards on the step files (steps/*.mjs), run by smoke.mjs before any step and by tests/test_ui_steps.py on made-up files.
+// Guards on the step files (steps/*.mjs), run before any step (runner.mjs) and alone, without a browser (the CLI below).
 //   1. a step file declares no top-level helper (const / let / var / function / class) that another step file also
-//      declares, or that lib.mjs already owns: shared helpers live in lib.mjs, once;
+//      declares, or that the app's lib.mjs or the kit already provides: shared helpers live there, once;
 //   2. a step file is named after its subject, and a panel or dialog it names exists.
-// CLI: node guards.mjs STEPS_DIR [LIB_FILE]   prints the problems and exits 1 when there are any.
+// CLI: node guards.mjs STEPS_DIR [LIB_FILE]   prints the problems and exits 1 when there are any (LIB_FILE: ../lib.mjs).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,12 +21,16 @@ export function topLevelNames(source) {
   return names;
 }
 
-// the names lib.mjs owns: its exports, and the helpers it builds inside createContext (two-space indent)
+// the names a library file owns: its exports, and the helpers it builds inside its one function (two-space indent)
 export function libNames(source) {
   const names = new Set(topLevelNames(source));
   for (const m of source.matchAll(/^ {2}(?:const|async function|function)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
   return names;
 }
+
+// every name a step gets from the app's library file and from the kit's browser.mjs
+export const ownedNames = (libFile) => new Set([libFile, path.join(path.dirname(fileURLToPath(import.meta.url)), "browser.mjs")]
+  .flatMap((f) => [...libNames(fs.readFileSync(f, "utf8"))]));
 
 // files: [{ file: "line.mjs", source: "..." }]; returns a list of problems (empty when all is well)
 export function checkSources(files, lib) {
@@ -58,9 +62,9 @@ export function checkSubjects(modules, panels, dialogs) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = process.argv[2];
-  const libFile = process.argv[3] ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "lib.mjs");
+  const libFile = process.argv[3] ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "lib.mjs");
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".mjs")).sort().map((f) => ({ file: f, source: fs.readFileSync(path.join(dir, f), "utf8") }));
-  const problems = checkSources(files, libNames(fs.readFileSync(libFile, "utf8")));
+  const problems = checkSources(files, ownedNames(libFile));
   for (const p of problems) console.error(p);
   process.exit(problems.length ? 1 : 0);
 }

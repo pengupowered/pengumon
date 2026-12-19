@@ -5,7 +5,7 @@
 
 import { kit } from '../../js/cards.js';
 import { paint } from '../../js/dom.js';
-import { fillRangeSelect, monthLabel, monthTicks } from '../../js/ranges.js';
+import { fillRangeSelect, monthLabel, monthTicksOn } from '../../js/ranges.js';
 import { series, token } from '../../js/chart-theme.js';
 import { localFormat } from '../../js/clock.js';
 import { makeChart } from '../../js/chart.js';
@@ -142,7 +142,7 @@ function chartPart(box) {
           type: 'linear', min: cur.xMin, max: cur.xMax, grid: { display: false },
           afterBuildTicks(scale) {
             // 4 h to a day, a day to a week, 5 days to a month, 15 days to 90 days; months past that (a tick at each first of the month)
-            if (cur.days > 90) { scale.ticks = monthTicks(cur.xMin, cur.xMax).map((value) => ({ value })); return; }
+            if (cur.days > 90) { scale.ticks = monthTicksOn(scale, cur.xMin, cur.xMax); return; }
             const step = cur.days <= 1 ? 4 * 3600000 : (cur.days <= 7 ? 1 : cur.days <= 30 ? 5 : 15) * 86400000;
             const ticks = [];
             for (let v = cur.xMax; v >= cur.xMin; v -= step) ticks.unshift({ value: v });

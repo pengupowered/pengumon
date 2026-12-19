@@ -10,6 +10,8 @@ export const subject = "dialog:settings";
 export const variants = ["full"];
 
 const SECTIONS = ["outage", "alerts", "line", "speedtest", "devices", "probing", "retention", "access", "privacy", "discovery", "display", "advanced", "about"];
+// Firefox runs the dialog's journeys: opening, scrolling, searching, typing, leaving, saving, and a file out and in.
+const SAME_CODE = "what the page says, drafts and saves: no browser does that its own way";
 const LOSS = "classifier.consecutive_failures_for_incident";
 const SECRET_URL = "https://hooks.example.test/T000/very-secret-path-4471";
 
@@ -99,6 +101,9 @@ export const steps = [
     ok("Outage rules is above, out of sight", (await topOf("outage")) < -100);
     await click("#settingsRail [data-arg=outage]");
     await until(() => { const t = document.getElementById("set-sec-outage").getBoundingClientRect().top - document.querySelector("#settingsModal .modal-b").getBoundingClientRect().top; return t >= -4 && t < 160; });
+    ok("Advanced is collapsed", await page.$eval("#set-sec-advanced", (e) => !e.open));
+    await click("#settingsRail [data-arg=advanced]");
+    eq("the rail opens it", await page.$eval("#set-sec-advanced", (e) => e.open), true);
     await click("#btnSettingsCancel");
     await until(() => !document.getElementById("settingsModal").classList.contains("active"));
     await page.evaluate(() => { history.replaceState(null, "", "/#settings"); });
@@ -142,7 +147,7 @@ export const steps = [
     await ctx.click("#btnSettingsCancel");
     // grouping off: the three drops of the night are rows of their own again
     await until(() => /^17 recorded events$/.test(document.getElementById("incidentCountBadge").textContent) && !document.querySelector("#incidentsBody [data-v=summary]"));
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["search: rows are filtered by label, help text or key across sections; Escape clears it first and then closes; a phone and the keyboard can use it", async (ctx) => {
     const { eq, ok, page, phone, until } = ctx;
@@ -182,20 +187,6 @@ export const steps = [
       await ctx.click("#btnSettingsCancel");
       await until(() => !document.getElementById("settingsModal").classList.contains("active"));
     });
-  }],
-
-  ["a value set by an environment variable says so and cannot be edited", async (ctx) => {
-    const { eq, ok, page } = ctx;
-    await settingsOpen(ctx);
-    const row = settingsRow("server.log_level");
-    ok("Advanced is collapsed", await page.$eval("#set-sec-advanced", (e) => !e.open));
-    await ctx.click("#settingsRail [data-arg=advanced]");
-    eq("opened by the rail", await page.$eval("#set-sec-advanced", (e) => e.open), true);
-    eq("badge", await page.$eval(`${row} [data-badge=env]`, (e) => e.textContent), "From environment · PENGUMON_LOG_LEVEL");
-    ok("the choices are disabled", await page.$$eval(`${row} button[data-action=settingsChoice], ${row} select`, (els) => els.length > 0 && els.every((e) => e.disabled)));
-    eq("no Reset", await ctx.count(`${row} [data-action=settingsReset]`), 0);
-    eq("Advanced says why it is collapsed", await page.$eval("#set-sec-advanced > summary", (e) => /Change these only if you know why/.test(e.textContent)), true);
-    await ctx.click("#btnSettingsCancel");
   }],
 
   ["a changed value counts as one change; Cancel asks and discards it; the live value does not move", async (ctx) => {
@@ -318,68 +309,8 @@ export const steps = [
     await ctx.click("#btnSettingsCancel");  // the address is reset by the Export / Import step (Saves are rate limited: 20 a minute)
   }],
 
-  ["Retention: the seven kinds, the fixed full detail under Advanced, and a disk table that follows the numbers (Now, When full, Change) and asks before a lowered number deletes data", async (ctx) => {
-    const { eq, ok, page, until, text, click } = ctx;
-    const MB = 1e6;
-    const kind = (id, label, setting, bytes, days, perDay, fixed, tiered) => ({ id, label, setting, tables: [], bytes: bytes * MB, days_stored: days, per_day: perDay * MB, fixed: fixed * MB, tiered, estimate: false });
-    const kinds = [
-      kind("full", "Full detail", null, 440, 41, 60, 440, false),
-      kind("latency", "Latency history", "database.latency_retention_days", 4, 41, 0.1, 3, true),
-      kind("router", "Router history", "database.router_retention_days", 20, 100, 0.2, 6, true),
-      kind("mesh", "Mesh history", "database.mesh_retention_days", 1, 10, 0.1, 3, true),
-      kind("line", "Cable line history", "database.line_retention_days", 2, 20, 0.1, 0, false),
-      kind("traffic", "Internet use", "database.traffic_retention_days", 0.4, 4, 0.1, 0, false),
-      kind("speedtest", "Speed tests and router events", "database.speedtest_retention_days", 0.02, 7, 0.001, 0, false),
-      kind("incident", "Incidents and their evidence", "database.incident_retention_days", 3, 75, 0.04, 0, false),
-      kind("other", "Other", null, 0.2, 0, 0, 0.2, false)
-    ];
-    const storage = { generated_at: 1, took_seconds: 0.1, estimate: false, fixed_days: 30, kinds, total_bytes: 470.62 * MB, free_bytes: 0, file_bytes: 500 * MB, wal_bytes: 0, disk: { total: 1e12, used: 5e11, free: 5e11 } };
-    await stubStorage(page, storage);
-    const cell = (id, name) => page.$eval(`#set-sec-retention [data-extra=storage] tr[data-kind=${id}] [data-cell=${name}]`, (e) => e.textContent.trim());
-    try {
-      await settingsOpen(ctx);
-      await storageDrawn(page, until);
-      const keys = await page.$$eval("#set-sec-retention .set-row[data-key]", (rows) => rows.map((r) => r.dataset.key));
-      eq("the seven kinds, one number each", keys.join(), ["latency", "router", "mesh", "line", "traffic", "speedtest", "incident"].map((k) => `database.${k}_retention_days`).join());
-      eq("the three fixed tiers are under Advanced", (await page.$$eval("#set-sec-advanced .set-row[data-key^='database.']", (rows) => rows.map((r) => r.dataset.key))).join(), "database.retention_days,database.slot_retention_days,database.rollup_retention_days");
-      eq("the incidents' label", await text(`${settingsRow("database.incident_retention_days")} .set-label`), "Delete incidents older than");
-      eq("the rows of the table", (await page.$$eval("#set-sec-retention [data-extra=storage] tbody tr", (r) => r.map((x) => x.dataset.kind))).join(), "full,latency,router,mesh,line,traffic,speedtest,incident,other,total");
-      eq("router now", await cell("router", "now"), "20 MB");
-      eq("router, 180 days at today's rate: its fixed part and 150 days more", await cell("router", "full"), "36 MB");
-      eq("less history than the number: said so", await cell("router", "keep"), "180 days (100 of 180 days stored)");
-      eq("nothing changes at the saved number", await cell("router", "change"), "\u2014");
-      eq("the full detail is fixed", await cell("full", "full"), "440 MB");
-      eq("the total", `${await cell("total", "now")} | ${await cell("total", "full")}`, "471 MB | 556 MB");
-      ok("the disk line and the fixed periods", /Disk: 500 MB now · 500 GB free/.test(await text("[data-storage-disk]")) && /Full detail \(every second, 10 seconds, 1 minute\) is kept 7 \/ 7 \/ 30 days/.test(await text("#set-sec-retention [data-extra=storage]")));
-      await settingsType(page, "database.latency_retention_days", "365");
-      eq("raising a number raises When full", await cell("latency", "full"), "37 MB");
-      ok("and shows the growth", /^\+\d+ MB$/.test(await cell("latency", "change")));
-      await settingsType(page, "database.incident_retention_days", "0");
-      eq("0 keeps incidents forever: a yearly rate", await cell("incident", "full"), "grows ~15 MB a year");
-      ok("the total says so", /incidents without end/.test(await cell("total", "full")));
-      await settingsDiscard(ctx);
-      // lowering: what is freed, and Save asks first
-      await settingsOpen(ctx);
-      await storageDrawn(page, until);
-      await settingsType(page, "database.router_retention_days", "90");
-      eq("When full follows the typed number", await cell("router", "full"), "18 MB");
-      eq("the days stored beyond it are freed", await cell("router", "change"), "frees 2 MB");
-      eq("the total frees the same", await cell("total", "change"), "frees 2 MB");
-      await click("#btnSettingsSave");
-      await until(() => !document.getElementById("settingsConfirm").hidden);
-      eq("the question says what goes", await text("#settingsConfirmText"), "Deletes about 2 MB of router history older than 90 days at the next hourly cleanup. This can't be undone.");
-      eq("with its own button", await text("#btnConfirmYes"), "Delete and save");
-      await click("#btnConfirmNo");
-      eq("keep editing: nothing was saved", await settingsSaveLabel(page), "Save 1 change");
-      eq("the saved value is still 180", (await settingsValuesNow(page)).values["database.router_retention_days"], 180);
-      await settingsDiscard(ctx); // (Saves are rate limited, 20 a minute: the bare variant saves)
-    } finally {
-      await unstubStorage(page);
-    }
-  }],
-
   ["Retention: Delete and save saves a lowered number, a raised one saves without a question", async (ctx) => {
-    const { eq, page, until, click } = ctx;
+    const { eq, page, text, until, click } = ctx;
     const router = { id: "router", label: "Router history", setting: "database.router_retention_days", tables: [], bytes: 2e7, days_stored: 100, per_day: 2e5, fixed: 6e6, tiered: true, estimate: false };
     await stubStorage(page, { generated_at: 1, took_seconds: 0, estimate: false, fixed_days: 30, kinds: [router], total_bytes: 2e7, free_bytes: 0, file_bytes: 5e8, wal_bytes: 0, disk: { total: 1e12, used: 5e11, free: 5e11 } });
     const saved = () => until(() => document.getElementById("toast")?.classList.contains("on") && document.querySelector("#btnSettingsSave").textContent.trim() === "Save");
@@ -387,8 +318,13 @@ export const steps = [
       await settingsOpen(ctx);
       await storageDrawn(page, until);
       await settingsType(page, "database.router_retention_days", "90");
-      await click("#btnSettingsSave");
-      await until(() => !document.getElementById("settingsConfirm").hidden);
+      eq("the table follows the number", await page.$eval("#set-sec-retention tr[data-kind=router] [data-cell=change]", (e) => e.textContent), "frees 2 MB");
+      const ask = async () => { await click("#btnSettingsSave"); await until(() => !document.getElementById("settingsConfirm").hidden); };
+      await ask();
+      eq("Save asks, with what it deletes", `${await text("#settingsConfirmText")} [${await text("#btnConfirmYes")}]`, "Deletes about 2 MB of router history older than 90 days at the next hourly cleanup. This can't be undone. [Delete and save]");
+      await click("#btnConfirmNo");
+      eq("Keep editing saves nothing", `${await settingsSaveLabel(page)} ${(await settingsValuesNow(page)).values["database.router_retention_days"]}`, "Save 1 change 180");
+      await ask();
       await click("#btnConfirmYes");
       await saved();
       eq("yes saves it", (await settingsValuesNow(page)).values["database.router_retention_days"], 90);
@@ -421,191 +357,41 @@ export const steps = [
         await unstubStorage(page);
       }
     });
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
-  ["Speed test section: choices made of numbers stay numbers in the draft the server validates, and the window's two ends go together", async (ctx) => {
-    const { eq, ok, page, until } = ctx;
-    const row = (name) => settingsRow(`speedtest.${name}`);
-    const set = (name, value) => page.$eval(`${row(name)} input[data-key]`, (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); }, value);
-    // what the page asked the server to validate, and the answer: seen from inside the page, so it is the same in every browser
-    await page.evaluate(() => {
-      window.__validations = [];
-      window.__fetch = window.fetch;
-      window.fetch = async (input, init) => {
-        const res = await window.__fetch(input, init);
-        if (String(input).endsWith("/api/settings/validate")) {
-          const body = JSON.parse(init.body);
-          res.clone().json().then((answer) => window.__validations.push({ body, answer }));
-        }
-        return res;
-      };
-    });
-    const validation = async (key) => {
-      await until((k) => window.__validations.some((v) => k in v.body.values), key);
-      return page.evaluate((k) => window.__validations.filter((v) => k in v.body.values).pop(), key);
-    };
+  ["what is typed shows at once: the lines under the speed test and the probe interval follow it, a wrong value turns Save off, and the server checks the rest (its words, numbers as numbers)", async (ctx) => {
+    // (the texts themselves are tests/ui/logic/settings.test.mjs: here the page's inputs, the draft and the server's answer)
+    const { eq, ok, page, until, text } = ctx;
+    const save = () => page.$eval("#btnSettingsSave", (b) => `${b.textContent.trim()}${b.disabled ? " (off)" : ""}`);
+    const message = (key) => page.$eval(`${settingsRow(key)} [data-msg]`, (e) => e.textContent.trim());
+    const sent = []; // the drafts the page asks the server to validate
+    const note = (r) => { if (r.url().endsWith("/api/settings/validate")) sent.push(JSON.parse(r.postData()).values); };
+    page.on("request", note);
     await settingsOpen(ctx);
-    ok("the section follows Your line", await page.$eval("#set-sec-speedtest", (e) => e.previousElementSibling.id === "set-sec-line"));
-    ok("its title and the owner's words for the switch", /Speed test/.test(await ctx.text("#set-sec-speedtest-t")) && /Each test uses the data below\./.test(await ctx.text(`${row("enabled")} .set-effect`)));
-    eq("the interval's standard value is in words", await page.$eval(`${row("interval_hours")} .set-def`, (e) => e.textContent.trim()), "Standard: 1 day");
-    // (the seeded app has it on, for the Speed card's steps: the standard value is what says it is off for a new install)
-    eq("off by default", await page.$eval(`${row("enabled")} .set-def`, (e) => e.textContent.trim()), "Standard: off");
-    ok("M-Lab's choice says that it publishes the address", await page.$eval(`${row("provider")} button[data-arg=mlab]`, (e) => /publishes your IP address/.test(e.textContent)));
-    // the window's start alone first: the server says the two ends go together
-    await set("window_start", "22:00");
-    const lone = await validation("speedtest.window_start");
-    ok("a window with one end is refused with the reason", lone.answer.errors.length >= 1 && /go together/.test(JSON.stringify(lone.answer.errors)));
-    // the rest, then the other end; the last validation holds the whole draft
-    await settingsInterval(page, "6", "hours");
-    await page.select(`${row("download_mb")} select`, "50");
-    await ctx.click(`${row("provider")} button[data-arg=mlab]`);
-    await set("window_end", "02:00");
-    const whole = await validation("speedtest.window_end");
-    const sent = whole.body.values;
-    eq("the hours are sent as a number", sent["speedtest.interval_hours"], 6);
-    eq("the megabytes too", sent["speedtest.download_mb"], 50);
-    eq("the provider as its name", sent["speedtest.provider"], "mlab");
-    eq("the window as times", [sent["speedtest.window_start"], sent["speedtest.window_end"]].join(), "22:00,02:00");
-    eq("the server finds nothing wrong", whole.answer.errors.length, 0);
-    ok("the version line names the changes", /Run every/.test(whole.answer.summary) && /Test against/.test(whole.answer.summary));
-    eq("five changes", await settingsSaveLabel(page), "Save 5 changes");
-    eq("the interval shows as typed", await page.$eval(`${row("interval_hours")} input[data-key]`, (e) => e.value) + " " + await page.$eval(`${row("interval_hours")} select[data-unit]`, (e) => e.value), "6 hours");
-    eq("an unchanged choice has no badge", await ctx.count(`${row("upload_mb")} [data-badge=unsaved]`), 0);
-    await page.evaluate(() => { window.fetch = window.__fetch; });
-    await settingsDiscard(ctx);   // not saved: Saves are rate limited (20 a minute) and the steps around it use them
-  }],
-
-  ["Speed test section: the line under the data fields says what a month of tests uses, follows the fields, and says when the limit stops them; M-Lab's privacy note shows with it", async (ctx) => {
-    const { eq, ok, page } = ctx;
-    const row = (name) => settingsRow(`speedtest.${name}`);
-    const estimate = () => page.$eval("#set-sec-speedtest [data-extra=speed-estimate] [data-estimate]", (e) => e.textContent);
-    const note = () => page.$eval("#set-sec-speedtest [data-extra=speed-mlab]", (e) => getComputedStyle(e).display !== "none");
-    await settingsOpen(ctx);
-    eq("at the standard sizes, daily: 30 tests of 35 MB", await estimate(), "About 1.1 GB a month (daily, 25 MB down + 10 MB up).");
-    eq("the line sits under the last data field", await page.$eval("#set-sec-speedtest [data-extra=speed-estimate]", (e) => e.previousElementSibling.dataset.key), "speedtest.monthly_cap_mb");
-    await settingsInterval(page, "6", "hours");
-    eq("every 6 hours over the 2,000 MB limit set in the seeded app", await estimate(), "About 4.2 GB a month (every 6 hours, 25 MB down + 10 MB up); the 2,000 MB limit stops tests after about day 15.");
-    await page.select(`${row("download_mb")} select`, "100");
-    eq("a bigger download", await estimate(), "About 13.2 GB a month (every 6 hours, 100 MB down + 10 MB up); the 2,000 MB limit stops tests after about day 5.");
-    await settingsType(page, "speedtest.monthly_cap_mb", "0");
-    eq("no limit: no clause", await estimate(), "About 13.2 GB a month (every 6 hours, 100 MB down + 10 MB up).");
-    await settingsInterval(page, "1", "hours");
-    await page.select(`${row("download_mb")} select`, "10");
-    await page.select(`${row("upload_mb")} select`, "5");
-    eq("hourly at the smallest sizes: 720 tests of 15 MB", await estimate(), "About 10.8 GB a month (hourly, 10 MB down + 5 MB up).");
-    await settingsInterval(page, "1", "days");
-    eq("daily at the smallest sizes is in MB", await estimate(), "About 450 MB a month (daily, 10 MB down + 5 MB up).");
-    await settingsInterval(page, "1", "weeks");
-    eq("weekly", await estimate(), "About 64 MB a month (weekly, 10 MB down + 5 MB up).");
-    await settingsInterval(page, "30", "days");
-    eq("about monthly", await estimate(), "About 15 MB a month (every 30 days, 10 MB down + 5 MB up).");
-    eq("no M-Lab note while Cloudflare is the choice", await note(), false);
-    await ctx.click(`${row("provider")} button[data-arg=mlab]`);
-    eq("M-Lab: the note shows", await note(), true);
-    ok("in words", /M-Lab publishes every result, with your public IP address, as open data\./.test(await ctx.text("#set-sec-speedtest [data-extra=speed-mlab]")));
-    await ctx.click(`${row("provider")} button[data-arg=cloudflare]`);
-    eq("and goes with the choice", await note(), false);
-    await settingsDiscard(ctx);
-  }],
-
-  ["Probing section: the probe interval has its six choices and says what a choice does to the rules, the missed drops and the cost; the rules read in probes with their time beside them; the DNS lookups' interval must fit", async (ctx) => {
-    const { eq, ok, page, until } = ctx;
-    const row = (name) => settingsRow(`prober.${name}`);
-    const lines = () => page.$$eval("#set-sec-probing [data-extra=interval-estimate] .set-line", (els) => els.map((e) => e.textContent));
-    const time = (key) => page.$eval(`${settingsRow(key)} [data-time]`, (e) => e.textContent.trim());
-    const choose = (name, value) => page.select(`${row(name)} select`, value);
-    // the numbers the page's cost line should show, from the path and the settings as the API gives them (a count of
-    // its own, not the page's): ICMP echoes past the gateway are 244 B a round (IPv4), a lookup 150 B, a stored probe 26 B
-    const api = await page.evaluate(async () => ({ path: await (await fetch("/api/path", { cache: "no-store" })).json(), settings: await (await fetch("/api/settings", { cache: "no-store" })).json() }));
-    const hops = api.path.hops.filter((h) => h.enabled !== false);
-    const past = hops.filter((h) => h.category === "isp" || h.category === "public").length;
-    const lookups = api.settings.lists.dns_probes.items.filter((d) => d.enabled !== false).length;
-    const month = (interval) => (past * 244 / interval + lookups * 150 / interval) * 86400 * 30;
-    const day = (interval) => (hops.length / interval + lookups / interval) * 86400 * 26;
-    const size = (bytes) => (bytes >= 1e9 ? `${Math.round(bytes / 1e8) / 10} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e5) / 10} MB` : `${Math.round(bytes / 1e3)} KB`);
-    await settingsOpen(ctx);
-    eq("the six choices, in order", await page.$$eval(`${row("interval_seconds")} select option`, (o) => o.map((x) => x.value).join()), "1,2,5,10,30,60");
-    eq("worded", await page.$$eval(`${row("interval_seconds")} select option`, (o) => o[0].textContent + " | " + o[5].textContent), "Every second | Every minute");
-    eq("one second is the standard and the box shows it", await page.$eval(`${row("interval_seconds")} select`, (e) => e.value), "1");
-    eq("standard, in words", await page.$eval(`${row("interval_seconds")} .set-def`, (e) => e.textContent.trim()), "Standard: Every second");
-    eq("the lookups' interval can be left to the round", await page.$eval(`${row("dns_interval_seconds")} select option`, (o) => o.textContent), "with every probe round");
-    eq("the rule at 1 s: 3 lost probes are 3 s", await time(LOSS), "3 s at a 1 s interval");
-    eq("the window", await time("classifier.window_probes"), "10 s at a 1 s interval");
-    eq("what the standard interval does", (await lines())[0], "At 1 s: outages open after about 3 s, latency incidents after about 2 min. Drops shorter than about 1 s may go unseen.");
-    eq("and costs: traffic from the path, storage from the hops", (await lines())[1].replace(/, from the .*$/, ""),
-      `Costs about ${size(month(1))} of internet traffic a month and ${size(day(1))} of storage a day (the 7 days of raw samples)`);
-    await choose("interval_seconds", "10");
-    eq("at 10 s the rules stretch", (await lines())[0], "At 10 s: outages open after about 30 s, latency incidents after about 2 min. Drops shorter than about 10 s may go unseen.");
-    eq("the loss rule keeps its count and shows its time", await page.$eval(`${settingsRow(LOSS)} input[data-key]`, (e) => e.value) + " | " + await time(LOSS), "3 | 30 s at a 10 s interval");
-    eq("the recovery rule too", await time("classifier.consecutive_successes_for_recovery"), "30 s at a 10 s interval");
-    eq("a tenth of the traffic and storage", (await lines())[1].replace(/, from the .*$/, ""),
-      `Costs about ${size(month(10))} of internet traffic a month and ${size(day(10))} of storage a day (the 7 days of raw samples)`);
-    eq("one change", await settingsSaveLabel(page), "Save 1 change");
-    await settingsType(page, LOSS, "5");
-    eq("a new count: the page's line follows it", (await lines())[0].slice(0, 62), "At 10 s: outages open after about 50 s, latency incidents afte");
-    eq("and its row", await time(LOSS), "50 s at a 10 s interval");
-    // the lookups: not shorter than the round and a whole multiple of it
-    await choose("dns_interval_seconds", "5");
-    ok("5 s lookups on a 10 s round are said to be too often", /cannot run more often than the probes/.test(await ctx.text(`${row("dns_interval_seconds")} [data-dns-problem]`)));
-    await until(() => /must not be shorter/.test(document.querySelector('[data-key="prober.interval_seconds"] [data-msg]')?.textContent ?? ""));
-    ok("and the server refuses the save while it stands", await page.$eval("#btnSettingsSave", (b) => b.disabled));
-    await choose("dns_interval_seconds", "30");
-    eq("30 s lookups on a 10 s round fit", await ctx.count(`${row("dns_interval_seconds")} [data-dns-problem]`), 0);
-    await until(() => !document.querySelector('[data-key="prober.interval_seconds"] [data-msg]')?.textContent);
-    ok("Save is on again", await page.$eval("#btnSettingsSave", (b) => !b.disabled));
-    await choose("dns_interval_seconds", "");
-    eq("back to every round", await page.$eval(`${row("dns_interval_seconds")} select`, (e) => e.value), "");
-    await choose("interval_seconds", "60");
-    eq("a minute, with the loss rule at 5", (await lines())[0], "At 60 s: outages open after about 5 min, latency incidents after about 10 min. Drops shorter than about 60 s may go unseen.");
-    await settingsDiscard(ctx);
-    eq("discarded: the live interval did not move", (await settingsValuesNow(page)).values["prober.interval_seconds"], 1);
-  }],
-
-  ["Speed test section: the interval is any whole number of hours, days or weeks, shown in the largest unit that fits, with the range in words", async (ctx) => {
-    const { eq, ok, page, until } = ctx;
-    const row = settingsRow("speedtest.interval_hours");
-    const shown = async () => `${await page.$eval(`${row} input[data-key]`, (e) => e.value)} ${await page.$eval(`${row} select[data-unit]`, (e) => e.value)}`;
-    const message = () => page.$eval(`${row} [data-msg]`, (e) => e.textContent.trim());
-    await page.evaluate(() => {
-      window.__validations = [];
-      window.__fetch = window.__fetch || window.fetch;
-      window.fetch = async (input, init) => {
-        const res = await window.__fetch(input, init);
-        if (String(input).endsWith("/api/settings/validate")) {
-          const body = JSON.parse(init.body);
-          res.clone().json().then((answer) => window.__validations.push({ body, answer }));
-        }
-        return res;
-      };
-    });
-    const sent = async (hours) => {
-      await until((h) => window.__validations.some((v) => v.body.values["speedtest.interval_hours"] === h), hours);
-      return page.evaluate((h) => window.__validations.filter((v) => v.body.values["speedtest.interval_hours"] === h).pop(), hours);
-    };
-    await settingsOpen(ctx);
-    eq("24 hours shows as 1 day", await shown(), "1 days");
     await settingsInterval(page, "2", "weeks");
-    const weeks = await sent(336);
-    eq("2 weeks is sent as 336 hours, which the server takes", weeks.answer.errors.length, 0);
-    ok("the version line says it in words", /Run every 1 day → 2 weeks/.test(weeks.answer.summary));
-    await settingsInterval(page, "14", "days");
-    await page.focus(`${settingsRow("speedtest.download_mb")} select`);
-    eq("14 days stays as typed (it is the same 2 weeks)", await shown(), "14 days");
-    await settingsInterval(page, "36", "hours");
-    await sent(36);
-    eq("36 hours is not a whole number of days", await shown(), "36 hours");
-    await settingsInterval(page, "0", "hours");
-    eq("0 is refused with the range", await message(), "Enter from 1 hour to 365 days.");
+    await page.select(`${settingsRow("speedtest.download_mb")} select`, "50");
+    ok("the month's estimate", /every 2 weeks, 50 MB down/.test(await text("#set-sec-speedtest [data-extra=speed-estimate]")));
+    await ctx.click(`${settingsRow("speedtest.provider")} button[data-arg=mlab]`);
+    ok("M-Lab's note shows with the choice", await page.$eval("#set-sec-speedtest [data-extra=speed-mlab]", (e) => getComputedStyle(e).display !== "none"));
     await settingsInterval(page, "400", "days");
-    eq("past a year too", await message(), "Enter from 1 hour to 365 days.");
-    await settingsInterval(page, "1.5", "days");
-    eq("a fraction is refused", await message(), "Enter a whole number.");
-    await settingsInterval(page, "30", "days");
-    await sent(720);
-    eq("30 days clears the message", await message(), "");
-    await page.evaluate(() => { window.fetch = window.__fetch; });
+    eq("out of range, said in the page's own words", `${await message("speedtest.interval_hours")} ${await save()}`, "Enter from 1 hour to 365 days. Save 3 changes (off)");
+    await settingsInterval(page, "14", "days");
+    await page.select(`${settingsRow("prober.interval_seconds")} select`, "10");
+    ok("the probe interval's line", /^At 10 s: /.test(await text("#set-sec-probing [data-extra=interval-estimate]")));
+    ok("and the time beside a rule", /30 s at a 10 s interval/.test(await text(`${settingsRow(LOSS)} [data-time]`)));
+    await page.select(`${settingsRow("prober.dns_interval_seconds")} select`, "5");
+    await until(() => /must not be shorter/.test(document.querySelector('[data-key="prober.interval_seconds"] [data-msg]')?.textContent ?? ""));
+    eq("a pair only the server can judge: its words, and Save is off", await save(), "Save 5 changes (off)");
+    await page.select(`${settingsRow("prober.dns_interval_seconds")} select`, "30");
+    await page.$eval("#set-sec-advanced", (e) => { e.open = true; }); // the raw samples' days are under Advanced
+    await settingsType(page, "database.retention_days", "5");
+    await until(() => /7 days/.test(document.querySelector('#settingsSections .set-row[data-key="database.retention_days"] .set-warn')?.textContent ?? ""));
+    eq("the server's warning is a note: Save stays on", await save(), "Save 6 changes");
+    eq("the draft it was sent", JSON.stringify(Object.fromEntries(Object.entries(sent.at(-1)).sort())), JSON.stringify({ "database.retention_days": 5, "prober.dns_interval_seconds": 30, "prober.interval_seconds": 10,
+      "speedtest.download_mb": 50, "speedtest.interval_hours": 336, "speedtest.provider": "mlab" }));
+    page.off("request", note);
     await settingsDiscard(ctx);
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["Speed test section at 390 px: the provider choices fit, the M-Lab label and note are whole, nothing scrolls sideways", async (ctx) => {
     const { eq, page, phone } = ctx;
@@ -626,40 +412,6 @@ export const steps = [
       eq("fits, the label and the note are whole", JSON.stringify(fit), JSON.stringify({ body: true, page: true, labelWhole: true, noteInside: true }));
     });
   }, { chromiumOnly: "page.emulateMediaFeatures is CDP only" }],
-
-  ["a value kept at its default (as the import keeps what config.yaml set) shows no Changed, no Saved and no Reset", async (ctx) => {
-    const { eq, page } = ctx;
-    const put = (values) => page.evaluate(async (v) => {
-      const state = await (await fetch("/api/settings")).json();
-      const res = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision: state.revision, values: v, lists: {}, secrets: {} }) });
-      if (!res.ok) throw new Error(`PUT ${res.status}`);
-    }, values);
-    await put({ [LOSS]: 3 });
-    await settingsOpen(ctx);
-    eq("no Changed badge", await ctx.count(`${settingsRow(LOSS)} [data-badge=changed]`), 0);
-    eq("no Saved badge", await ctx.count(`${settingsRow(LOSS)} [data-badge=saved]`), 0);
-    eq("no Reset", await ctx.count(`${settingsRow(LOSS)} [data-action=settingsReset]`), 0);
-    await ctx.click("#btnSettingsCancel");
-    await put({ [LOSS]: null });
-  }],
-
-  ["an out-of-range value gets its message in the browser and Save is off; a server warning shows as a note", async (ctx) => {
-    const { eq, ok, page, until, text } = ctx;
-    await settingsOpen(ctx);
-    await page.$eval("#set-sec-advanced", (e) => { e.open = true; }); // the raw samples' days are under Advanced
-    const key = "database.retention_days";
-    await settingsType(page, key, "0");
-    ok("the message", /at least 1|from 1 to 90/i.test(await text(`${settingsRow(key)} [data-msg]`)));
-    ok("Save is disabled", await page.$eval("#btnSettingsSave", (b) => b.disabled));
-    eq("nothing is in the draft", await settingsSaveLabel(page), "Save");
-    await settingsType(page, key, "abc");
-    ok("not a number", /number/i.test(await text(`${settingsRow(key)} [data-msg]`)));
-    await settingsType(page, key, "5");
-    eq("fixed", await text(`${settingsRow(key)} [data-msg]`), "");
-    await until(() => !document.getElementById("btnSettingsSave").disabled);
-    await until(() => /Under 7 days|7 days/.test(document.querySelector(`#settingsSections .set-row[data-key="database.retention_days"] .set-warn`)?.textContent ?? ""));
-    await settingsDiscard(ctx);
-  }],
 
   ["Preview over the seeded samples shows incidents instead of incidents; a further edit marks it out of date", async (ctx) => {
     const { eq, ok, page, until } = ctx;
@@ -695,42 +447,7 @@ export const steps = [
     eq("the box shows what was typed", await page.$eval("#settingsPreviewDays", (e) => e.value), typed);
     await settingsDiscard(ctx);
     eq("the panel is gone with the draft", await page.$eval("#settingsPreview", (e) => e.hidden), true);
-  }],
-
-  ["the Preview's \"would open differently\" line says what differs; an ongoing outage a few seconds apart says so", async (ctx) => {
-    const { eq, ok, page, until } = ctx;
-    await settingsOpen(ctx);
-    await settingsType(page, LOSS, "4");
-    await until(() => !document.getElementById("btnSettingsPreview").hidden);
-    // the server's answer, made up: one outage still going on that opens 8 s later, one that also ends later
-    await page.evaluate(() => {
-      const real = window.fetch;
-      window.__realFetch = real;
-      const now = Math.floor(Date.now() / 60000) * 60 - 7200 + 10; // a minute's tenth second, so +8 s stays in the minute
-      const job = {
-        state: "done", progress: 1, recorded: 2, notes: [],
-        current: { incidents: 2, alerts: null }, draft: { incidents: 2, alerts: null },
-        changes: [
-          { in: "changed", kind: "local_down", severity: "critical", start: now + 8, end: null, was_start: now, was_end: null, was_severity: "critical" },
-          { in: "changed", kind: "gateway_slow", severity: "warning", start: now + 3600 + 5, end: now + 3600 + 400, was_start: now + 3600, was_end: now + 3600 + 300, was_severity: "warning" }
-        ]
-      };
-      window.fetch = (url, opts) => {
-        const u = String(url);
-        if (!u.startsWith("/api/settings/preview")) return real(url, opts);
-        const body = u === "/api/settings/preview" ? { id: "fake" } : job;
-        return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
-      };
-    });
-    await ctx.click("#btnSettingsPreview");
-    await until(() => document.querySelectorAll("#settingsPreview .set-changes li").length === 2);
-    const items = await page.$$eval("#settingsPreview .set-changes li", (els) => els.map((e) => e.textContent));
-    eq("an ongoing outage: only the offset, not the same text twice", items[0], "local down: opens 8 s later with the draft; still going on.");
-    eq("another: a start a few seconds off and an end that moved", items[1], "gateway slow: opens 5 s later with the draft; 5 min now, 7 min with the draft.");
-    ok("no note ends without a full stop", items.every((s) => s.endsWith(".")));
-    await settingsDiscard(ctx);
-    await page.evaluate(() => { window.fetch = window.__realFetch; });
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["a DNS lookup is added and saved; it appears in Path health's matrix", async (ctx) => {
     const { eq, ok, page, until, waitCount } = ctx;
@@ -755,7 +472,7 @@ export const steps = [
     ok("the id of a saved lookup is read-only", await page.$eval(`${card} [data-f=id]`, (e) => e.readOnly));
     await ctx.click("#btnSettingsCancel");
     await until(() => !document.getElementById("settingsModal").classList.contains("active"));
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["a service check: a bad timeout is refused with the server's words under the field, then fixed and saved", async (ctx) => {
     const { eq, ok, page, until } = ctx;
@@ -816,7 +533,7 @@ export const steps = [
     await ctx.click("[data-list=services] .set-card:nth-of-type(2) [data-la=remove]");
     await ctx.click("[data-list=services] .set-card:last-of-type [data-la=remove]");
     await settingsDiscard(ctx);
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["a webhook URL is write-only: entered, saved, shown as Set · host, and nowhere in the page or the API", async (ctx) => {
     const { eq, ok, page, until } = ctx;
@@ -850,7 +567,7 @@ export const steps = [
     await ctx.click(`${card} [data-la=header-add]`);
     ok("a header row, not set", await page.$eval(`${card} .set-hdr .set-slot [data-state]`, (e) => e.textContent === "Not set"));
     await settingsDiscard(ctx);
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["webhooks: header slots keep their label, take any name but one that cannot be a key, never share a stored secret", async (ctx) => {
     const { eq, ok, page, until } = ctx;
@@ -889,7 +606,7 @@ export const steps = [
     const slots = await page.$$eval(`${first} .set-hdr .set-slot, ${second} .set-hdr .set-slot`, (els) => els.map((e) => e.dataset.slot));
     eq("every header has a stored secret of its own", new Set(slots).size, slots.length);
     await settingsDiscard(ctx);
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["webhooks: a header secret typed in a webhook's box goes to that webhook (the Save names it), and its row says where it goes", async (ctx) => {
     // Review 4, N2: a typed header secret is bound to the webhook whose box it was typed in, never to every webhook
@@ -1123,7 +840,7 @@ export const steps = [
     await settingsSave(ctx);
     eq("restored", (await settingsValuesNow(page)).values[LOSS], 3);
     await ctx.click("#btnSettingsCancel");
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["About this install offers a database backup to an editor as a plain download link, and the download is a SQLite file named for the version", async (ctx) => {
     const { count, eq, ok, page, until, outDir, fs, path } = ctx;
@@ -1255,7 +972,7 @@ export const steps = [
     eq("theirs", v[key], 31);
     eq("ours", v[other], 44);
     await ctx.click("#btnSettingsCancel");
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["the help texts quote the live values: hop colors, busy level, router and DOCSIS levels", async (ctx) => {
     const { eq, ok, openHelp, page, until } = ctx;
@@ -1289,7 +1006,7 @@ export const steps = [
       const values = Object.fromEntries(["prober.hop_status.local_latency_ms", "classifier.busy_load_pct", "router_levels.cpu_warning_pct", "line_signal.ds_snr_warning_db"].map((k) => [k, null]));
       await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision: state.revision, lists: {}, secrets: {}, values }) });
     });
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["the latency chart opens on the default range from Settings", async (ctx) => {
     const { eq, page, until } = ctx;
@@ -1307,7 +1024,7 @@ export const steps = [
       const state = await (await fetch("/api/settings")).json();
       await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision: state.revision, lists: {}, secrets: {}, values: { "display.default_latency_range": null } }) });
     });
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["the time zone reads the server's (\"UTC\" in the test image), lists zones by place, and offers this browser's zone in one click", async (ctx) => {
     const { eq, ok, page } = ctx;
@@ -1353,7 +1070,7 @@ export const steps = [
     eq("and the row says so", await ctx.text(`${row} [data-layout]`), "All panels, standard order");
     await ctx.click("#btnSettingsCancel");
     await page.evaluate(() => localStorage.clear());
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["Display: the theme every browser starts with, and your own themes: duplicate one, change a color, Save", async (ctx) => {
     const { eq, ok, page, until } = ctx;
@@ -1461,7 +1178,7 @@ export const steps = [
     await new Promise((r) => setTimeout(r, 2000));
     eq("nothing was drawn into the closed dialog", await page.$$eval("#settingsSections .set-row", (r) => r.length), 0);
     await page.evaluate(() => { window.fetch = window.__stateFetch; });
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["at 390 px: one column, a jump list, no sideways scroll, with a list card expanded; both themes look right", async (ctx) => {
     const { eq, ok, page, phone, setTheme } = ctx;
@@ -1496,16 +1213,6 @@ export const steps = [
     });
   }, { chromiumOnly: "page.emulateMediaFeatures is CDP only" }],
 
-  ["both themes at desktop width", async (ctx) => {
-    await settingsOpen(ctx);
-    for (const id of ["alerts", "outage", "advanced"]) {
-      await ctx.click(`#settingsRail [data-arg=${id}]`);
-      await ctx.positionSettled(`#set-sec-${id}`); // the smooth scroll has ended
-      await ctx.shots(`settings-${id}`);
-    }
-    await ctx.click("#btnSettingsCancel");
-  }],
-
   ["the page's devices editor shows the imported devices, collapsed, with their ids; opening a card changes nothing", async (ctx) => {
     const { eq, ok, page, until } = ctx;
     await settingsOpen(ctx);
@@ -1521,7 +1228,7 @@ export const steps = [
     await ctx.shots("settings-devices-page");
     await ctx.click("#btnSettingsCancel");
     await until(() => !document.getElementById("settingsModal").classList.contains("active"));
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["devices editor in Settings: a validation answer does not take the focus or the caret from the field being typed in", async (ctx) => {
     const { eq, ok, page, until } = ctx;
@@ -1619,7 +1326,7 @@ export const steps = [
     eq("the map option shows its entry", await page.$eval("#dvScratch [data-map-k]", (i) => i.value), "02:00:00:00:00:01");
     ok("the standard poll interval is the placeholder", /Standard: 10/.test(await page.$eval("#dvScratch [data-f=poll_interval_seconds]", (i) => i.placeholder)));
     await shots("settings-devices");
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["devices list editor: edits mark the draft, collect() gives the items, remove/undo, add, move, Set up, server messages", async ({ eq, ok, page, until }) => {
     const collect = () => page.evaluate(() => window.__dv.mod.collect());
@@ -1684,7 +1391,7 @@ export const steps = [
     eq("unknown ones are returned", unplaced.length, 1);
     ok("the url message is under the field", (await page.$$eval("#dvScratch [data-err=url]", (els) => els.map((e) => e.textContent))).some((t) => /name a host/.test(t)));
     ok("the ca file message too", (await page.$$eval("#dvScratch [data-err='tls.ca_file']", (els) => els.map((e) => e.textContent))).some((t) => /cannot be used/.test(t)));
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["Add a device with no devices yet: a picker of kinds comes first, nothing pre-selected and no error, each kind says how well it is tested; My router isn't listed explains UPnP and SNMP; desktop and phone", async (ctx) => {
     const { eq, ok, page, shots, text, until } = ctx;
@@ -1790,7 +1497,7 @@ export const steps = [
     ok("view only: the card is open and every field is disabled", await page.$$eval("#dvScratch input, #dvScratch select", (els) => els.length > 0 && els.every((e) => e.disabled)));
     eq("view only: no edit button is offered at all (Add, Remove, Move, Set up)", await page.evaluate(() => document.querySelectorAll("#dvScratch [data-needs-edit], #dvScratch [data-act=add]").length), 0);
     await page.evaluate(() => document.querySelectorAll("#dvScratch").forEach((e) => e.remove()));  // the page's own editor is not this one
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["devices list editor: an snmp device shows and saves its SNMPv3 options only with version 3; phone width, both themes", async ({ eq, ok, page, phone, shots }) => {
     const mount = () => page.evaluate(async () => {
@@ -1837,7 +1544,7 @@ export const steps = [
       ok("phone width: every control fits", await page.$$eval("#dvScratch .dv-card input, #dvScratch .dv-card select", (els) => els.every((e) => e.getBoundingClientRect().right <= window.innerWidth)));
     });
     await page.evaluate(() => document.querySelectorAll("#dvScratch").forEach((e) => e.remove()));
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["devices list editor: a device whose password is held says why on its card and in its form; a new address for a device with a password says Save removes it", async ({ eq, ok, page, shots }) => {
     // the live devices as /api/devices?configured=true gives them, made up: one whose saved password a move removed, one
@@ -1884,7 +1591,7 @@ export const steps = [
     } finally {
       await page.evaluate(() => { window.__liveState.configuredDevices = window.__liveWas; document.querySelectorAll("#dvScratch").forEach((e) => e.remove()); });
     }
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   // ---------------- the `tworouters` variant ----------------
   ["devices: a new address for a device with a password says Save stops sending it; saved, the card says why; the same password in Set up sends it there", async (ctx) => {
@@ -1949,36 +1656,7 @@ export const steps = [
     await until(() => !document.getElementById("deviceSetupModal").classList.contains("active"));
     const back = await live();
     eq("confirmed there too", [back.has_credentials, back.password_hold].join(), "true,");
-    // removed and added back at another address (two Saves): Set up still warns, and says where it was last used
-    // (review 5, R2: this route used to show the plain hint)
-    card = await openCard();
-    await page.$eval(card, (c) => c.querySelector("[data-act=remove]").click());
-    await saveAndReload();
-    await settingsOpen(ctx);
-    await ctx.click("#settingsRail [data-arg=devices]");
-    await page.evaluate(() => document.querySelector("[data-box=devices] [data-act=add]").click());
-    await page.evaluate(() => document.querySelector("[data-box=devices] [data-act=pick][data-driver=asuswrt]").click());
-    const fresh = "[data-box=devices] .dv-card.open";
-    await page.$eval(`${fresh} [data-f=id]`, (i) => { i.value = "router2"; i.dispatchEvent(new Event("input", { bubbles: true })); });
-    await page.select(`${fresh} [data-f=driver]`, "asuswrt");
-    await page.$eval(`${fresh} [data-f=url]`, (i) => { i.value = "http://192.0.2.98"; i.dispatchEvent(new Event("input", { bubbles: true })); });
-    await page.$eval(`${fresh} [data-f=model]`, (i) => { i.value = "Second_AP"; i.dispatchEvent(new Event("input", { bubbles: true })); });
-    await saveAndReload();
-    eq("added back: held", (await live()).password_hold, "confirm_in_setup");
-    await page.evaluate(() => { const b = document.createElement("button"); b.dataset.action = "openDeviceSetup"; b.dataset.arg = "router2"; document.body.appendChild(b); b.click(); b.remove(); });
-    await until(() => document.getElementById("deviceSetupModal").classList.contains("active"));
-    const readded = await ctx.text("#setupAddressHint");
-    ok(`Set up warns after a remove and re-add, with the last address (${readded})`, /This address is new/.test(readded) && /192\.168\.97\.1/.test(readded));
-    ok("the address field is marked", await page.$eval("#setupAddress", (i) => i.classList.contains("setup-new-address")));
-    await ctx.click("[data-action=closeModal][data-arg=deviceSetupModal]");
-    await until(() => !document.getElementById("deviceSetupModal").classList.contains("active"));
-    card = await openCard();
-    await page.$eval(`${card} [data-f=url]`, (i) => { i.value = "http://192.168.97.1"; i.dispatchEvent(new Event("input", { bubbles: true })); });
-    await saveAndReload();
-    await setUp("smoke-pw");
-    await waitText("#setupResult", /Success/);
-    await until(() => !document.getElementById("deviceSetupModal").classList.contains("active"));
-    eq("back where it was, confirmed", [(await live()).has_credentials, (await live()).password_hold].join(), "true,");
+    // (removed and added back at another address: the dialog reads the same field, tests/test_secret_binding.py)
   }, { variants: ["tworouters"] }],
 
   // ---------------- the `viewonly` variant ----------------
@@ -2105,14 +1783,14 @@ export const steps = [
     await settingsOpen(ctx);
     eq("the discarded value is gone on the next open", await page.$eval(`${settingsRow(LOSS)} input[data-key]`, (e) => e.value) !== "7", true);
     await click("#btnSettingsCancel");
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["Outages: by the end of the file the gap is back at its default (an Import or a Save of values puts every other key back), and the incidents card groups the night event again", async (ctx) => {
     const { eq, until, page } = ctx;
     eq("the gap", (await settingsValuesNow(page)).values["incidents.group_gap_minutes"], 10);
     await page.reload({ waitUntil: "load" });
     await until(() => /^15 events · 17 incidents$/.test(document.getElementById("incidentCountBadge")?.textContent ?? ""));
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["preview without a device (Display): Not there for the router takes its cards and the load overlay away, with a bar that says so; As a basic UPnP router brings the Router card back with its load only; End preview brings everything back", async (ctx) => {
     const { click, eq, ok, page, until } = ctx;
@@ -2187,7 +1865,7 @@ export const steps = [
     await click("[data-panel=traffic] .src-chip"); // the same chip again closes it
     await until(() => document.getElementById("cardSourcePopover").hidden);
     ok("no card header is wider than its card", await page.evaluate(() => [...document.querySelectorAll(".panel-h")].every((h) => h.scrollWidth <= h.clientWidth + 1)));
-  }],
+  }, { chromiumOnly: SAME_CODE }],
 
   ["device chips: Preview without starts the preview for that device in this browser; on a phone the chips fit the card headers", async (ctx) => {
     const { click, eq, ok, page, until } = ctx;

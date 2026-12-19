@@ -389,7 +389,7 @@ export const steps = [
     await click("[data-action=closeModal][data-arg=networkModal]");
   }],
 
-  ["every range draws the router history's charts (400-800 points from 7 d on, axis labels of the range's kind), on a desktop, a phone and in every theme", async ({ ROUTER, atEveryRange, axisOk, chartAxis, chooseRange, click, eq, everyLook, noSideScroll, ok, phone, rangeState, settled, until }) => {
+  ["every range draws the router history's charts (400-800 points from 7 d on, axis labels of the range's kind), on a desktop, a phone and in every theme", async ({ ROUTER, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, phone, rangeState, settled, until }) => {
     const open = async () => {
       await click(`${ROUTER} [data-action=openRouterHistory]`);
       await until(() => Number(document.getElementById("routerHistModal").dataset.points) > 20);
@@ -407,12 +407,10 @@ export const steps = [
     await open();
     eq("the router keeps 180 days: 1 h to All", (await rangeState("#routerHistRanges")).ids.join(), "1h,24h,7d,30d,90d,all");
     await atEveryRange("#routerHistRanges", "#routerHistWanChart", check("desktop"));
-    await everyLook(async (look) => {
-      for (const id of ["24h", "all"]) {
-        await chooseRange("#routerHistRanges", id);
-        await settled();
-        await check(look)(id, await chartAxis("#routerHistWanChart"));
-      }
+    await everyLook(async (look) => { // (on the last range, All)
+      await settled();
+      await check(look)("all", await chartAxis("#routerHistWanChart"));
+      eq(`${look}: nothing is wrong with the dialog`, (await dialogProblems("routerHistModal")).join("; "), "");
     });
     await click("[data-action=closeModal][data-arg=routerHistModal]");
     await phone(async () => {
@@ -422,12 +420,10 @@ export const steps = [
     });
   }, { variants: ["longhistory"] }],
 
-  ["every range draws the clients chart (the server's 300 points at most), with the axis labels of the range's kind, on a desktop, a phone and in every theme", async ({ ROUTER, atEveryRange, axisOk, chartAxis, chooseRange, click, eq, everyLook, noSideScroll, ok, page, phone, rangeState, settled, signIn, sleep, until, waitCount }) => {
+  ["every range draws the clients chart (the server's 300 points at most), with the axis labels of the range's kind, on a desktop, a phone and in every theme", async ({ ROUTER, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, page, phone, rangeState, settled, signIn, sleep, until, waitCount }) => {
     await signIn(ROUTER); // the clients feature needs the router's password stored
     await page.reload({ waitUntil: "load" });
     await until((s) => document.querySelector(s) && !document.querySelector(s).disabled, `${ROUTER} [data-f=count]`);
-    // the server lets the clients routes answer 30 calls a minute (a person choosing ranges asks far less): one choice every 2.2 s
-    const paced = async (id) => { await chooseRange("#clientsRangeButtons", id); await sleep(2200); };
     const open = async () => {
       await click(`${ROUTER} [data-f=count]`);
       await until(() => document.getElementById("networkModal").classList.contains("active"));
@@ -444,18 +440,16 @@ export const steps = [
     };
     await open();
     eq("1 h to All", (await rangeState("#clientsRangeButtons")).ids.join(), "1h,24h,7d,30d,90d,all");
-    await atEveryRange("#clientsRangeButtons", "#clientsChart", check("desktop"), { pause: 2200 });
-    await everyLook(async (look) => {
-      for (const id of ["24h", "all"]) {
-        await paced(id);
-        await settled();
-        await check(look)(id, await chartAxis("#clientsChart"));
-      }
+    await atEveryRange("#clientsRangeButtons", "#clientsChart", check("desktop"));
+    await everyLook(async (look) => { // (on the last range, All)
+      await settled();
+      await check(look)("all", await chartAxis("#clientsChart"));
+      eq(`${look}: nothing is wrong with the dialog`, (await dialogProblems("networkModal")).join("; "), "");
     });
     await click("[data-action=closeModal][data-arg=networkModal]");
     await phone(async () => {
       await open();
-      await atEveryRange("#clientsRangeButtons", "#clientsChart", check("phone"), { pause: 2200 });
+      await atEveryRange("#clientsRangeButtons", "#clientsChart", check("phone"));
       await click("[data-action=closeModal][data-arg=networkModal]");
     });
   }, { variants: ["longhistory"] }],
@@ -494,17 +488,15 @@ export const steps = [
     await page.reload({ waitUntil: "load" });
     await until((s) => document.querySelector(s) && !document.querySelector(s).disabled, `${ROUTER} [data-f=count]`);
     for (const { days, kind } of [{ days: 42, kind: "date" }, { days: 400, kind: "month" }]) {
-      if (days === 400) await sleep(62000); // (the clients routes answer 30 calls a minute)
       await youngData(days);
       await click(`${ROUTER} [data-f=count]`);
       await until(() => document.getElementById("networkModal").classList.contains("active"));
       await waitCount("#clientsBody tr", 3);
-      await sleep(2200); // (the clients routes answer 30 calls a minute)
+      await settled(); // (the dialog's own first read, which is All's too the second time)
       forgetRequests();
       await chooseRange("#clientsRangeButtons", "all");
       await settled();
       eq(`${days}: All asks the client counts once (${requestsTo(/\/clients\/history\?/).join(" ")})`, requestsTo(/\/clients\/history\?/).length, 1);
-      await sleep(2200);
       const s = await chartAxis("#clientsChart");
       const note = await page.$eval("#clientsChartNote", (e) => e.textContent);
       ok(`${days}: ${s.count} points (20-320: the server's 300 at most)`, s.count >= 20 && s.count <= 320);

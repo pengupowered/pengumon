@@ -30,35 +30,6 @@ export const steps = [
     eq("the mode label is unchanged", await page.$eval("#chartModeLabel", (n) => n.textContent), "last 60 s · every probe");
   }, { variants: ["full", "longpath"] }],
 
-  ["stored probes are grouped by probe round, not by whole second: a round whose place drifts across a half second leaves no gap", async ({ eq, moduleUrl, page }) => {
-    const r = await page.evaluate(async (u) => {
-      const { roundKeys } = await import(u);
-      // 3 targets probed 25 ms apart, rounds 1 s apart drifting from .40 past .50 (as the live server's rounds drift),
-      // and a round with its last probe late (an answer that took long)
-      const stamps = [];
-      for (let k = 0; k < 20; k++) [0, 0.025, 0.05].forEach((o, i) => stamps.push({ k, i, ts: 1000 + k + 0.4 + k * 0.01 + o + (k === 7 && i === 2 ? 0.12 : 0) }));
-      const keys = roundKeys(stamps.map((s) => s.ts));
-      const groups = new Map();
-      stamps.forEach((s) => { const g = keys.get(s.ts); if (!groups.has(g)) groups.set(g, new Set()); groups.get(g).add(`${s.k}`); });
-      const bySecond = new Map();
-      stamps.forEach((s) => { const g = Math.round(s.ts); bySecond.set(g, (bySecond.get(g) || 0) + 1); });
-      // a long list of targets (60, 25 ms apart: 1.5 s) still falls into rounds of under a second
-      const dense = roundKeys(Array.from({ length: 60 }, (_, i) => 2000 + i * 0.025));
-      return {
-        rounds: groups.size,
-        whole: [...groups.values()].every((g) => g.size === 1),
-        each: [...groups.keys()].map((g) => stamps.filter((s) => keys.get(s.ts) === g).length).join(""),
-        secondsTorn: [...bySecond.values()].some((n) => n !== 3),
-        denseRounds: new Set(dense.values()).size
-      };
-    }, await moduleUrl("path.js"));
-    eq("a group per round", r.rounds, 20);
-    eq("no group mixes two rounds", r.whole, true);
-    eq("every round has its 3 targets", r.each, "3".repeat(20));
-    eq("(grouping by whole seconds would have torn a round: the case this guards)", r.secondsTorn, true);
-    eq("60 targets over 1.5 s are two rounds", r.denseRounds, 2);
-  }],
-
   ["back to Live: the rounds that came while the stored window loaded are drawn, so the window meets the feed without a gap", async ({ chooseRange, click, moduleUrl, ok, page, sleep, until }) => {
     // The stored window's answer is held back 3 s, as a slow answer is; the feed's messages of those seconds are noted.
     // 0.28.0 drew them on the view the answer then replaced: a gap in every line where the window met the feed.
@@ -88,32 +59,6 @@ export const steps = [
     ok(`each of them is drawn after the stored rounds (${r.missing} of ${r.held} missing; ${r.points} points)`, r.missing === 0);
   }],
 
-  ["a stored window's torn edges are left out: a second some path targets are not stored in yet is no gap in their lines", async ({ eq, moduleUrl, page }) => {
-    const r = await page.evaluate(async (u) => {
-      const { wholeEdges } = await import(u);
-      const all = { router: 1, gateway: 1, internet: 1 };
-      const rows = (missing) => Object.fromEntries(Object.entries(all).filter(([id]) => !missing.includes(id)));
-      // seconds 1-10: the oldest lacks the router (stored after the window began), the two newest the router and the
-      // gateway (their round was not stored yet); a dns lookup is never a path target
-      const at = { 1: rows(["router"]), 9: rows(["router", "gateway"]), 10: rows(["router", "gateway"]) };
-      const rowAt = (ts) => at[ts] || all;
-      const times = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-      const ids = ["router", "gateway", "internet"];
-      return {
-        torn: wholeEdges(times, rowAt, ids).join(),
-        whole: wholeEdges(times, () => all, ids) === times,
-        middle: wholeEdges(times, (ts) => (ts === 5 ? rows(["router"]) : all), ids).join(),
-        capped: wholeEdges(times, (ts) => (ts > 2 ? rows(["gateway"]) : all), ids, 3).join(),
-        none: wholeEdges(times, rowAt, []).length
-      };
-    }, await moduleUrl("path.js"));
-    eq("the torn oldest and two newest seconds are left out", r.torn, "2,3,4,5,6,7,8");
-    eq("a whole window is kept as it is", r.whole, true);
-    eq("a gap in the middle is kept (a real missing row there is said as a gap)", r.middle, "1,2,3,4,5,6,7,8,9,10");
-    eq("at most `edge` times go at each end (a target that stopped long ago does not empty the chart)", r.capped, "1,2,3,4,5,6,7");
-    eq("without path targets nothing is cut", r.none, 10);
-  }],
-
   ["live chart is fed by the websocket", async ({ chartLabels, eq, hasChart, ok, page, text, until }) => {
     await hasChart("latencyChart");
     await hasChart("lossChart");
@@ -134,53 +79,9 @@ export const steps = [
     ok(`no margin kept for line-end names (${margin} px)`, margin <= 12);
   }],
 
-  ["the page's socket sends deltas: the panels still get whole windows, equal to a full socket's, also across a gap", async ({ eq, moduleUrl, ok, page, until }) => {
-    await until(() => window.__smokeSockets.some((s) => s.readyState === 1));
-    const busUrl = await moduleUrl("bus.js");
-    // the page's own socket (live.js, ?delta=1): the frames it receives, the requests it sends, and the windows the bus gets
-    // from it; a second, plain socket of the page's origin gets the same messages in full
-    const r = await page.evaluate(async (bu) => {
-      const { bus } = await import(bu);
-      const own = window.__smokeSockets.filter((s) => s.readyState === 1).at(-1);
-      const raw = [];
-      const asked = [];
-      const sendReal = own.send.bind(own);
-      own.send = (t) => { asked.push(t); return sendReal(t); };
-      own.addEventListener("message", (e) => raw.push(JSON.parse(e.data)));
-      const full = new Map(); // timestamp -> {target id: window} as the plain socket got it
-      const plain = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`);
-      plain.addEventListener("message", (e) => { const d = JSON.parse(e.data); full.set(d.timestamp, Object.fromEntries(d.targets.map((t) => [t.target_id, [t.sent, t.recent_latencies]]))); });
-      const seen = new Map(); // timestamp -> windows the panels would read (bus "message")
-      bus.subscribe("message", (d) => seen.set(d.timestamp, Object.fromEntries(d.targets.map((t) => [t.target_id, [t.sent, t.recent_latencies]]))));
-      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
-      await wait(5000);
-      const calm = raw.length;
-      // a gap: one message arrives with the probe counter further on than its tail explains (as if messages were lost)
-      let broken = null;
-      window.__smokeMutate = (d) => { if (broken === null) { broken = d.timestamp; d.targets.forEach((t) => { t.sent += 7; }); } };
-      await wait(6000);
-      window.__smokeMutate = null;
-      plain.close();
-      const compared = [...seen].filter(([ts]) => full.has(ts));
-      const same = compared.filter(([ts, w]) => JSON.stringify(w) === JSON.stringify(full.get(ts))).length;
-      return {
-        calmFrames: raw.slice(0, calm).length,
-        deltaFrames: raw.filter((d) => d.targets.every((t) => t.latency_tail && !t.recent_latencies)).length,
-        fullAfterAsk: raw.filter((d) => d.targets.every((t) => t.recent_latencies && !t.latency_tail)).length,
-        leaked: [...seen.values()].some((w) => Object.values(w).some(([, x]) => !Array.isArray(x))),
-        asked, broken, compared: compared.length, same,
-        windowLens: [...new Set(Object.values([...seen.values()].at(-1)).map(([, x]) => x.length))]
-      };
-    }, busUrl);
-    ok(`the page's socket sent tails, not windows (${r.deltaFrames} of ${r.calmFrames} frames before the gap)`, r.calmFrames >= 3 && r.deltaFrames >= r.calmFrames);
-    ok("the panels never see a delta field and always a whole window", !r.leaked && r.windowLens.every((n) => n >= 1));
-    eq("the page asked for a full message once", JSON.stringify(r.asked), '["{\\"resync\\":true}"]');
-    ok("and the server answered with whole windows", r.fullAfterAsk >= 1);
-    ok("a message that did not follow was met (the counter jumped)", r.broken !== null);
-    ok(`every message the panels got (counters and windows) equals the full socket's (${r.same} of ${r.compared} compared)`, r.compared >= 6 && r.same === r.compared);
-  }],
-
-  ["the page's socket is slim: after its first message a target carries no fixed field, and the panels still get whole targets, equal to a full socket's", async ({ moduleUrl, ok, page, until }) => {
+  ["the page's own socket: the server sends it only what is new, and the panels get what a full socket gets, also across a gap", async ({ eq, moduleUrl, ok, page, until }) => {
+    // the server's half is tests/test_live_delta.py, the page's tests/ui/logic/live.test.mjs: here the two meet. The page's
+    // socket (?delta=1&slim=1) and a plain one get the same messages; what the bus gives the panels must equal the plain one's.
     // (the steps' socket stand-in puts the fixed fields back unless this opts in: sessionStorage.smokeSlim)
     await page.evaluate(() => sessionStorage.setItem("smokeSlim", "1"));
     await page.reload({ waitUntil: "load" });
@@ -188,33 +89,31 @@ export const steps = [
     const r = await page.evaluate(async (bu) => {
       const { bus } = await import(bu);
       const own = window.__smokeSockets.filter((s) => s.readyState === 1).at(-1);
-      const raw = [];
+      const [raw, asked] = [[], []];
+      const sendReal = own.send.bind(own);
+      own.send = (t) => { asked.push(t); return sendReal(t); };
       own.addEventListener("message", (e) => raw.push(JSON.parse(e.data)));
-      const same = (t) => JSON.stringify(Object.entries(t).sort());
-      const full = new Map(); // timestamp -> {target id: the target} as a plain socket got it
+      const targets = (d) => JSON.stringify(d.targets.map((t) => Object.entries(t).sort()));
+      const [full, seen] = [new Map(), new Map()]; // timestamp -> the targets
       const plain = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`);
-      plain.addEventListener("message", (e) => { const d = JSON.parse(e.data); full.set(d.timestamp, Object.fromEntries(d.targets.map((t) => [t.target_id, same(t)]))); });
-      const seen = new Map(); // timestamp -> {target id: the target} the panels get (bus "message")
-      bus.subscribe("message", (d) => seen.set(d.timestamp, Object.fromEntries(d.targets.map((t) => { const { recent_latencies: w, ...rest } = t; return [t.target_id, same({ ...rest })]; }))));
-      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
-      await wait(3000);
-      const before = raw.length;
-      own.send('{"resync":true}'); // a request for the whole state brings the fixed fields again
-      await wait(3500);
+      plain.addEventListener("message", (e) => { const d = JSON.parse(e.data); full.set(d.timestamp, targets(d)); });
+      bus.subscribe("message", (d) => seen.set(d.timestamp, targets(d)));
+      const both = () => [...seen].filter(([ts]) => full.has(ts));
+      const messages = async (n) => { const want = both().length + n; for (let i = 0; i < 150 && both().length < want; i++) await new Promise((res) => setTimeout(res, 100)); };
+      await messages(3);
+      const calm = raw.slice();
+      window.__smokeMutate = (d) => { window.__smokeMutate = null; d.targets.forEach((t) => { t.sent += 7; }); }; // a gap: the counter is further on than the tail explains
+      await messages(2);
       plain.close();
-      const slimFrames = raw.filter((d) => d.targets.length && d.targets.every((t) => t.name === undefined && t.address === undefined && t.color === undefined)).length;
-      const compared = [...seen].filter(([ts]) => full.has(ts));
-      // the plain socket's targets carry their window too: compare without it
-      const strip = (text) => same(Object.fromEntries(JSON.parse(text).filter(([k]) => k !== "recent_latencies")));
-      const equal = compared.filter(([ts, byId]) => Object.entries(byId).every(([id, text]) => text === strip(full.get(ts)[id]))).length;
-      return { frames: raw.length, wholeAfterAsk: raw.slice(before).filter((d) => d.targets.length && d.targets.every((t) => ["name", "address", "color", "probe_note"].every((k) => k in t))).length, slimFrames, compared: compared.length, equal,
-        names: window.__smokeSockets.length > 0 && [...document.querySelectorAll("#pathChain .node-kind")].map((e) => e.textContent).join(">"), url: own.url };
+      const some = (t) => ["name", "address", "color", "recent_latencies"].filter((k) => k in t).length;
+      return { url: own.url, asked, compared: both().length, same: both().filter(([ts, t]) => t === full.get(ts)).length,
+        slim: calm.filter((d) => d.targets.every((t) => t.latency_tail && some(t) === 0)).length, calm: calm.length,
+        whole: raw.slice(calm.length).filter((d) => d.targets.every((t) => some(t) === 4 && !t.latency_tail)).length };
     }, await moduleUrl("bus.js"));
-    ok(`the page asked for the slim stream (${r.url})`, /[?&]delta=1&slim=1$/.test(r.url));
-    ok(`the messages carry no fixed field (${r.slimFrames} of ${r.frames})`, r.frames >= 4 && r.slimFrames >= r.frames - 2);
-    ok(`a request for the whole state brings them (${r.wholeAfterAsk} message)`, r.wholeAfterAsk >= 1);
-    ok(`the targets the panels got (all their fields but the window) equal a full socket's (${r.equal} of ${r.compared} compared)`, r.compared >= 4 && r.equal === r.compared);
-    ok(`the path nodes are drawn with their names (${r.names})`, r.names === "Router>Gateway>Internet");
+    ok(`the slim stream (${r.url}): ${r.slim} of ${r.calm} messages carry no window and no fixed field`, /[?&]delta=1&slim=1$/.test(r.url) && r.calm >= 3 && r.slim >= r.calm - 1);
+    eq("after the gap the page asked for a full message, once", JSON.stringify(r.asked), '["{\\"resync\\":true}"]');
+    ok(`and got it (${r.whole})`, r.whole >= 1);
+    ok(`every message the panels got equals the full socket's (${r.same} of ${r.compared})`, r.compared >= 5 && r.same === r.compared);
     await page.evaluate(() => sessionStorage.removeItem("smokeSlim"));
     await page.reload({ waitUntil: "load" });
     await until(() => window.__smokeSockets.some((s) => s.readyState === 1));
@@ -342,36 +241,6 @@ export const steps = [
     await waitText("#chartModeLabel", /^last 60 s · every probe$/);
   }],
 
-  ["the latency chart's time labels never run into each other, on a phone in every theme (a monospaced theme's labels are wider)", async ({ chooseRange, everyLook, ok, page, phone, settled, showCard, sleep, until }) => {
-    // the gap between neighbouring labels as drawn: each label is centered on its tick, as wide as the theme's font makes it
-    const gaps = () => page.evaluate(() => {
-      const c = Chart.getChart(document.querySelector("[data-panel=latency] .lat-main canvas")); // (a theme's own view has no #latencyChart)
-      const x = c.scales.x;
-      const ctx = document.createElement("canvas").getContext("2d");
-      ctx.font = Chart.helpers.toFont(x.options.ticks.font).string;
-      const boxes = x.ticks.map((t, i) => { const at = x.getPixelForTick(i); const w = ctx.measureText(String(t.label)).width; return [at - w / 2, at + w / 2, t.label]; });
-      const out = [];
-      for (let i = 1; i < boxes.length; i++) out.push({ gap: Math.round(boxes[i][0] - boxes[i - 1][1]), between: `${boxes[i - 1][2]} | ${boxes[i][2]}` });
-      return { n: boxes.length, out };
-    });
-    await phone(async () => {
-      // (2 calls of /api/history a theme, at most one theme every 5 s: well under the route's 60 a minute, which the slice's other steps use too)
-      await everyLook(async (look) => {
-        const began = Date.now();
-        await showCard("latency");
-        for (const id of ["live", "1h"]) { // (clock labels with seconds, the widest; the longhistory step checks the dates' count)
-          await chooseRange("#timeRangeButtons", id);
-          await settled();
-          await until((r) => r && Chart.getChart(document.querySelector("[data-panel=latency] .lat-main canvas"))?.scales.x.ticks.length > 1, `${look} ${id}`);
-          const g = await gaps();
-          const worst = g.out.reduce((m, o) => (o.gap < m.gap ? o : m), { gap: Infinity, between: "" });
-          ok(`${look} ${id}: ${g.n} labels, the closest ${worst.gap} px apart (${worst.between})`, worst.gap >= 4);
-        }
-        await sleep(Math.max(0, 5000 - (Date.now() - began)));
-      });
-    });
-  }],
-
   ["the legend says what each line is, the chart fills its card, the loss lane says when it is empty", async ({ eq, ok, page, text, until }) => {
     await until(() => /Router/.test(document.getElementById("latencyLegend").textContent));
     const legend = await text("#latencyLegend");
@@ -462,7 +331,7 @@ export const steps = [
   }],
 
   // ---- the `longhistory` variant: 200 days of made-up history (tests/test_ui_smoke.py seed_long_history) ----
-  ["every range draws the latency chart (400-800 points from 7 d on, axis labels of the range's kind), on a desktop, a phone and in every theme", async ({ atEveryRange, axisOk, chartAxis, chooseRange, eq, everyLook, noSideways, ok, phone, rangeState, settled, showCard }) => {
+  ["every range draws the latency chart (400-800 points from 7 d on, axis labels of the range's kind); on a desktop and a phone", async ({ atEveryRange, axisOk, chartAxis, chooseRange, eq, noSideways, ok, phone, rangeState, settled, showCard }) => {
     const CHART = "[data-panel=latency] .lat-main canvas";
     const check = (where) => async (id, s) => {
       const what = `${where} ${id}`;
@@ -481,14 +350,6 @@ export const steps = [
         await check("phone")(id, s);
         ok(`phone ${id}: at most 3 time labels fit (${s.labels.length})`, s.labels.length <= 4);
       }, { skip: ["live"] });
-    });
-    await everyLook(async (look) => {
-      await showCard("latency");
-      for (const id of ["24h", "7d", "all"]) {
-        await chooseRange("#timeRangeButtons", id);
-        await settled();
-        await check(look)(id, await chartAxis(CHART));
-      }
     });
   }, { variants: ["longhistory"] }],
 

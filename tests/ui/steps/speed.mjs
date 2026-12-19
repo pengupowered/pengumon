@@ -254,42 +254,6 @@ export const steps = [
     });
   }],
 
-  ["speed card: every theme draws it (figures, grade, chart with ink), on a desktop and a phone, without sideways scroll", async ({ DESKTOP, SHOTS, eq, ok, outDir, page, path, pickLook, showCard, stubFetch, until, waitText }) => {
-    // every theme the page knows (<html data-looks>); the default one is picked as "" in the menu
-    const looks = await page.evaluate(() => JSON.parse(document.documentElement.dataset.looks).map((t) => (t.id === document.documentElement.dataset.lookDefault ? "" : t.id)));
-    ok(`the theme menu lists themes (${looks.length})`, looks.length >= 5 && looks.includes("starship") && looks.includes("mission-control"));
-    // the app's answer with its plan (step one saw it; the plan is not set any more), so the plan line and the dashed lines are drawn
-    await stubFetch({ "GET /api/speedtests": { body: speedReal } });
-    await waitText(`${BODY} [data-item=down] [data-v=plan]`, /^79 % of 300 Mbps$/);
-    const drawn = () => page.evaluate(() => {
-      const b = document.querySelector("[data-panel=speed] .panel-b");
-      const c = b.querySelector("canvas");
-      const ink = c ? c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0) : false;
-      return [b.querySelector("[data-item=down] [data-v=num]")?.textContent, b.querySelector("[data-item=down] [data-v=plan]")?.textContent, b.querySelector("[data-item=bufferbloat] [data-st]")?.textContent.trim(), ink].join("|");
-    });
-    for (const look of looks) {
-      await pickLook(look);
-      await showCard("speed");
-      await until(() => { const b = document.querySelector("[data-panel=speed] .panel-b"); return b.dataset.view && b.dataset.view !== "loading"; });
-      eq(`${look || "default"}: figures, grade and chart`, await drawn(), "236|79 % of 300 Mbps|Grade B|true");
-      eq(`${look || "default"}: nothing sticks out`, JSON.stringify(await speedOverflow(page)), "[]");
-      if (SHOTS) await (await page.$(`${CARD} .panel`)).screenshot({ path: path.join(outDir, `ps-speed-${look || "default"}.png`) });
-      // a phone's width, by resizing only (every theme: a reload each would meet the history route's rate limit)
-      await page.setViewport({ width: 390, height: 844 });
-      try {
-        await speedTab(page, until);
-        await showCard("speed");
-        eq(`${look || "default"} on a phone: nothing sticks out`, JSON.stringify(await speedOverflow(page)), "[]");
-        if (SHOTS) await (await page.$(`${CARD} .panel`)).screenshot({ path: path.join(outDir, `ps-speed-${look || "default"}-phone.png`) });
-      } finally {
-        await page.setViewport(DESKTOP);
-        await page.evaluate(() => { history.replaceState(null, "", location.pathname); });
-      }
-    }
-    await pickLook("");
-    await stubFetch(null);
-  }],
-
   ["speed card: under a theme with stepped charts the history keeps its own curve while the latency chart steps", async ({ eq, page, pickLook, showCard, stubFetch, until }) => {
     await stubFetch({ "GET /api/speedtests": { body: speedReal } });
     try {
@@ -315,7 +279,7 @@ export const steps = [
     eq("pressing it asks nothing", await count(`${BODY} .spd-confirm`), 0);
   }, { variants: ["viewonly"] }],
 
-  ["every range draws the speed history (the tests of the range, months on the axis past 90 days), on a desktop, a phone and in every theme", async ({ atEveryRange, axisOk, chartAxis, chooseRange, eq, everyLook, noSideways, ok, openPanel, phone, rangeState, settled, showCard }) => {
+  ["every range draws the speed history (the tests of the range, months on the axis past 90 days); on a desktop and a phone", async ({ atEveryRange, axisOk, chartAxis, chooseRange, eq, noSideways, ok, openPanel, phone, rangeState, settled, showCard }) => {
     const CHART = "[data-panel=speed] canvas";
     const KINDS = { "24h": ["clock"], "7d": ["date"], "30d": ["date"], "90d": ["date"], all: ["month"] }; // (the speed chart labels a week with dates)
     const NEEDS = { "24h": 1, "7d": 3, "30d": 5, "90d": 8, all: 10 }; // the seeded tests: 3 h, 51 h, 99 h..., then the long history's
@@ -330,14 +294,6 @@ export const steps = [
     await showCard("speed");
     eq("24 h to All", (await rangeState("[data-panel=speed]")).ids.join(), "24h,7d,30d,90d,all");
     await atEveryRange("[data-panel=speed]", CHART, check("desktop"));
-    await everyLook(async (look) => {
-      await showCard("speed");
-      for (const id of ["24h", "all"]) {
-        await chooseRange("[data-panel=speed]", id);
-        await settled();
-        await check(look)(id, await chartAxis(CHART));
-      }
-    });
     await phone(async () => {
       await openPanel("speed", "network");
       await atEveryRange("[data-panel=speed]", CHART, check("phone"));
