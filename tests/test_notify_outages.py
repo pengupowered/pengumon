@@ -296,3 +296,18 @@ def test_changing_the_gap_applies_to_the_next_drop():
     second = drop(2, t)
     n.on_incident_started(second)                  # off now: announced on its own (not suppressed: new cause window)
     assert "incident_started" in events(sent)
+
+
+def test_the_resolved_alert_names_the_final_cause():
+    """The cause is judged again when an incident ends (engine/classifier/evidence.py): the start alert said the line, the
+    resolved one says what the whole episode showed."""
+    n, t, sent = make(at(2026, 5, 4, 12))
+    inc = drop(1, t)
+    n.on_incident_started(inc)
+    t.after(180)
+    inc.kind, inc.cause_code, inc.title = "gateway_down", "gateway_unreachable", "Modem Not Answering"
+    end(n, t, inc)
+    t.after(10 * MIN)
+    assert events(sent) == ["incident_started", "incident_resolved"]
+    assert (sent[0].cause, sent[1].cause) == (LINE, "gateway_unreachable")
+    assert sent[1].title == "Pengumon: resolved, Modem Not Answering"

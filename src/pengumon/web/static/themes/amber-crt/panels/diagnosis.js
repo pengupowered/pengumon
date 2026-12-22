@@ -16,10 +16,11 @@ const bar = (num) => {
 export default {
   mount(root, ctx) {
     const { el, mark, list, text } = ctx.kit;
-    const { notice, verdictLine, hopFields, extraChips, blockTrace } = ctx.std.parts;
+    const { notice, dayLine, verdictLine, hopFields, extraChips, blockTrace, labelFitter } = ctx.std.parts;
     const box = root.appendChild(el('div', 'ac-diag'));
     box.appendChild(el('p', 'ac-prompt', '> PATH --TRACE --HOST=THIS')).setAttribute('aria-hidden', 'true');
     const verdict = verdictLine(box, 'ac');
+    const day = dayLine(box);
 
     // the notice over the path (first run, route changed)
     const banner = box.appendChild(el('div', 'path-banner ac-banner'));
@@ -43,6 +44,7 @@ export default {
 
     // one hop: a line of the table
     const hops = hopFields('ac');
+    const fit = labelFitter();
     const refs = new WeakMap();
     const build = () => {
       const li = el('li', 'ac-line');
@@ -66,6 +68,7 @@ export default {
     return {
       update(vm, prev = {}) {
         if (vm.verdict !== prev.verdict) verdict.update(vm.verdict);
+        if (vm.day !== prev.day) day.update(vm.day);
         if (vm.banner !== prev.banner) bannerPart.update(vm.banner);
         if (vm.path) {
           const p = vm.path;
@@ -74,6 +77,7 @@ export default {
             if (none.isConnected) none.remove();
             list(path, p.nodes, { key: (n) => n.key, render: build, sig: () => '' });
             p.nodes.forEach((n, i) => patch(path.children[i], n));
+            fit(path, p.nodes.map((n, i) => [path.children[i].querySelector('.ac-kind'), n]));
           }
           if (p.extras !== (prev.path && prev.path.extras)) extra.update(p.extras);
         }

@@ -394,6 +394,50 @@ registerActions('change', {
   setCardColor: (el) => setCardColor(el.dataset.arg, el.dataset.arg2, el.value)
 });
 
+// A panel that throws costs its own card only: the panels after it, the menus and the tabs are set up as usual. Its card
+// keeps its header and says so (components.css hides the rest, which may be half made); the error goes to the console.
+function contain(panel, fn) {
+  try {
+    fn();
+    return true;
+  } catch (err) {
+    console.error(`Panel "${panel.id}" failed to start`, err);
+    return false;
+  }
+}
+
+// Marks the cards of a failed start: `cards`, or a new one when it made none (a panel with a card per device).
+function showFailed(section, panel, cards) {
+  if (!cards.length) {
+    const card = document.createElement('article');
+    card.className = 'panel';
+    card.innerHTML = '<header class="panel-h"><h2 class="panel-t"></h2></header>';
+    card.querySelector('.panel-t').textContent = panel.title;
+    section.appendChild(card);
+    cards = [card];
+  }
+  cards.forEach((card) => {
+    card.classList.add('is-failed');
+    const note = document.createElement('p');
+    note.className = 'empty panel-failed';
+    note.textContent = 'This card failed to load. Reload the page to try again.';
+    card.appendChild(note);
+  });
+}
+
+function mountPanel({ panel, section, instances, broken }, ctx) {
+  const before = new Set(section.querySelectorAll(':scope > .panel'));
+  const made = () => [...section.querySelectorAll(':scope > .panel')].filter((c) => !before.has(c));
+  if (broken) showFailed(section, panel, [...before]);
+  else if (instances) {
+    instances.forEach((inst) => {
+      const had = new Set(made());
+      if (!contain(panel, () => panel.mount(section, ctx, inst))) showFailed(section, panel, made().filter((c) => !had.has(c)));
+    });
+  } else if (!contain(panel, () => panel.mount(section, ctx))) showFailed(section, panel, [...before]);
+  section.querySelectorAll(':scope > .panel').forEach((card) => addMenuButton(card, panel));
+}
+
 // Decides which of `panels` this installation has, mounts those, and applies the layout. `ctx` is what a panel gets.
 // A panel with `instances(ctx)` gets one mount(section, ctx, instance) call per instance (an empty list: not
 // available); one without gets a single mount(section, ctx).
@@ -402,21 +446,21 @@ export function mountLayout(panels, ctx) {
   panels.forEach((panel) => {
     const section = document.querySelector(`[data-panel="${panel.id}"]`);
     if (!section) return;
-    if (panel.prepare) panel.prepare(ctx);
-    const instances = panel.instances ? panel.instances(ctx) : null;
-    const available = instances ? instances.length > 0 : panel.available(ctx);
+    let instances = null;
+    let available = true; // (a panel that cannot say is shown, as a failed one)
+    let reason = '';
+    const broken = !contain(panel, () => {
+      if (panel.prepare) panel.prepare(ctx);
+      instances = panel.instances ? panel.instances(ctx) : null;
+      available = instances ? instances.length > 0 : panel.available(ctx);
+      if (!available) reason = panel.reason ? panel.reason(ctx) : 'Not available';
+    });
+    if (broken) { instances = null; available = true; }
     section.dataset.tab = panel.tab;
     section.dataset.available = available ? '1' : '0';
-    entries.push({
-      panel, section, available, instances, count: instances ? instances.length : 1,
-      reason: available ? '' : (panel.reason ? panel.reason(ctx) : 'Not available')
-    });
+    entries.push({ panel, section, available, reason, instances, broken, count: instances ? instances.length : 1 });
   });
-  entries.filter((e) => e.available && e.panel.mount).forEach((e) => {
-    if (e.instances) e.instances.forEach((inst) => e.panel.mount(e.section, ctx, inst));
-    else e.panel.mount(e.section, ctx);
-    e.section.querySelectorAll(':scope > .panel').forEach((card) => addMenuButton(card, e.panel));
-  });
+  entries.filter((e) => e.available && (e.broken || e.panel.mount)).forEach((e) => mountPanel(e, ctx));
   const server = readJson(document.body.dataset.layout || '');
   const ids = entries.map((e) => e.panel.id);
   defaults = combine(ids, server, null);

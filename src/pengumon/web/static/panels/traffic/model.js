@@ -271,6 +271,33 @@ function stripOf(d, c) {
   };
 }
 
+// The router's app names that say nothing about what was used (how the traffic travelled, mostly encrypted). The card
+// and a device's dialog show them as one row with its parts inside; the API keeps the router's own names and figures.
+export const OTHER_APPS = 'Other / encrypted';
+const SAYS_NOTHING = new Set(['ssl/tls', 'general', 'quic', 'http protocol over tls ssl']);
+const saysNothing = (a) => SAYS_NOTHING.has(a.app.trim().toLowerCase());
+// { named: the apps that name one, other: the rest added up with its `parts`, or null }
+export function foldApps(apps) {
+  const parts = apps.filter(saysNothing);
+  const sum = (k) => parts.reduce((n, a) => n + a[k], 0);
+  return { named: apps.filter((a) => !saysNothing(a)), other: parts.length ? { app: OTHER_APPS, down: sum('down'), up: sum('up'), parts } : null };
+}
+
+// The row of `other` (foldApps), for appRow: the parts on hover and, opened, as their own lines. `max`: as for the rows.
+export function otherRow(other, max) {
+  const parts = other.parts.map((a) => ({ name: a.app, down: formatBytes(a.down), up: formatBytes(a.up) }));
+  return {
+    key: '__other', name: OTHER_APPS, down: formatBytes(other.down), up: formatBytes(other.up),
+    pct: max > 0 ? Math.max(2, Math.round((other.down / max) * 100)) : 0, parts,
+    title: `The router's names that do not say which app:\n${parts.map((p) => `${p.name}: ${p.down} down, ${p.up} up`).join('\n')}`
+  };
+}
+
+function topAppText(c) {
+  const [first] = foldApps(c.apps).named;
+  return first ? `top app ${first.app}` : 'mostly other or encrypted';
+}
+
 // One device (or app) row. `max`: the biggest download in the list, for the bar; `all`: the whole download, for the share;
 // `span`: "last 7 days", the range the apps were counted in.
 const unbroken = (c) => !!c.apps_unattributed && (c.apps_unattributed.down > 0 || c.apps_unattributed.up > 0);
@@ -283,7 +310,7 @@ function rowOf(c, max, all, span) {
     nameTitle: c.mac ? `${c.label} (${c.mac})` : c.label,
     icon: kind ? kind[1] : 'host',
     sub: [kind ? kind[0] : null, c.vendor].filter(Boolean).join(' · '),
-    app: c.traffic_hint ? `mostly ${c.traffic_hint}` : c.apps && c.apps.length ? `top app ${c.apps[0].app}` : unbroken(c) ? 'apps not broken down' : '',
+    app: c.traffic_hint ? `mostly ${c.traffic_hint}` : c.apps && c.apps.length ? topAppText(c) : unbroken(c) ? 'apps not broken down' : '',
     appTitle: c.apps && c.apps.length
       ? (c.traffic_hint ? `The router counted at least 80 % of its traffic as this app, over the hours it counted apps for in the ${span}` : `Its biggest app over the hours the router counted apps for in the ${span}`)
       : NOT_BROKEN_DOWN_WHY,
@@ -336,10 +363,11 @@ function clientsOf(d) {
 // The apps list: the apps the router counted inside the range and, last, what it did not break down (muted).
 function appsOf(d, now) {
   if (d.hours <= 1) return { title: 'Top apps', sub: 'counted per 24 hours only', more: '', empty: 'The router counts apps over 24 hours, not per hour: choose 24 hours or longer to see them.', rows: [] };
-  const rows = d.apps.slice(0, SHOWN);
+  const { named, other } = foldApps(d.apps);
+  const rows = named.slice(0, SHOWN);
   const rest = d.apps_unattributed || { up: 0, down: 0 };
   const left = rest.down > 0 || rest.up > 0;
-  const max = Math.max(0, ...rows.map((a) => a.down), left ? rest.down : 0);
+  const max = Math.max(0, ...rows.map((a) => a.down), other ? other.down : 0, left ? rest.down : 0);
   const end = d.apps_window_end;
   const counted = d.apps_covered ? d.apps_covered.hours : 0;
   // the day too when the newest count ended more than a day ago, or on another day than now
@@ -348,6 +376,7 @@ function appsOf(d, now) {
     key: a.app, name: a.app, down: formatBytes(a.down), up: formatBytes(a.up),
     pct: max > 0 ? Math.max(2, Math.round((a.down / max) * 100)) : 0
   }));
+  if (other) list.push(otherRow(other, max));
   if (left) {
     list.push({ key: '__rest', name: NOT_BROKEN_DOWN, title: NOT_BROKEN_DOWN_WHY, muted: true, down: formatBytes(rest.down), up: formatBytes(rest.up),
       pct: max > 0 ? Math.max(2, Math.round((rest.down / max) * 100)) : 0 });

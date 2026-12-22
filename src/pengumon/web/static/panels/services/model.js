@@ -50,6 +50,15 @@ function safeHttpUrl(value) {
   }
 }
 
+// An HTTPS service's certificate: how long it is still valid, and a color when that is short or over.
+function certificateFact(cert) {
+  if (!cert) return null;
+  if (cert.status === 'expired') return { key: 'certificate', text: cert.authority ? 'CA certificate expired' : 'certificate expired', level: 'crit' };
+  const days = cert.days_left;
+  const left = days === 0 ? 'less than a day' : `${days} day${days === 1 ? '' : 's'}`;
+  return { key: 'certificate', text: `certificate: ${left} left`, level: cert.status === 'expiring' ? 'warn' : null };
+}
+
 // One service as the views draw it: every value formatted, the status as level + word + icon, the actions.
 function row(svc, open, now) {
   const level = LEVELS[svc.status] || 'unknown';
@@ -62,6 +71,8 @@ function row(svc, open, now) {
     facts.push({ key: 'since', text: `${svc.status === 'up' ? 'up' : 'failing'} since ${ago(svc.since, now)} ago` });
   }
   if (svc.status !== 'up' && svc.last_ok) facts.push({ key: 'lastOk', text: `last answered ${ago(svc.last_ok, now)} ago` });
+  const cert = certificateFact(svc.certificate);
+  if (cert) facts.push(cert);
   const expanded = open.has(svc.id);
   return {
     id: svc.id,
@@ -106,7 +117,8 @@ export function fixture() {
   const now = 1767225600; // a fixed moment, so "checked 12s ago" reads the same every time
   const list = [
     { id: 'fx_up', name: 'Example app', description: 'The example app', status: 'up', latency_ms: 12.4, error: null,
-      check_url_display: '192.0.2.10:8080/health', open_url: 'http://app.example.com/', last_checked: now - 12, since: now - 7200,
+      check_url_display: '192.0.2.10:8080/health', open_url: 'http://app.example.com/',
+      certificate: { status: 'expiring', expires_at: now + 1040000, days_left: 12 }, last_checked: now - 12, since: now - 7200,
       last_ok: now - 12, incidents: [] },
     { id: 'fx_down', name: 'Example store', description: '', status: 'down', latency_ms: null,
       error: { kind: 'refused', message: 'connection refused (stopped or restarting)' }, check_url_display: '192.0.2.11:9000/api/health',

@@ -279,7 +279,7 @@ export const steps = [
     eq("pressing it asks nothing", await count(`${BODY} .spd-confirm`), 0);
   }, { variants: ["viewonly"] }],
 
-  ["every range draws the speed history (the tests of the range, months on the axis past 90 days); on a desktop and a phone", async ({ atEveryRange, axisOk, chartAxis, chooseRange, eq, noSideways, ok, openPanel, phone, rangeState, settled, showCard }) => {
+  ["every range draws the speed history (the tests of the range, months on the axis past 90 days); on a desktop and a phone", async ({ WIDE_TYPE, atEveryRange, axisOk, chartAxis, chooseRange, eq, noSideways, ok, openPanel, phone, rangeState, settled, showCard }) => {
     const CHART = "[data-panel=speed] canvas";
     const KINDS = { "24h": ["clock"], "7d": ["date"], "30d": ["date"], "90d": ["date"], all: ["month"] }; // (the speed chart labels a week with dates)
     const NEEDS = { "24h": 1, "7d": 3, "30d": 5, "90d": 8, all: 10 }; // the seeded tests: 3 h, 51 h, 99 h..., then the long history's
@@ -297,6 +297,6 @@ export const steps = [
     await phone(async () => {
       await openPanel("speed", "network");
       await atEveryRange("[data-panel=speed]", CHART, check("phone"));
-    });
+    }, WIDE_TYPE);
   }, { variants: ["longhistory"] }],
 ];

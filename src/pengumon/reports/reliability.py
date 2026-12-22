@@ -5,7 +5,9 @@ from collections import defaultdict
 from datetime import timezone, tzinfo
 from typing import Any, Dict, Iterable, List, Optional
 
-from pengumon.reports.common import canonical_order, split_incidents, config_targets, cause_totals, lasted
+from pengumon.reports.brief_losses import brief_loss_summary
+from pengumon.reports.calls import call_quality
+from pengumon.reports.common import canonical_order, split_incidents, config_targets, cause_totals, lasted, minor_count
 from pengumon.reports.outages import outage_totals, outages_of
 from pengumon.reports.queries import daily_availability, hourly_loss
 from pengumon.reports.spikes import spike_summary
@@ -23,7 +25,8 @@ async def build_report(repository: "ReliabilityRepository", config, days: int, n
     in UTC). Loss by hour is the loss grid's rule: the hops that ignore ping (`ignoring`) and the hops removed from the
     path are left out. tz_offset_minutes: the zone's offset now. `latency_spikes`: the window's brief latency spikes
     (reports/spikes.py: count, expected, by_stage, incident_after_seconds), and `availability.latency_spikes` their count
-    per day of `availability.days`."""
+    per day of `availability.days`. `brief_losses`: the same of loss that was over before it became an incident
+    (reports/brief_losses.py)."""
     now = now or time.time()
     end_time = now if window_end is None else window_end
     start_time = end_time - days * 86400
@@ -69,6 +72,9 @@ async def build_report(repository: "ReliabilityRepository", config, days: int, n
     worst_hours = [h for h in sorted(hourly, key=lambda h: (-h["loss_pct"], h["hour"])) if h["lost"] > 0][:5]
 
     spikes = await spike_summary(repository, config, start_time, end_time, tz)
+    losses = await brief_loss_summary(repository, config, start_time, end_time, tz)
+    calls = await call_quality(repository, config, start_time, end_time, ignoring)
+    losses_per_day = {d["day"]: d["count"] for d in losses["days"]}
     spikes_per_day = {d["day"]: d["count"] for d in spikes["days"]}
 
     return {
@@ -80,17 +86,24 @@ async def build_report(repository: "ReliabilityRepository", config, days: int, n
         "availability": {"days": day_list, "hops": hops,
                          "partial": [bool(cells[d]["partial"]) if d in cells else False for d in day_list],
                          "hours": [cells[d]["hours"] if d in cells else 24.0 for d in day_list],
-                         "latency_spikes": [spikes_per_day.get(d, 0) for d in day_list]},
+                         "latency_spikes": [spikes_per_day.get(d, 0) for d in day_list],
+                         "brief_losses": [losses_per_day.get(d, 0) for d in day_list]},
         "incidents": {
             "count": len(incidents),
             "minutes": round(sum(lasted(r, now) for r in incidents) / 60.0, 1),
             "by_cause": by_cause,
             "excluded_expected": excluded,
+            "excluded_minor": minor_count(rows),  # one internet server or IPv6 only, while the rest answered
             # drops joined into outages (incidents.outages; the figures above stay per incident)
             "outages": outage_totals(outages_of(incidents, config, now)),
         },
+        # "good for calls" as a share of the measured time, and the mean MOS: an estimate (reports/calls.py)
+        "calls": calls,
         "loss_by_hour": hourly,
         "worst_hours": worst_hours,
         # brief latency-only episodes, not incidents (incidents/spikes.py); per day: availability.latency_spikes
         "latency_spikes": {k: spikes[k] for k in ("count", "expected", "by_stage", "incident_after_seconds")},
+        # loss that was over before it became an incident (incidents/brief_losses.py); per day: availability.brief_losses
+        "brief_losses": {k: losses[k] for k in ("count", "during_burst", "total_seconds", "by_stage",
+                                                "incident_after_seconds")},
     }

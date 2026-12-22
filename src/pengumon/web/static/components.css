@@ -30,6 +30,7 @@ svg.i.lg { width: 22px; height: 22px; }
 .st-serious { --st: var(--serious); --st-bg: var(--serious-bg); }
 .st-crit    { --st: var(--crit);    --st-bg: var(--crit-bg); }
 .st-busy    { --st: var(--busy);    --st-bg: var(--busy-bg); }
+.st-minor   { --st: var(--unknown); --st-bg: var(--unknown-bg); } /* milder than a warning: not the line */
 .st-unknown { --st: var(--unknown); --st-bg: var(--unknown-bg); }
 
 /* Status badge: icon + WORD, never color alone */
@@ -171,6 +172,10 @@ button.chip[aria-pressed="true"] { color: var(--ink-1); background: var(--accent
 .panel.is-stale .panel-b { opacity: .55; filter: saturate(.5); }
 .panel.is-error .panel-b .dim { opacity: .4; filter: grayscale(1); }
 .stale-chip { color: var(--unknown); background: var(--unknown-bg); }
+
+/* A panel whose start threw (js/layout.js): its header and the words, nothing half made */
+.panel.is-failed > :not(.panel-h, .panel-failed) { display: none; }
+.panel > .panel-failed { margin: var(--sp-4); }
 
 /* Empty / error state inside a panel */
 .empty {

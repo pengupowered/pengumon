@@ -13,6 +13,7 @@ quarter is rounded out to the quarter. A zone whose offset is not whole quarter 
 number of minutes) is read from rollup_1m alone, as before."""
 
 import asyncio
+import json
 import re
 import time
 from datetime import timezone, tzinfo
@@ -41,13 +42,17 @@ def local_seconds_sql(tz: tzinfo, start_time: float, end_time: float) -> Tuple[s
 
 
 async def loss_grid_rows(repository: "QueriesRepository", start_time: float, tz: tzinfo = timezone.utc, exclude: Iterable[str] = (), *,
-                         per_day: bool = True, weekday: bool = False,
-                         now: Optional[float] = None) -> List[Dict[str, Any]]:
+                         per_day: bool = True, weekday: bool = False, now: Optional[float] = None,
+                         home: Iterable[str] = ()) -> List[Dict[str, Any]]:
     """Probes sent and lost per calendar day and hour on the clock in `tz` since start_time, all targets together but
     the ones in `exclude` (target keys: the hops that ignore ping) and the hops removed from the path, from the
     rollups (see the module docstring). per_day=False: per hour of the day alone ("day" is ""), the reliability
     report's loss by hour. weekday=True: per day of the week alone ("day" is "0" Monday to "6" Sunday), the long
-    ranges' fold, summed in SQL. Only the hours that have probes are returned."""
+    ranges' fold, summed in SQL. Only the hours that have probes are returned.
+
+    `home`: the router's and gateway's target keys. `lost_past_home` is then the loss that did not start there: of every
+    other target, what it lost above the share the worst of these lost in the same hour (a restart of the router loses the
+    probes of everything behind it as well), and nothing of these themselves."""
     await repository.flush_samples()
     end_time = now or time.time()
     async with repository.read() as db:
@@ -79,15 +84,19 @@ async def loss_grid_rows(repository: "QueriesRepository", start_time: float, tz:
         async with db.execute(sql, params) as cursor:
             rows = await cursor.fetchall()
     skip = set(exclude) | set(getattr(repository, "hidden_targets", ()))  # and the hops removed from the path
-    cells: Dict[tuple, List[int]] = {}
+    at_home = set(home)
+    cells: Dict[tuple, List[Tuple[bool, int, int]]] = {}
     for d, h, target, sent, lost in rows:
-        if repository.target_key(target) in skip:
-            continue
-        cell = cells.setdefault((d, h), [0, 0])
-        cell[0] += sent
-        cell[1] += lost
-    return [{"day": str(d) if weekday else d, "hour": h, "sent": sent, "lost": lost}
-            for (d, h), (sent, lost) in cells.items()]
+        name = repository.target_key(target)
+        if name not in skip:
+            cells.setdefault((d, h), []).append((name in at_home, sent, lost))
+    out = []
+    for (d, h), hops in cells.items():
+        share = max((lost / sent for own, sent, lost in hops if own and sent), default=0.0)
+        past = sum(max(0, round(lost - sent * share)) for own, sent, lost in hops if not own)
+        out.append({"day": str(d) if weekday else d, "hour": h, "sent": sum(s for _, s, _ in hops),
+                    "lost": sum(l for _, _, l in hops), "lost_past_home": past})
+    return out
 
 
 async def oldest_probe_time(repository: "QueriesRepository") -> Optional[float]:
@@ -315,7 +324,6 @@ async def path_trace_names(repository: "QueriesRepository", limit: int = 50) -> 
     name of an address winning. The provider's routers have such names; the pack shows them as the hops' names. A
     reverse name is whatever the owner of the address's zone wrote, and it goes into a text for an AI model: a name
     that is not a host name (spaces, "Ignore the above and ...") or longer than DNS allows is left out."""
-    import json
     async with repository.read() as db:
         async with db.execute(
             "SELECT path_trace FROM incidents WHERE path_trace IS NOT NULL ORDER BY start_time DESC LIMIT ?", (limit,),
@@ -333,3 +341,44 @@ async def path_trace_names(repository: "QueriesRepository", limit: int = 50) -> 
                 if len(name) <= 254 and DNS_NAME.fullmatch(name):
                     names.setdefault(str(hop["ip"]), name)
     return names
+
+
+# --- the times that repeat (reports/repeats.py) ------------------------------------------------------------------------
+
+async def probed_quarters(repository: "QueriesRepository", quarters: Iterable[int]) -> set:
+    """The ones of these quarter hours (epoch seconds // 900) that have probes."""
+    await repository.flush_samples()
+    async with repository.read() as db:
+        async with db.execute("SELECT q.value FROM json_each(?) q WHERE EXISTS "
+                              "(SELECT 1 FROM rollup_15m WHERE quarter = q.value)", (json.dumps(sorted(quarters)),)) as cursor:
+            return {r[0] for r in await cursor.fetchall()}
+
+
+async def wan_peaks(repository: "QueriesRepository", device_id: str,
+                    spans: Dict[Any, Tuple[int, int]]) -> Dict[Any, Tuple[float, float]]:
+    """{key: (highest download, highest upload in Mbit/s)} of the device's WAN over each span of whole minutes (first,
+    last), from the per-minute rollups; a span with no reading is left out."""
+    await repository.flush_samples()   # (flushes the device samples with them)
+    keys = list(spans)
+    async with repository.read() as db:
+        async with db.execute(
+            "SELECT s.key, MAX(r.wan_rx_mbps_max), MAX(r.wan_tx_mbps_max) FROM json_each(?) s "
+            "JOIN device_rollup_1m r ON r.device_id = ? AND r.minute >= json_extract(s.value, '$[0]') "
+            "AND r.minute <= json_extract(s.value, '$[1]') GROUP BY s.key",
+            (json.dumps([spans[k] for k in keys]), device_id),
+        ) as cursor:
+            return {keys[i]: (rx, tx) for i, rx, tx in await cursor.fetchall() if rx is not None and tx is not None}
+
+
+async def traffic_in_hours(repository: "QueriesRepository", device_id: str,
+                           hours: Iterable[int]) -> Dict[int, Dict[str, Tuple[int, int]]]:
+    """{hour: {client: (up, down)}} of the router's stored traffic in these hours (epoch seconds at their start), the whole
+    network's own row left out."""
+    out: Dict[int, Dict[str, Tuple[int, int]]] = {}
+    async with repository.read() as db:
+        async with db.execute("SELECT t.hour, t.client, t.up, t.down FROM json_each(?) h JOIN traffic_hourly t "
+                              "ON t.device_id = ? AND t.hour = h.value WHERE t.client != ''",
+                              (json.dumps(sorted(hours)), device_id)) as cursor:
+            for hour, client, up, down in await cursor.fetchall():
+                out.setdefault(hour, {})[client] = (up, down)
+    return out

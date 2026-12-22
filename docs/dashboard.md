@@ -9,7 +9,7 @@ how the code is organized. Tests that guard it: `scripts/test.sh` (`tests/test_f
 
 Left to right:
 
-- **Status pill**: the classifier's verdict in a word ("Healthy", "Degraded", "Down", "Busy"), a status dot and, when
+- **Status pill**: the classifier's verdict in a word ("Healthy", "Degraded", "Down", "Busy", or "Minor" for one internet server or IPv6 only failing), a status dot and, when
   there is something to say, the worst loss on the path and the latency to the internet. The page tint and the tab
   title follow it. Until the first message it is gray and says "Connecting"; the page never shows green before data.
 - **Live indicator**: "Live · 1 s" while the socket is open, "Reconnecting" when it is not.
@@ -133,7 +133,17 @@ WAN link speed (marked *Below usual* against the week's usual speed, or *No link
 of the last 7 days (up to five, newest first); the History dialog has a CPU temperature chart. The Local network dialog shows
 each device's traffic hint next to its name.
 
-**Path health** is the hero. It shows the verdict, then the chain this host, router, line, every ISP hop, internet,
+**Path health** is the hero. Under the verdict, one sentence sums up the last 24 hours (`panels/diagnosis/day.js`): "No
+outages in the last 24 hours.", "Last 24 h: 1 outage, 8 min, at 04:52, on the line or provider." or several, saying which
+is still going on. **See it** shows that outage in the Incidents card (on a phone, its tab). An outage is one of
+`GET /api/outages` with a critical drop; minor incidents, brief losses and busy-line spells are not; a day with only
+degraded spells reads "no outages, but 2 degraded spells". When an hour or more was not probed (`GET /api/uptime`), it
+says so, and while either answer is missing the sentence is not shown. Read every minute and when incidents change.
+
+The Reliability card says how much of its range was **good for calls**, with the score; an estimate, see
+[Call quality](diagnosis.md#call-quality).
+
+It shows the verdict, then the chain this host, router, line, every ISP hop, internet,
 built from the configured targets' categories (DNS probes stand in when there is no public target). Each node has a
 short label (Router, Gateway, ISP hop 1, Internet) with the configured target name as a second line (whole in the tooltip),
 the median of the last probes, loss, jitter and a sparkline; each link shows the latency the segment adds. A node opens
@@ -191,7 +201,8 @@ per probed target (ISP hops included, DNS lookups not: they time a lookup, not a
 uses (a target's configured `color`, else the next of eight validated series colors in path order, then the first one no other target of its category has, so the members of one group always differ; gray past eight in one category); the choice is kept per browser. Under the chart a thin loss lane shows the worst target's loss and names it in
 the tooltip. The chart takes the height its row gives the card.
 
-**Hop details**: every figure covers the last 60 probes except "Lost since start". A hop probed by TCP or HTTP rather
+**Hop details** starts folded: its header says in one line whether every target answers, or names the one that is down or loses
+most. **Show** opens the table, and each browser remembers the choice (`localStorage` `pengumon.hops`). Every figure covers the last 60 probes except "Lost since start". A hop probed by TCP or HTTP rather
 than ping says how after its address ("TCP 443", "HTTPS HEAD /health"; [probing.md](probing.md#tcp-and-http-probes)). Jitter is the median change from one
 answered probe to the next, so one slow probe does not lift it. A hop's dot judges its loss over the probes the
 outage rules judge (Settings, Outage rules, "Judge each hop by its last"; 10 by default). Click a row for the target's
@@ -200,7 +211,11 @@ history. Sparklines are drawn by `static/js/sparkline.js` (SVG, not Chart.js); a
 **When it breaks** (loss by day and hour) and **Uptime** (a strip per target) are ways into the incident log: every hour
 or block that has begun opens the Incidents panel filtered to that time (on a phone, the Incidents tab), where each
 incident opens its inspector as usual. A time with nothing to list says why: nothing probed, every probe answered,
-busy-line incidents hidden, or loss too small or brief to open an incident.
+busy-line incidents hidden, or loss too small or brief to open an incident (the brief losses count it).
+The sentence under "When it breaks" names the 4 hours with most loss. As it may be quoted to the provider, it leaves out loss that
+began at your own router or gateway (an hour's loss beyond them counts only above the share they lost themselves); a day counts only
+with a real share of the loss, and "Worth naming when you call the provider" is said only for 3 days or more, when no single
+day holds most of it.
 **Ranges** are rolling windows that end now: the Uptime strips over 24 hours to All, "When it breaks" (the last 7 to 90 x 24
 hours, or All to the end of the hour in progress), the Incidents timeline (the last 7 or 30 days to now, its day lines at the local
 midnights inside it; over 30 days the labels go at the Mondays only, "Nov 3") and the Reliability report all cover exactly that stretch. Their cells are calendar days or clock
@@ -299,7 +314,7 @@ Cards fill a 12-column grid (`data-size` 4, 8 or 12); the last card of a row tha
 The **Settings** button (or `#settings` at the end of the address) opens one full-height dialog (`dialogs/settings/`),
 scrolled to **Devices and services**, the first thing worth doing on a new install (Outage rules and the rest are one scroll
 up, or one click on the rail), with the sections in this order: Outage rules, Alerts, Your line, Speed test, Devices and services, Probing, Retention, Sign-in,
-Privacy, Discovery, Display, a collapsed Advanced area ("Change these only if you know why") and "About this install". A rail
+Privacy, Discovery, Display, a collapsed Advanced area ("Change these only if you know why"; its groups, such as Hop colors and Line signal levels, are folds with an entry of their own in the rail) and "About this install". A rail
 on the left jumps between them; at 720 px and below it is a "Jump to section" list and the dialog is full screen.
 
 - **A row** is the label and input (numbers in their own unit: seconds, milliseconds, minutes, percent, "per
@@ -411,7 +426,7 @@ Wider than 720 px there is no bar and every shown panel appears.
 - Owned by a panel (extra `*.html` in its folder): **Local network** (SVG topology, filter chips, clients table, the New badge and filter chip, and Mark as known and Forget: see [clients.md](clients.md#new-devices)) and
   **Router history** (router), **Device traffic** (traffic: one device's week, apps and apps by day), **Channels** with a per-channel history (line, DOCSIS only), **Inspector** (incidents).
 - Standalone (`static/dialogs/<id>/`): **add-target**, **ai-pack**, **alerts**, **device-setup** (credentials and a test poll for a
-  device), **dossier** (outage dossier, with its own markdown renderer), **layout**, **settings**, **path-editor** (the probe path:
+  device), **dossier** (outage dossier, with its own markdown renderer; Copy, Download .md, Download CSV of the window's outages, and Print, which gives the document alone on light paper), **layout**, **settings**, **path-editor** (the probe path:
   Path health's Edit, first-run review, Rediscover, Export / Import), **sign-out**, **target-history**, **trace**.
 
 ### The first-run dialog
@@ -479,6 +494,27 @@ block opens nothing. It is read with `GET /api/latency-spikes` once per range ch
 `incidents_version` moves, a Save is made or the zone changes. The Reliability report has a row "Latency spikes per day" (per
 week past 31 days) under the lost-per-day bars, in the same cells, with "avg N/day" for the window. Every theme's view of
 both cards shows them (Amber CRT and Synthwave draw their own cards and reuse the standard block).
+
+**Brief losses** (loss over before it became an incident: Settings > Outage rules > "Loss becomes an incident after",
+15 s by default; [api.md](api.md#brief-losses)) have a line in the same block: "Brief losses (< 15 s):", "23 in 7 days · 2
+today", "mostly on the line · 4 while your traffic was high" (the home's own upload or download was high then), and the bars
+per day. Two lines without anything share one sentence. With the setting at 0 the line goes, unless the range still holds
+some. It is read with `GET /api/brief-losses` when the spikes are. The Reliability report has a row "Brief losses per day"
+under the spikes' row, and says how many minor incidents it leaves out; the dossier dialog counts them with what it left out.
+
+**Times that repeat.** When loss keeps coming back at the same time of day ([how it is judged](diagnosis.md#times-that-repeat)), the
+Incidents card has a note above the list: "04:52, every second day: a short loss while a device at home (Speaker) uploads and
+downloads heavily; probably not your provider.", with "Seen 9 of the last 9 expected days · last today". "Show the 9" lists only
+those incidents (loaded back to the first), under a bar with "Show all"; each has a "repeats" tag in the list, as has an outage
+with one of them. "Hide this" takes the note and the tags away for this install and leaves "1 repeating time hidden. Show"; it
+comes back by itself when the time or the rhythm changes. Hiding needs the sign-in where the dashboard has one. Read with
+`GET /api/repeats` when the incidents change, at most every 30 seconds.
+
+**Minor incidents** (part of the internet fails while the rest answers: [diagnosis.md](diagnosis.md#part-of-the-internet-fails))
+are milder than a warning: gray, the word **Minor**, and a plain name ("One internet server is not answering", "IPv6 is not
+working; IPv4 is"). That goes for the incident list, the timeline, the inspector, the latency chart's shading, the status pill
+and Path health, where the Internet node says "1 of 3 not answering" (or its IPv6 node that IPv4 works) instead of a loss
+figure. They do not tint the page or mark a tab.
 
 **The incidents card and outages.** Drops of the line that belong together ([diagnosis.md](diagnosis.md#outages)) are
 one row: the status word (**Outage** when a drop was critical, else **Degraded**, with its icon), the outage's title, when
@@ -548,7 +584,7 @@ All under `src/pengumon/web/static/`:
   `roles.js` (the role and cause words),
   `grades.js`, `path.js`, `path-api.js` (the path and discovery API calls: requests only), `api.js` (the one way the page
   asks the server: JSON and the server's error text), `session.js` (sends a page whose sign-in ended to the
-  sign-in page, for every request), `sparkline.js`, `chart.js` (Chart.js, and how every chart is made), `chart-theme.js`.
+  sign-in page, for every request), `sparkline.js`, `chart.js` (Chart.js, how every chart is made, and which of its time labels have room), `chart-theme.js`.
 - `panels/<id>/`, `dialogs/<id>/`: the features.
 - `vendor/`: Chart.js. The page is served from `/static/v/<hash>/` where the hash covers the whole tree, so all modules
   are cache-busted together and cached for a year. To load fast cold, the page lists every module of its start as

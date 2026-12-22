@@ -177,6 +177,10 @@ class LineLoad:
         window = [r for r in rates if r[0] >= now - LIVE_WINDOW_SECONDS] or rates[-1:]
         return self.reading_from(window)
 
+    def peak_between(self, start: float, end: float) -> Optional[LoadReading]:
+        """The highest load of the live samples in [start, end]; None without one, or without a known capacity."""
+        return self.reading_from(r for r in (self.rates_source() if self.rates_source else ()) if start <= r[0] <= end)
+
 
 def is_load_explainable(kind: Optional[str]) -> bool:
     """Whether a stored incident is of a kind heavy load explains: latency/jitter only, or loss seen only at

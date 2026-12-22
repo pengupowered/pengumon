@@ -128,4 +128,49 @@ export const steps = [
     eq("page theme again", await prop("--s1"), page1);
     await click("[data-action=closeModal][data-arg=layoutModal]");
   }],
+
+  ["a panel that throws while starting costs its own card only: a short message there, the rest of the page works", async ({ click, eq, layoutMounted, ok, outDir, page, path, until, waitCount }) => {
+    // two panels' modules are answered with ones whose mount throws: one card of its own, and one card per device
+    const stub = (id, title, tab, extra) => `export default { id: '${id}', title: '${title}', tab: '${tab}', icon: '${id}', ${extra}, mount() { throw new Error('smoke-panel-boom'); } };`;
+    const broken = {
+      heat: stub("heat", "When it breaks", "incidents", "available: () => true"),
+      router: stub("router", "Router", "network", "instances: () => [{ key: 'x' }], available: () => true")
+    };
+    const served = [];
+    const handler = (req) => {
+      const hit = /\/panels\/(heat|router)\/panel\.js$/.exec(new URL(req.url()).pathname);
+      if (hit) served.push(hit[1]);
+      if (hit) req.respond({ status: 200, contentType: "text/javascript", body: broken[hit[1]] });
+      else req.continue();
+    };
+    await page.setRequestInterception(true);
+    await page.setCacheEnabled(false); // (the modules of the earlier loads are in the browser's cache, which interception does not see)
+    page.on("request", handler);
+    try {
+      await page.reload({ waitUntil: "load" });
+      await layoutMounted();
+      eq("the two modules were answered by the step", served.sort().join(), "heat,router");
+      await until(() => document.querySelector("[data-panel=heat] .panel-failed") && document.querySelector("[data-panel=router] .panel-failed"));
+      for (const id of ["heat", "router"]) {
+        eq(`${id}: the words`, await page.$eval(`[data-panel=${id}] .panel-failed`, (e) => e.textContent), "This card failed to load. Reload the page to try again.");
+        ok(`${id}: nothing half made shows`, await page.$eval(`[data-panel=${id}] .panel`, (c) => [...c.children].every((e) => e.matches(".panel-h, .panel-failed") || getComputedStyle(e).display === "none")));
+        ok(`${id}: its menu still works`, await page.$(`[data-panel=${id}] .panel-menu-btn`) !== null);
+      }
+      eq("no other card failed", await page.$$eval(".panel-failed", (e) => e.length), 2);
+      // what comes after them in the list is there, and live data flows
+      await waitCount("#hopMatrixBody tr", 5);
+      await until(() => /^Live/.test(document.getElementById("wsText").textContent));
+      await until(() => document.querySelector("[data-panel=incidents] .panel-menu-btn") && document.querySelector("[data-panel=report] .panel-b").dataset.summary);
+      await page.screenshot({ path: path.join(outDir, "layout-failed-card.png"), fullPage: true });
+      await click("[data-panel=services] .panel-menu-btn");
+      ok("the menus are set up", await page.$eval("#panelMenu", (e) => getComputedStyle(e).display !== "none"));
+      await page.keyboard.press("Escape");
+    } finally {
+      page.off("request", handler);
+      await page.setRequestInterception(false);
+      await page.setCacheEnabled(true);
+      await page.reload({ waitUntil: "load" });
+      await layoutMounted();
+    }
+  }, { chromiumOnly: "the panel modules are swapped through request interception" }],
 ];

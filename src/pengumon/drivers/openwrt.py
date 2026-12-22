@@ -119,8 +119,9 @@ def _answer(call: Call, response: object) -> Answer:
 
 
 def _count(value: object) -> Optional[int]:
-    """A non-negative integer from a JSON number; None for anything else (a bool, a float, a string, a negative)."""
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+    """A non-negative integer of at most 64 bits from a JSON number; None for anything else (a bool, a float, a string,
+    a negative, a bigger one)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2 ** 64 else None
 
 
 def wan_device(dump: dict, interface: str) -> Tuple[Optional[str], Optional[str]]:

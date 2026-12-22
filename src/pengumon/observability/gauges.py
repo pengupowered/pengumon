@@ -53,7 +53,7 @@ def _line_capacity(state) -> List[Sample]:
 
 
 def _incident_active(state) -> List[Sample]:
-    return [({}, 1 if state.classifier.active_incident else 0)] if state.classifier is not None else []
+    return [({}, 1 if state.classifier.tracker.active_incident else 0)] if state.classifier is not None else []
 
 
 async def _incidents_total(state) -> List[Sample]:
@@ -157,10 +157,10 @@ GAUGES: List[Gauge] = [
     Gauge("pengumon_line_load_percent", "pengumon.line.load", "%", "Current WAN load, percent of line capacity.", _line_load),
     Gauge("pengumon_line_capacity_mbps", "pengumon.line.capacity", "Mbit/s", "Line capacity in use for load calculations.",
           _line_capacity),
-    Gauge("pengumon_incident_active", "pengumon.incident.active", "{state}", "1 while an incident is open.",
+    Gauge("pengumon_incident_active", "pengumon.incident.active", "{state}", "1 while an incident is open (not a minor one: one internet server or IPv6 only).",
           _incident_active),
     Gauge("pengumon_incidents_total", None, "{incident}",
-          "Recorded network incidents, expected ones (heavy load) and host service outages not counted.",
+          "Recorded network incidents, expected ones (heavy load), minor ones (one internet server or IPv6 only) and host service outages not counted.",
           _incidents_total),
     Gauge("pengumon_service_up", None, "{state}",
           "1 when the host service answered its last health check, 0 when not.", _service_up),

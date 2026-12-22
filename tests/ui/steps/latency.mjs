@@ -331,7 +331,7 @@ export const steps = [
   }],
 
   // ---- the `longhistory` variant: 200 days of made-up history (tests/test_ui_smoke.py seed_long_history) ----
-  ["every range draws the latency chart (400-800 points from 7 d on, axis labels of the range's kind); on a desktop and a phone", async ({ atEveryRange, axisOk, chartAxis, chooseRange, eq, noSideways, ok, phone, rangeState, settled, showCard }) => {
+  ["every range draws the latency chart (400-800 points from 7 d on, axis labels of the range's kind); on a desktop and a phone", async ({ WIDE_TYPE, atEveryRange, axisOk, chartAxis, chooseRange, eq, noSideways, ok, phone, rangeState, settled, showCard }) => {
     const CHART = "[data-panel=latency] .lat-main canvas";
     const check = (where) => async (id, s) => {
       const what = `${where} ${id}`;
@@ -350,7 +350,27 @@ export const steps = [
         await check("phone")(id, s);
         ok(`phone ${id}: at most 3 time labels fit (${s.labels.length})`, s.labels.length <= 4);
       }, { skip: ["live"] });
-    });
+    }, WIDE_TYPE);
+  }, { variants: ["longhistory"] }],
+
+  ["the WAN download behind the latency reaches past 48 h: 7 d, 30 d and 90 d ask for buckets of the chart's width", async ({ chooseRange, eq, forgetRequests, moduleUrl, ok, page, requestsTo, settled, showCard }) => {
+    await showCard("latency");
+    const url = await moduleUrl("../panels/latency/charts.js");
+    for (const [id, width] of [["7d", "900"], ["30d", "3600"], ["90d", "10800"]]) {
+      forgetRequests();
+      await chooseRange("#timeRangeButtons", id);
+      await settled();
+      const r = await page.evaluate(async (u) => {
+        const { view } = await import(u);
+        const old = view.times.map((t, i) => [t, view.wan[i]]).filter(([t]) => t < Date.now() / 1000 - 48 * 3600);
+        const seen = old.map(([, v]) => v).filter((v) => v !== null && v !== undefined);
+        return { old: old.length, seen: seen.length, lo: Math.min(...seen), hi: Math.max(...seen) };
+      }, url);
+      // (the seed's download is 50-90 Mbps at every age: raw polls for 7 days, quarter-hour rows before)
+      ok(`${id}: ${r.seen} of ${r.old} points older than 48 h have a download, ${r.lo}-${r.hi} Mbps`, r.old > 100 && r.seen >= r.old * 0.95 && r.lo >= 50 && r.hi <= 90);
+      const asks = requestsTo(/^\/api\/devices\/router\/history\?/).map((a) => new URL(a, "http://x").searchParams);
+      eq(`${id}: the router's history is asked in buckets of`, asks.map((q) => q.get("bucket_seconds")).join(), width);
+    }
   }, { variants: ["longhistory"] }],
 
   ["All starts at the oldest stored probe when that is younger than the retention: the latency chart (42 days of data, then 400), dates then months, a bucket that suits the span", async ({ chartAxis, chooseRange, eq, forgetRequests, ok, page, rangeState, requestsTo, settled, showCard, youngData }) => {

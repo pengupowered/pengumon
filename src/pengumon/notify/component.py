@@ -7,8 +7,24 @@ from typing import Optional
 from pengumon.components import Component, Context
 from pengumon.notify.channels import build_channels
 from pengumon.notify.notifier import Notifier
+from pengumon.notify.outbox import SETTLE_SECONDS
 from pengumon.notify.policy import AlertPolicy
 from pengumon.observability import get_logger
+
+
+def _line_answers(ctx: Context) -> Optional[bool]:
+    """Whether most of the public servers answered their last probe; None when none is probed."""
+    prober = ctx.state.prober
+    last = [s.recent_latencies[-1] is not None for s in (prober.stats.values() if prober is not None else ())
+            if s.category == "public" and s.enabled and s.recent_latencies
+            and not (s.ignores_ping or s.ipv6_unavailable or s.probing_unavailable)]
+    return 2 * sum(last) > len(last) if last else None
+
+
+def _settle_seconds(config) -> float:
+    """How long after the line is back an incident may still be open: the judged window and the healthy rounds that end it."""
+    rounds = config.classifier.window_probes + config.classifier.consecutive_successes_for_recovery
+    return max(SETTLE_SECONDS, rounds * config.prober.interval_seconds)
 
 
 def _describe(notifier: Notifier) -> str:
@@ -34,6 +50,7 @@ async def register(ctx: Context) -> Optional[Component]:
         return {"token_for": manager.ntfy_token_for, "header_for": manager.header_secret_for}
 
     notifier = Notifier.build(config.notifications, store, policy=policy(), secret_value=secret_value(), **bound())
+    notifier.watch_line(lambda: _line_answers(ctx), lambda: _settle_seconds(config))
     channels = notifier.channels()
     log = get_logger("pengumon")  # the app's lifecycle logger name
     log.info(f"Incident notifications enabled: {_describe(notifier)}." if channels

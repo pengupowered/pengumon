@@ -383,6 +383,7 @@ def test_ssdp_answers_count_only_with_a_description_on_the_answering_private_hos
     assert upnp.parse_ssdp_answer("192.168.1.1", ssdp("192.168.1.1", status="404 Not Found")) is None
     assert upnp.parse_ssdp_answer("192.168.1.1", ssdp("192.168.1.1") + b"x" * 4096) is None
     assert upnp.parse_ssdp_answer("192.168.1.1", b"\xff\xfe garbage") is None
+    assert upnp.parse_ssdp_answer("192.168.1.1", ssdp("192.168.1.1", "http://[")) is None  # no URL at all
 
 
 def test_an_igd_description_lists_its_wan_services_from_the_whole_device_tree():
@@ -542,6 +543,18 @@ async def test_discover_igds_asks_only_gateways_on_the_traced_path():
         seen.clear()
         assert await upnp.discover_igds(client, search, allowed=set()) == []
     assert seen == []
+
+
+async def test_one_malformed_upnp_answer_costs_only_that_device():
+    seen = []
+
+    async def search():  # (the bad one first, and one from a device that is not on the path at all)
+        return [("192.168.1.66", ssdp("192.168.1.66", "http://[")), ("192.168.1.77", ssdp("192.168.1.77", "http://[::1")),
+                ("192.168.1.1", ssdp("192.168.1.1"))]
+
+    async with _client(_igd_handler(seen)) as client:
+        found = await upnp.discover_igds(client, search)
+    assert [i.address for i in found] == ["192.168.1.1"]
 
 
 def test_the_msearch_asks_for_an_internet_gateway():

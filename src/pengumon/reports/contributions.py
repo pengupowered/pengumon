@@ -19,6 +19,7 @@ import pengumon
 from pengumon.capabilities import Capability
 from pengumon.capabilities.contrib import ContribContext, DriverNotes, duration_words, effective_poll_seconds
 from pengumon.devices.contrib import CAPABILITY_CONTRIBUTIONS
+from pengumon.devices.traffic import traffic_source
 from pengumon.drivers import DRIVERS
 from pengumon.engine.discovery.addresses import registrable_domain
 from pengumon.engine.probe_tcp import KERNEL_TIMING
@@ -31,6 +32,7 @@ from pengumon.reports.ai_pack_view import module_findings, speed_fact, view_of
 from pengumon.reports.common import ReportWindow
 from pengumon.reports.queries import path_trace_names
 from pengumon.reports.redact import LEVELS, Redactor
+from pengumon.reports.repeats import repeating_times
 from pengumon.reports.repository_views import ContributionsRepository
 
 if TYPE_CHECKING:
@@ -224,6 +226,8 @@ async def build_ai_pack(repository: "ContributionsRepository", config, *, scope:
     facts = await collect_pack_facts(repository, config, window, events=events, event_kinds=kinds,
                                      detail=render_detail, scope=scope, incident_id=incident_id)
 
+    facts.repeats = await _repeats(repository, live, tz, start, end, now)
+
     modules = _module_inputs(act, loaded, caps_of, facts, config, level)
 
     names = await path_trace_names(repository)
@@ -243,6 +247,16 @@ async def build_ai_pack(repository: "ContributionsRepository", config, *, scope:
     return {"markdown": pack.markdown, "modules": pack.modules, "roles": pack.roles, "level": level, "scope": scope,
             "detail": detail, "chars": pack.chars, "tokens_estimate": pack.tokens, "trimmed": pack.trimmed,
             "redactions": {**pack.swept, **{f"scan:{k}": v for k, v in pack.hits.items()}}}
+
+
+async def _repeats(repository: "ContributionsRepository", live, tz: tzinfo, start: float, end: float,
+                   now: float) -> List[Dict[str, Any]]:
+    """The times that repeat and had a loss in the pack's window, a device by its kind only (no name at any level) and a weekly one
+    without its weekday (Anonymized names no days)."""
+    wan = live.primary(Capability.WAN_COUNTERS) if hasattr(live, "primary") else None
+    source = traffic_source(live, "generic") if hasattr(live, "primary") else None
+    found = await repeating_times(repository, tz, source, now, wan_device=wan.id if wan else None, weekdays=False)
+    return [r for r in found if r["last_at"] >= start and r["first_at"] <= end]
 
 
 def _provider(config, identity: Mapping[str, Any]) -> Tuple[str, str]:

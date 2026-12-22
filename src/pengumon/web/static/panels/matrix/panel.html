@@ -1,14 +1,15 @@
 <!-- Hop details: every target's loss, latency range, jitter and last 60 probes (panels/matrix.js) -->
 <section data-panel="matrix" aria-label="Hop details">
-  <article class="panel matrix-panel" data-size="12">
-    <header class="panel-h"><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><h2 class="panel-t">Hop details</h2><span class="panel-m">every target, last 60 probes</span>
+  <article class="panel matrix-panel folded" data-size="12">
+    <header class="panel-h"><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><h2 class="panel-t">Hop details</h2><span class="panel-m" id="hopsSummary">every target, last 60 probes</span>
+      <div class="panel-tools"><button type="button" class="btn sm hops-toggle" id="hopsToggle" data-action="toggleHops" aria-expanded="false" aria-controls="hopsBody" aria-label="Show the table of every hop"><svg class="i sm" aria-hidden="true"><use href="#i-chevron"/></svg><span>Show</span></button></div>
       <div class="panel-tools narrow-help">
         <button type="button" class="info lbl" data-action="toggleHelp" data-help="hop.category" aria-label="About target categories"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>Names</button>
         <button type="button" class="info lbl" data-action="toggleHelp" data-help="hop.loss" aria-label="About packet loss"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>Loss</button>
         <button type="button" class="info lbl" data-action="toggleHelp" data-help="hop.latency" aria-label="About latency"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>Latency</button>
         <button type="button" class="info lbl" data-action="toggleHelp" data-help="hop.jitter" aria-label="About jitter"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>Jitter</button>
       </div></header>
-    <div class="panel-b">
+    <div class="panel-b" id="hopsBody" hidden>
       <table class="dlist hops">
         <thead><tr>
           <th class="c-target">Target <button type="button" class="info" data-action="toggleHelp" data-help="hop.category" aria-label="About target categories"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button></th>

@@ -1,8 +1,9 @@
 """The new-device alerts that are waiting: the one place that says which devices are pending.
 
 `SeenDevices` (clients/seen.py) owns one queue. A device is pending from the moment its alert is queued until the alert is
-sent or dropped, and two things say so, always changed together by `SeenDevices`: the device's stored row
-(`alert_pending`, so a restart queues it again) and its place in this queue (the text of the alert, in memory only).
+sent or dropped, and two things say so, changed by `SeenDevices`: the device's stored row (`alert_pending`, so a restart
+queues it again) and its place in this queue (the text of the alert, in memory only). It leaves the queue when the alert
+goes to the channels; the row stays pending until one of them took it.
 
 The notifier does not hold devices. It arms a timer (`Notifier.schedule_devices_new`) whose time and message it works out
 from the queue, takes the waiting devices out when the time comes, sends them, and says through `sent` or `dropped`
@@ -18,8 +19,8 @@ if TYPE_CHECKING:
 
 class DeviceAlertQueue:
     """The waiting sightings by client key, and the four things the notifier asks of whoever owns them: whether the text
-    carries the details (`full`), the names the owner gave (`names`), and what to do once the alert was handed to the
-    channels (`sent(keys, at)`) or will not be sent (`dropped(keys)`). `SeenDevices` supplies them with `bind`."""
+    carries the details (`full`), the names the owner gave (`names`), and what to do once a channel took the
+    alert (`sent(keys, at)`) or will not be sent (`dropped(keys)`). `SeenDevices` supplies them with `bind`."""
 
     def __init__(self) -> None:
         self._waiting: Dict[str, "Sighting"] = {}

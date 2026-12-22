@@ -389,7 +389,7 @@ export const steps = [
     await click("[data-action=closeModal][data-arg=networkModal]");
   }],
 
-  ["every range draws the router history's charts (400-800 points from 7 d on, axis labels of the range's kind), on a desktop, a phone and in every theme", async ({ ROUTER, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, phone, rangeState, settled, until }) => {
+  ["every range draws the router history's charts (400-800 points from 7 d on, axis labels of the range's kind), on a desktop, a phone and in every theme", async ({ WIDE_TYPE, ROUTER, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, phone, rangeState, settled, until }) => {
     const open = async () => {
       await click(`${ROUTER} [data-action=openRouterHistory]`);
       await until(() => Number(document.getElementById("routerHistModal").dataset.points) > 20);
@@ -417,10 +417,10 @@ export const steps = [
       await open();
       await atEveryRange("#routerHistRanges", "#routerHistWanChart", check("phone"));
       await click("[data-action=closeModal][data-arg=routerHistModal]");
-    });
+    }, WIDE_TYPE);
   }, { variants: ["longhistory"] }],
 
-  ["every range draws the clients chart (the server's 300 points at most), with the axis labels of the range's kind, on a desktop, a phone and in every theme", async ({ ROUTER, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, page, phone, rangeState, settled, signIn, sleep, until, waitCount }) => {
+  ["every range draws the clients chart (the server's 300 points at most), with the axis labels of the range's kind, on a desktop, a phone and in every theme", async ({ WIDE_TYPE, ROUTER, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, page, phone, rangeState, settled, signIn, sleep, until, waitCount }) => {
     await signIn(ROUTER); // the clients feature needs the router's password stored
     await page.reload({ waitUntil: "load" });
     await until((s) => document.querySelector(s) && !document.querySelector(s).disabled, `${ROUTER} [data-f=count]`);
@@ -451,7 +451,7 @@ export const steps = [
       await open();
       await atEveryRange("#clientsRangeButtons", "#clientsChart", check("phone"));
       await click("[data-action=closeModal][data-arg=networkModal]");
-    });
+    }, WIDE_TYPE);
   }, { variants: ["longhistory"] }],
 
   ["All starts at the oldest stored data when that is younger than the retention: router history (42 days of data, then 400), a window of its own, dates then months, no label twice in a row", async ({ ROUTER, chartAxis, chooseRange, click, eq, forgetRequests, ok, page, rangeState, requestsTo, settled, until, youngData }) => {

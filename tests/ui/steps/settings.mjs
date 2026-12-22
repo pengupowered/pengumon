@@ -104,6 +104,18 @@ export const steps = [
     ok("Advanced is collapsed", await page.$eval("#set-sec-advanced", (e) => !e.open));
     await click("#settingsRail [data-arg=advanced]");
     eq("the rail opens it", await page.$eval("#set-sec-advanced", (e) => e.open), true);
+    eq("its groups are folds, closed", await page.$$eval("#set-sec-advanced .set-fold", (f) => `${f.length} ${f.filter((x) => x.open).length}`), "9 0");
+    eq("and each is in the menu under it", await page.$$eval("#settingsRail .sub", (b) => b.map((x) => x.textContent).join()),
+      "Hop colors,DNS rules,Timeouts,Uptime strips,Report,Line signal levels,Router levels,Full detail,Logging");
+    await page.$eval("#set-sec-advanced", (e) => { e.open = false; });
+    await click("#settingsRail [data-arg=advanced-router-levels]");
+    await until(() => { const t = document.getElementById("set-sec-advanced-router-levels").getBoundingClientRect().top - document.querySelector("#settingsModal .modal-b").getBoundingClientRect().top; return t >= -4 && t < 700; });
+    eq("a group's entry opens Advanced and that group alone", await page.$$eval("#set-sec-advanced[open] .set-fold[open]", (f) => f.map((x) => x.id).join()), "set-sec-advanced-router-levels");
+    eq("the jump list follows", await page.$eval("#settingsJump", (e) => e.selectedOptions[0].textContent), "Advanced: Router levels");
+    await page.type("#settingsSearch", "upstream power critical above");
+    await until(() => [...document.querySelectorAll("#set-sec-advanced .set-row")].filter((r) => r.getClientRects().length).length === 1);
+    eq("a search opens the group that has the setting and hides the others", await page.$$eval("#set-sec-advanced .set-fold", (f) => f.filter((x) => x.getClientRects().length).map((x) => x.id).join()), "set-sec-advanced-line-signal-levels");
+    await page.$eval("#settingsSearch", (e) => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("#btnSettingsCancel");
     await until(() => !document.getElementById("settingsModal").classList.contains("active"));
     await page.evaluate(() => { history.replaceState(null, "", "/#settings"); });
@@ -383,7 +395,7 @@ export const steps = [
     await until(() => /must not be shorter/.test(document.querySelector('[data-key="prober.interval_seconds"] [data-msg]')?.textContent ?? ""));
     eq("a pair only the server can judge: its words, and Save is off", await save(), "Save 5 changes (off)");
     await page.select(`${settingsRow("prober.dns_interval_seconds")} select`, "30");
-    await page.$eval("#set-sec-advanced", (e) => { e.open = true; }); // the raw samples' days are under Advanced
+    await page.$$eval("#set-sec-advanced, #set-sec-advanced .set-fold", (f) => f.forEach((e) => { e.open = true; })); // the raw samples' days are under Advanced
     await settingsType(page, "database.retention_days", "5");
     await until(() => /7 days/.test(document.querySelector('#settingsSections .set-row[data-key="database.retention_days"] .set-warn')?.textContent ?? ""));
     eq("the server's warning is a note: Save stays on", await save(), "Save 6 changes");
@@ -417,7 +429,7 @@ export const steps = [
     const { eq, ok, page, until } = ctx;
     await settingsOpen(ctx);
     ok("no Preview without a rule in the draft", await page.$eval("#btnSettingsPreview", (b) => b.hidden));
-    await page.$eval("#set-sec-advanced", (e) => { e.open = true; });
+    await page.$$eval("#set-sec-advanced, #set-sec-advanced .set-fold", (f) => f.forEach((e) => { e.open = true; }));
     await settingsType(page, "database.retention_days", "9");
     ok("none for a retention change", await page.$eval("#btnSettingsPreview", (b) => b.hidden));
     // the seeded gateway drop lost about 90 s of probes: with 120 s before a loss outage starts it would not have opened
@@ -1194,7 +1206,7 @@ export const steps = [
       eq("fits", JSON.stringify(await fits()), JSON.stringify({ page: true, body: true, modal: true }));
       await page.select("#settingsJump", "devices");
       await ctx.until(() => document.querySelector("#set-sec-devices").getBoundingClientRect().top < innerHeight / 2);
-      await page.evaluate(() => { document.querySelectorAll(".set-adv").forEach((d) => { d.open = true; }); });
+      await page.evaluate(() => { document.querySelectorAll(".set-adv, .set-fold").forEach((d) => { d.open = true; }); });
       eq("fits with Advanced open", JSON.stringify(await fits()), JSON.stringify({ page: true, body: true, modal: true }));
       await ctx.click("[data-list=services] [data-la=add]");
       await page.evaluate(() => { const card = document.querySelector("[data-list=services] .set-card:last-of-type"); card.open = true; card.scrollIntoView(); });
@@ -1865,6 +1877,43 @@ export const steps = [
     await click("[data-panel=traffic] .src-chip"); // the same chip again closes it
     await until(() => document.getElementById("cardSourcePopover").hidden);
     ok("no card header is wider than its card", await page.evaluate(() => [...document.querySelectorAll(".panel-h")].every((h) => h.scrollWidth <= h.clientWidth + 1)));
+  }, { chromiumOnly: SAME_CODE }],
+
+  ["device chips can be read in the Starship theme, whose card headers are colored bars (it is dark only)", async ({ moduleUrl, ok, outDir, page, path, until }) => {
+    const themes = await moduleUrl("themes.js");
+    await page.evaluate(async (u) => (await import(u)).setLook("starship"), themes);
+    try {
+      await until(() => document.documentElement.dataset.look === "starship" && document.querySelector('link[data-look-css="starship"]')?.sheet);
+      // one chip of each kind on a card of its own, so the step does not rest on which devices are signed in
+      await page.evaluate(() => {
+        const head = document.querySelector("[data-panel=latency] .panel-h");
+        for (const [kind, words] of [["src-chip", "ASUS router"], ["src-chip adds", "+ Xfinity gateway"]]) {
+          const b = Object.assign(document.createElement("button"), { type: "button", className: `${kind} smoke-chip`, textContent: words });
+          head.insertBefore(b, head.querySelector(".panel-tools"));
+        }
+      });
+      // the contrast of each chip's words with what is painted behind them (the page, the header bar, the chip)
+      const chips = await page.$$eval(".panel-h .src-chip", (els) => els.filter((e) => e.offsetParent).map((e) => {
+        const c = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+        const paint = (color) => { c.fillStyle = color; c.fillRect(0, 0, 1, 1); };
+        const light = () => [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+          .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+        for (const layer of [document.body, e.closest(".panel-h"), e]) paint(getComputedStyle(layer).backgroundColor);
+        const back = light();
+        paint(getComputedStyle(e).color);
+        const fore = light();
+        return { adds: e.classList.contains("adds"), ratio: (Math.max(fore, back) + 0.05) / (Math.min(fore, back) + 0.05) };
+      }));
+      const worst = Math.min(...chips.map((c) => c.ratio));
+      ok(`every chip, solid and "+", has a contrast of 4.5 or more (worst ${worst.toFixed(2)} of ${chips.length})`,
+        chips.some((c) => c.adds) && chips.some((c) => !c.adds) && worst >= 4.5);
+      await page.screenshot({ path: path.join(outDir, "chips-starship.png") });
+    } finally {
+      await page.evaluate(async (u) => {
+        document.querySelectorAll(".smoke-chip").forEach((e) => e.remove());
+        (await import(u)).setLook("");
+      }, themes);
+    }
   }, { chromiumOnly: SAME_CODE }],
 
   ["device chips: Preview without starts the preview for that device in this browser; on a phone the chips fit the card headers", async (ctx) => {

@@ -3,7 +3,8 @@
 Every level comes from the ClassifierConfig (the Settings page's outage rules), except the named internal constants
 below: a level written here as a number would ignore its setting."""
 
-from typing import Optional
+from dataclasses import replace
+from typing import Collection, Optional, Sequence
 
 from pengumon.engine.classifier_settings import ClassifierConfig
 from pengumon.engine.classifier.metrics import RoundMetrics
@@ -290,6 +291,67 @@ def diagnose(m: RoundMetrics, config: ClassifierConfig, ts: float, last_upstream
             or NOMINAL)
 
 
+def _names(names: Sequence[str]) -> str:
+    """"A", "A and B", "A, B and C"."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def minor_fault(m: RoundMetrics, config: ClassifierConfig) -> Optional[Verdict]:
+    """Part of the internet fails while the rest of it answers (MINOR_KINDS): the IPv6 servers while IPv4 works, or a
+    minority of the public servers (each at the down level: a single server that drops a few pings is no news). Not the
+    line's fault, so `diagnose` does not see it; ClassifierCore asks for it in
+    every round and keeps it apart from the real incidents. None when the public servers as a whole lose (that is
+    `diagnose`'s) or there is only one to ask."""
+    degraded, down = config.degraded_loss_pct, config.down_loss_pct
+    if m.public.loss_pct >= degraded:
+        return None
+    v6 = m.public_v6
+    # (most of them, by count: the loss of servers that all lose a little is pooled, metrics._public_loss, and one that falls
+    # silent then would lift it for all)
+    if v6 is not None and v6.loss_pct >= degraded and sum(loss >= degraded for loss in v6.losses) * 2 > len(v6.losses):
+        out = v6.loss_pct >= down
+        return Verdict(
+            kind="ipv6_outage",
+            status="degraded",
+            cause="target_specific_outage",
+            title="IPv6 Not Working, IPv4 Is Fine" if out else "IPv6 Packet Loss, IPv4 Is Fine",
+            description=f"{v6.loss_pct}% of probes to the internet over IPv6 were lost while the internet answers over IPv4. "
+                        "Most apps and pages use IPv4 when IPv6 fails. Possible causes: IPv6 at the provider, the "
+                        "router's IPv6 settings, or this computer's own IPv6 address. Not counted as down time.",
+            severity="warning",
+            affected=tuple(t.target_id for t, loss in zip(v6.targets, v6.losses) if loss >= degraded),
+        )
+    # (an IPv4 server without another beside it: the IPv6 ones show that it is alone, metrics._line_share)
+    views = [view for view in (m.public, v6) if view is not None and (len(view.targets) > 1 or view is not v6 and v6 is not None)]
+    silent = [(t, loss) for view in views for t, loss in zip(view.targets, view.losses) if loss >= down]
+    if not silent:
+        return None
+    names, worst = _names([t.name for t, _ in silent]), max(loss for _, loss in silent)
+    one = len(silent) == 1
+    return Verdict(
+        kind="server_outage",
+        status="degraded",
+        cause="target_specific_outage",
+        title=f"{names} Not Answering",
+        description=f"{names} lost {'' if one else 'up to '}{worst}% of recent probes while the other internet servers "
+                    f"answer, so your connection works. Possible causes: {'that server' if one else 'those servers'} or "
+                    f"the route to {'it' if one else 'them'}. Not counted as down time.",
+        severity="warning",
+        affected=tuple(t.target_id for t, _ in silent),
+    )
+
+
+def half_with_the_hop(m: RoundMetrics, config: ClassifierConfig, answering: Collection[str]) -> RoundMetrics:
+    """`m` with the pooled loss of the public servers when exactly half of them are down together with a provider hop that
+    normally answers (`answering`: ids): then it is the line's or the provider's fault. Half of them down while the hop
+    answers is those servers' trouble, and a hop that ignores ping is no evidence."""
+    down = config.down_loss_pct
+    if sum(loss >= down for loss in m.public.losses) * 2 != len(m.public.losses) or not m.public.losses:
+        return m
+    if not any(loss >= down and t.target_id in answering for t, loss in zip(m.isp.targets, m.isp.losses)):
+        return m
+    return replace(m, public=replace(m.public, loss_pct=m.public.pooled_pct))
+
 
 def apply_speedtest(verdict: Verdict) -> Verdict:
     """Re-reads a degraded diagnosis made while a speed test runs (or its judged window still holds the test's probes):
@@ -364,8 +426,10 @@ def apply_hop_deprioritization(verdict: Verdict, m: RoundMetrics, config: Classi
     Routers answer ping from a slow path and drop those replies first, load or not, while forwarding the
     traffic they carry normally. So when the public targets lose under the degraded level (15 % by default) and
     under half of what the ISP hops lose (local and gateway are already known healthy here, DNS is checked), the
-    line is fine.
+    line is fine. Without a public target or a DNS lookup nothing shows that it does not carry through: the verdict stays.
     """
+    if not m.public.measured and not m.dns.measured:
+        return verdict
     isp_loss, public_loss, dns_loss = m.isp.loss_pct, m.public.loss_pct, m.dns.loss_pct
     if public_loss >= config.degraded_loss_pct or public_loss >= isp_loss / 2 or dns_loss >= config.dns_degraded_loss_pct:
         return verdict

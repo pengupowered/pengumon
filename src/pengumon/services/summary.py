@@ -44,6 +44,7 @@ async def service_list(checker: Optional[ServiceChecker], repository: "SummaryRe
             "latency_ms": st.latency_ms if st else None,
             "last_status_code": st.last_status_code if st else None,
             "consecutive_failures": st.consecutive_failures if st else 0,
+            "certificate": checker.certificates.summary(service.id, checker.clock()),
             "error": st.error.as_dict() if st and st.error else None,
             "incidents": [_incident(i) for i in history if service.id in i.affected_targets][:HISTORY_PER_SERVICE],
         })

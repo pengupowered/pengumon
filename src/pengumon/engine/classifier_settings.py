@@ -38,6 +38,10 @@ class ClassifierConfig(BaseModel):
     # A latency/jitter-only episode that met the start rule becomes an incident once it has lasted this long (it then
     # starts where the episode started); one that ends sooner is a latency spike (incidents.spikes). 0: at once.
     latency_incident_after_seconds: float = Field(120.0, ge=0, le=3600)
+    # The same for loss, at any stage, hard outages included: a loss episode that met the start rule becomes an incident
+    # once it has lasted this long (it then starts where the loss started, and is announced then); one that ends sooner is
+    # a brief loss (incidents.brief_losses). 0: at once.
+    loss_incident_after_seconds: float = Field(15.0, ge=0, le=600)
     # WAN load (% of line capacity) at which latency, and loss seen only at ISP hops, counts as expected.
     busy_load_pct: float = Field(60.0, ge=10, le=100)
     # Traced (traceroute) when an incident starts, to record the path at that moment.

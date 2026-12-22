@@ -2,9 +2,27 @@
 capabilities/__init__.py, so a driver and the line code share it)."""
 
 from datetime import datetime
-from typing import Dict, List, Literal, Optional
+from typing import Dict, List, Literal, Optional, Tuple, TypeVar
 
 from pydantic import BaseModel, Field
+
+
+# What each figure of a channel can be at all, (lowest, highest). One outside, infinite or not a number comes from a
+# broken or hostile modem: the parser and the readers of stored rows drop it (`within`), so no answer has to carry it.
+CHANNEL_IDS = (0, 65535)
+FREQUENCY_MHZ = (0.0, 100_000.0)
+POWER_DBMV = (-100.0, 100.0)
+SNR_DB = (-100.0, 100.0)
+CODEWORDS = (0, 10 ** 16)  # (the sum over every channel still fits SQLite's 64-bit integer)
+
+_N = TypeVar("_N", int, float)
+
+
+def within(value: Optional[_N], bounds: Tuple[float, float]) -> Optional[_N]:
+    """`value` when it is a number inside `bounds` (False for NaN and the infinities too), else None."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    return value if bounds[0] <= value <= bounds[1] else None
 
 
 class DocsisChannel(BaseModel):

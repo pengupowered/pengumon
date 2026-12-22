@@ -1,8 +1,8 @@
 """Delivery of one alert to the channels: the count and timing every delivery gets, the ntfy sender (webhooks have theirs
 in webhook.py) and the test alert.
 
-The Notifier (notifier.py) decides whether and when an alert is announced; what happens after that, the request to ntfy
-and the measuring of it, is here. Every sender returns None for sent and a short reason for failed, and never raises."""
+The Notifier (notifier.py) decides whether and when an alert is announced, and the outbox (outbox.py) when it is tried
+again; the request to ntfy and the measuring of every request are here. Every sender returns None for sent and a short reason for failed, and never raises."""
 
 import asyncio
 import base64
@@ -27,16 +27,18 @@ def count_alert(event: str, outcome: str, channel: str = ALL_CHANNELS) -> None:
     alerts.add(1, {"event": event, "channel": channel, "outcome": outcome})
 
 
-async def deliver(channel: str, alert: Alert, send) -> Optional[str]:
+async def deliver(channel: str, alert: Alert, send, count_failure: bool = True) -> Optional[str]:
     """Awaits `send` (a channel's coroutine) under a span, a count and a duration of its own, named by the channel:
-    "ntfy", or the webhook's id. Returns what `send` returned."""
+    "ntfy", or the webhook's id. Returns what `send` returned. `count_failure` False: another attempt at an alert whose
+    failure is counted already (outbox.py)."""
     started = time.perf_counter()
     with tracer.start_as_current_span("alert.deliver", attributes={"alert.channel": channel,
                                                                     "alert.event": alert.event}) as span:
         reason = await send  # (the channels return None for sent, a short reason for failed, and never raise)
         outcome = "sent" if reason is None else "failed"
         span.set_attribute("alert.outcome", outcome)
-    count_alert(alert.event, outcome, channel)
+    if reason is None or count_failure:
+        count_alert(alert.event, outcome, channel)
     alert_delivery_duration.record(time.perf_counter() - started, {"channel": channel})
     return reason
 

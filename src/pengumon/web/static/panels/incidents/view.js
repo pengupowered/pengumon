@@ -59,24 +59,55 @@ function timeline(box) {
   };
 }
 
-// ---------- the latency spikes ----------
+// ---------- the latency spikes and brief losses ----------
 
-// The block between the timeline and the list: how many brief latency spikes the range had (none of them an incident), today's
-// count, where most were, and a bar per local day (the first and last cut by the range are narrower). It opens nothing.
+// The block between the timeline and the list: how many brief latency spikes and brief losses the range had (none of them an
+// incident), today's count, where most were, and a bar per local day (the first and last cut by the range are narrower).
+// One line each; two that have nothing share one sentence. It opens nothing.
+const lineMarkup = (s, key, item) => (s.quiet ? `<p class="sp-line" data-v="${key}">${esc(s.summary)}</p>`
+  : `<div class="sp-row" data-kind="${key}"><div class="sp-text"><span class="sp-t" data-v="${key}Title">${esc(s.title)}</span><span class="sp-n" data-v="${key}">${esc(s.summary)}</span>`
+    + (s.where ? `<span class="sp-w" data-v="${key}Where">${esc(s.where)}</span>` : '') + '</div>'
+    + `<div class="sp-days" style="${esc(s.style)}" role="img" aria-label="${esc(s.aria)}">${s.bars.map((b) => `<div class="sp-day${b.partial ? ' partial' : ''}${b.count ? '' : ' none'}" data-item="${item}-${esc(b.id)}" data-v="tip" aria-label="${esc(b.tip)}" data-tip="${esc(b.tip)}"><i style="height:${b.height.toFixed(0)}%"></i></div>`).join('')}</div></div>`);
+
 function spikes(box) {
   return {
     update(vm) {
       const s = vm.spikes;
-      box.hidden = !s;
-      if (!s) return;
-      const sig = JSON.stringify(s);
+      const b = vm.brief;
+      box.hidden = !s && !b;
+      if (box.hidden) return;
+      const sig = JSON.stringify([s, b]);
       if (box.dataset.sig === sig) return;
       box.dataset.sig = sig;
-      box.classList.toggle('quiet', s.quiet);
-      kit.html(box, s.quiet ? `<p class="sp-line" data-v="spikes">${esc(s.summary)}</p>`
-        : `<div class="sp-text"><span class="sp-t" data-v="spikesTitle">${esc(s.title)}</span><span class="sp-n" data-v="spikes">${esc(s.summary)}</span>`
-          + (s.where ? `<span class="sp-w" data-v="spikesWhere">${esc(s.where)}</span>` : '') + '</div>'
-          + `<div class="sp-days" style="${esc(s.style)}" role="img" aria-label="${esc(s.aria)}">${s.bars.map((b) => `<div class="sp-day${b.partial ? ' partial' : ''}${b.count ? '' : ' none'}" data-item="spike-${esc(b.id)}" data-v="tip" aria-label="${esc(b.tip)}" data-tip="${esc(b.tip)}"><i style="height:${b.height.toFixed(0)}%"></i></div>`).join('')}</div>`);
+      const quiet = (!s || s.quiet) && (!b || b.quiet);
+      box.classList.toggle('quiet', quiet);
+      kit.html(box, s && b && quiet ? '<p class="sp-line" data-v="spikes">No latency spikes or brief losses in this range</p>'
+        : (s ? lineMarkup(s, 'spikes', 'spike') : '') + (b ? lineMarkup(b, 'brief', 'brief') : ''));
+    },
+    unmount() {}
+  };
+}
+
+// ---------- the times that repeat ----------
+
+const button = (a, cls, v) => `<button type="button" class="btn sm${cls}" data-v="${v}" data-action="${a.action}"${a.arg ? ` data-arg="${esc(a.arg)}"` : ''}`;
+const repeatMarkup = (r) => `<div class="rep" data-item="repeat-${esc(r.id)}">${icon('refresh')}<div class="rep-txt"><span><b data-v="repeat">${esc(r.lead)}</b> <span data-v="repeatText">${esc(r.text)}</span></span>`
+  + `<span class="rep-sub" data-v="repeatSub">${esc(r.sub)}</span><span class="rep-act">${r.show ? `${button(r.show, ' outline', 'repeatShow')}>${esc(r.show.label)}</button>` : ''}`
+  + `${button(r.hide, '', 'repeatHide')} data-needs-edit>${esc(r.hide.label)}</button></span></div></div>`;
+
+// The note above the list: a time at which loss keeps coming back, each with Show (its incidents) and Hide, and one line for
+// the hidden ones.
+function repeats(box) {
+  return {
+    update(vm) {
+      const r = vm.repeats;
+      box.hidden = !r;
+      if (!r) return;
+      const sig = JSON.stringify(r);
+      if (box.dataset.sig === sig) return;
+      box.dataset.sig = sig;
+      kit.html(box, r.items.map(repeatMarkup).join('')
+        + (r.hidden ? `<p class="rep-hidden"><span data-v="repeatsHidden">${esc(r.hidden.text)}</span>${button(r.hidden.show, '', 'repeatsUnhide')} data-needs-edit>${esc(r.hidden.show.label)}</button></p>` : ''));
     },
     unmount() {}
   };
@@ -92,12 +123,14 @@ function row(r) {
   const tr = el('tr', `row-click incident-row${r.expected ? ' expected' : ''}${outage ? ' outage-row' : ''}${r.kind === 'drop' ? ' drop-row' : ''}`);
   tr.dataset.action = r.open.action;
   tr.dataset.arg = r.open.arg;
-  const lead = outage
+  const tag = r.repeats ? `<span class="chip maint" data-v="repeats" title="${esc(r.repeats.title)}">${icon('refresh')}${esc(r.repeats.text)}</span>` : '';
+  const title = outage
     ? `<button type="button" class="primary outage-toggle" data-v="title" data-action="${r.toggle.action}" data-arg="${esc(r.toggle.arg)}" aria-expanded="${r.toggle.expanded}" aria-label="${esc(r.toggle.label)}" title="${esc(r.toggle.label)}">${icon('chevron')}<span>${esc(r.title)}</span></button>`
-      + `<span class="inc-sub"><span data-v="summary">${esc(r.summary)}</span>`
-      + (r.state ? ` <span class="inc-state" data-v="state">${esc(r.state)}</span>` : '')
-      + (r.maintenance ? ` <span class="chip maint" data-v="maintenance" title="${esc(r.maintenance.title)}">${esc(r.maintenance.text)}</span>` : '') + '</span>'
     : `<button type="button" class="primary" data-v="title" data-action="${r.open.action}" data-arg="${esc(r.open.arg)}" title="${esc(r.open.label)}">${esc(r.title)}</button>`;
+  const lead = (tag ? `<span class="inc-lead">${title}${tag}</span>` : title) + (outage
+    ? `<span class="inc-sub"><span data-v="summary">${esc(r.summary)}</span>`
+      + (r.state ? ` <span class="inc-state" data-v="state">${esc(r.state)}</span>` : '')
+      + (r.maintenance ? ` <span class="chip maint" data-v="maintenance" title="${esc(r.maintenance.title)}">${esc(r.maintenance.text)}</span>` : '') + '</span>' : '');
   tr.innerHTML = `
     <td class="lead">${lead}</td>
     <td class="aside"><span class="badge st-${r.status.level}${r.status.quiet ? ' quiet' : ''}" data-v="status" data-st="${r.status.level}">${icon(r.status.icon)}${esc(r.status.word)}</span></td>
@@ -145,12 +178,12 @@ function windowBar(bar) {
   };
 }
 
-export const parts = { timeline, spikes, rows, row, windowBar };
+export const parts = { timeline, spikes, repeats, rows, row, windowBar };
 
 export default {
   parts,
   mount(root) {
-    const pieces = [timeline(root.querySelector('#incidentTimeline, .tl')), spikes(root.querySelector('#incidentSpikes, .inc-spikes')), windowBar(root.querySelector('#incidentWindow, .inc-window')), rows(root.querySelector('#incidentsBody, .inc-list tbody'))];
+    const pieces = [timeline(root.querySelector('#incidentTimeline, .tl')), spikes(root.querySelector('#incidentSpikes, .inc-spikes')), repeats(root.querySelector('#incidentRepeats, .inc-repeats')), windowBar(root.querySelector('#incidentWindow, .inc-window')), rows(root.querySelector('#incidentsBody, .inc-list tbody'))];
     return {
       update(vm, prev) { pieces.forEach((p) => p.update(vm, prev)); },
       unmount() { pieces.forEach((p) => p.unmount()); }

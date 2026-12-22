@@ -222,6 +222,19 @@ function byServerGroup(list) {
   return [...out.values()];
 }
 
+// Whether a node of public servers shows a minor fault, and in which words: a minority of them down while the others are
+// up (two of two down are no minority), or the IPv6 node failing while the IPv4 one (`v4`) is fine or minor itself. Else null.
+function minorNote(judged, { v6, v4 }) {
+  const failing = judged.filter((t) => t.status === 'down' || (v6 && (t.loss_recent_pct ?? t.loss_pct ?? 0) > 0));
+  if (v6) {
+    return failing.length && v4 && (v4.level === 'good' || v4.level === 'minor')
+      ? { text: 'IPv6 is failing; IPv4 works', why: 'Most sites and apps use IPv4 when IPv6 fails. Not your line, and not counted as down time.' } : null;
+  }
+  if (!failing.length || failing.length * 2 > judged.length || !judged.every((t) => t.status === 'down' || t.status === 'up')) return null;
+  return { text: `${failing.length} of ${judged.length} not answering`,
+    why: `${failing.map((t) => t.name).join(', ')} gives no reply while the others answer: not your line, and not counted as down time.` };
+}
+
 // One node per stage (one per target, or per group of targets, for ISP hops), from the targets the live message lists. `collapseIsp`: the ISP hops
 // as one node instead (a long path in a hero too narrow for a node each): the worst hop decides its status and the last
 // hop that answers its latency, so the links on either side still add up; Hop details lists every hop.
@@ -257,6 +270,9 @@ export function pathNodes(targets, { collapseIsp = false } = {}) {
         const up = judged.filter((t) => t.status !== 'down');
         status = !up.length ? 'down' : (judged.some((t) => t.status !== 'up') ? 'degraded' : 'up');
       }
+      // One public server not answering while most do, or IPv6 failing while IPv4 works, is not the line: the node says
+      // so in gray (level minor), with no loss figure of its own
+      const note = stage.redundant && !silent ? minorNote(judged, { v6: part && v6, v4: nodes.find((n) => n.kind === stage.kind) }) : null;
       const run = stage.each && group.length > 1; // the folded ISP hops, or hops the owner grouped as one node
       // the Internet node is the median across its targets (as in the latency chart); a run of ISP hops shows its last
       // hop that answers; other nodes show their worst
@@ -288,10 +304,10 @@ export function pathNodes(targets, { collapseIsp = false } = {}) {
         label: each ? `${stage.kind} hop ${gi + 1}` : kind, icon: stage.icon, count: group.length,
         name: fig ? figNames.join(', ') : run ? runName : worst.name,
         title: fig ? `Median of ${group.map((t) => t.name).join(', ')}` : run ? group.map((t) => t.name).join('\n') : worst.name,
-        target: (run && status === 'up' ? rep : worst).target_id, history, level: silent ? 'unknown' : STATE[status] || 'unknown', status, quiet: silent,
+        target: (run && status === 'up' ? rep : worst).target_id, history, level: silent ? 'unknown' : note ? 'minor' : STATE[status] || 'unknown', status, quiet: silent, note,
         quietWords: silent ? quietWords(quiet, group[0].target_id) : null,
         ms: fig ? fig.ms : (recent.length ? median(recent.slice(-60)) : (has(rep.last_ms) ? rep.last_ms : null)),
-        loss, jitter: rep.jitter_ms, spark: recent.slice(-60)
+        loss: note ? null : loss, jitter: rep.jitter_ms, spark: recent.slice(-60)
       });
     });
   });

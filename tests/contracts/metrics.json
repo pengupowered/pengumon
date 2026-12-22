@@ -233,6 +233,12 @@
     "labels": [],
     "type": "counter"
   },
+  "pengumon_http_connections_refused_total": {
+    "labels": [
+      "reason"
+    ],
+    "type": "counter"
+  },
   "pengumon_incident_active": {
     "labels": [],
     "type": "gauge"

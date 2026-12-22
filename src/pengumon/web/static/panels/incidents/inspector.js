@@ -12,7 +12,7 @@ import { icon, setBadge, STATUS } from '../../js/dom.js';
 import { shortLabels } from '../../js/path.js';
 import { bus } from '../../js/bus.js';
 import { primaryDevice } from '../../js/devices.js';
-import { causeOf, durationOf, incidentDuration, levelOfIncident, loadChip, whenText } from './incidents.js';
+import { causeOf, durationOf, incidentDuration, levelOfIncident, loadChip, statusWord, titleOf, whenText } from './incidents.js';
 import { renderTracks } from './inspector-charts.js';
 import { has } from '../../js/values.js';
 import { getJson } from '../../js/api.js';
@@ -37,11 +37,11 @@ const fullOf = (tid) => getTargetInfo(tid).name;
 function renderHead(inc, hops) {
   const level = levelOfIncident(inc);
   const active = !has(inc.end_time);
-  const word = active ? 'Ongoing' : inc.expected ? 'Expected' : level === 'crit' ? 'Outage' : 'Degraded';
+  const word = active ? 'Ongoing' : statusWord(inc);
   const dur = durationOf(inc);
   $('inspDiagnosisCard').className = `insp-head st-${level}`;
   setBadge($('inspBadge'), level, word);
-  $('inspCauseTitle').textContent = inc.title;
+  $('inspCauseTitle').textContent = titleOf(inc);
   $('inspCauseDesc').textContent = inc.description;
   const lossy = hops.filter((h) => lostOf(h) > 0);
   const path = lossy.length ? `${lossy[0].short}${lossy.length > 1 ? ` → ${lossy[lossy.length - 1].short}` : ''}` : '';
@@ -143,7 +143,7 @@ function renderEvidence(data, inc, hops) {
     : has(inc.load_pct) ? [inc.expected ? 'busy' : 'good', 'Line load', `${Math.round(inc.load_pct)}% of capacity at the peak`]
       : ['unknown', 'Line load', 'unknown: no router reports WAN traffic']);
   const firstLoss = hops.find((h) => lostOf(h) > 0);
-  items.push(firstLoss ? [inc.severity === 'critical' ? 'crit' : 'warn', 'First hop with loss', `${firstLoss.short} (${lossText(firstLoss)})`, firstLoss.name]
+  items.push(firstLoss ? [inc.minor ? 'minor' : inc.severity === 'critical' ? 'crit' : 'warn', 'First hop with loss', `${firstLoss.short} (${lossText(firstLoss)})`, firstLoss.name]
     : ['good', 'First hop with loss', 'none: no probe was lost']);
   $('inspEvidence').innerHTML = items.map(([lv, k, v, title]) => `<li class="st-${lv}"${title ? ` title="${escapeHtml(title)}"` : ''}>${icon(STATUS[lv].icon)}<b>${escapeHtml(k)}</b><span>${escapeHtml(v)}</span></li>`).join('');
 }

@@ -102,7 +102,7 @@ def _round(prober, ts, lost=(), skip=()):
 
 @pytest.mark.parametrize("interval", INTERVALS)
 async def test_a_3_probe_outage_rule_opens_after_3_lost_probes_at_every_interval(interval):
-    config = ClassifierConfig(consecutive_failures_for_incident=3, window_probes=3, consecutive_successes_for_recovery=3)
+    config = ClassifierConfig(consecutive_failures_for_incident=3, window_probes=3, consecutive_successes_for_recovery=3, loss_incident_after_seconds=0)
     core, prober = ClassifierCore(config, None), _path_prober()
     t = 10_000.0
     for _ in range(5):
@@ -134,7 +134,7 @@ async def test_a_3_probe_outage_rule_opens_after_3_lost_probes_at_every_interval
 async def _dns_rounds(every, lost_lookups, rounds=40, hold=True):
     """Runs `rounds` rounds of a path whose DNS lookups are due every `every` rounds, the first `lost_lookups` due
     lookups lost; returns the incidents started and the DNS stats."""
-    config = ClassifierConfig(consecutive_failures_for_incident=3, window_probes=3, dns_cooldown_seconds=0)
+    config = ClassifierConfig(consecutive_failures_for_incident=3, window_probes=3, dns_cooldown_seconds=0, loss_incident_after_seconds=0)
     core, prober = ClassifierCore(config, None), _path_prober(with_dns=True)
     started, due_seen = [], 0
     for index in range(rounds):

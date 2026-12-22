@@ -34,7 +34,7 @@ export function applySearch() {
     if (box.parentElement.closest(UNITS)) return; // inside a list editor: it is the editor's unit that hides
     box.hidden = wanted.length > 0 && !outer(box).some((u) => !u.hidden);
   });
-  root.querySelectorAll('.set-adv:not([hidden])').forEach((box) => { if (wanted.length) box.open = true; });
+  root.querySelectorAll('.set-adv:not([hidden]), .set-fold:not([hidden])').forEach((box) => { if (wanted.length) box.open = true; });
   root.querySelectorAll('#set-sec-about').forEach((box) => { box.hidden = wanted.length > 0; });
   $('settingsSearchStatus').textContent = !wanted.length ? '' : shown ? `${shown} setting${shown === 1 ? '' : 's'} shown` : 'No setting matches. Clear the box to see all.';
 }

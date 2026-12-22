@@ -18,7 +18,10 @@ from test_replay import RANDOM_DRAFTS, TARGETS5, _document, _random_rows, make_d
 # latencies are whole hundredths (schema v25 stores them so); nothing else moved
 # 0.30: a gateway that loses its probes while the internet answers is no fault (rules._traffic_passes): the random
 # rows' gateway-only loss no longer opens incidents (25 -> 19 per side and seed 1 draft 0); nothing else moved
-EXPECTED_DIGEST = "43c77ac1be4e1f3f60c667e5f00c15417efff72db1bcf4303be81a6cf91eaa69"
+# 1.1: public servers are judged one by one (a level needs most of them, here both): loss at one of the two is a minor
+# incident at that server, no longer the line's. The counts gained brief_losses (0 here: spec_for opens loss at once).
+# The cause at the end is read from the first minute, so its text gives other percentages; loss shared by all servers is pooled
+EXPECTED_DIGEST = "05b017a293dd1cdc155e448b752b337519f39fe88849aebf979818ab9a878ed5"
 
 
 async def test_replay_matches_its_recorded_digest(tmp_path):

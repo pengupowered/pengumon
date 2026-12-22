@@ -49,7 +49,7 @@ def spec_for(targets, start, end, draft=None, dns=("dns",), **extra):
     """The replay's input; targets are (id, category, name, address, enabled). The rules are the defaults, except that a
     latency incident opens at once (latency_incident_after_seconds 0), as these tests were written for: the wait has
     tests of its own."""
-    classifier = ClassifierConfig(latency_incident_after_seconds=0).model_dump(mode="json")
+    classifier = ClassifierConfig(latency_incident_after_seconds=0, loss_incident_after_seconds=0).model_dump(mode="json")
     rules = {"classifier": classifier, "line": LINE}
     draft_rules = {"classifier": {**classifier, **(draft or {})}, "line": LINE}
     return {
@@ -73,7 +73,7 @@ async def test_replay_with_the_current_rules_gives_exactly_the_incidents_the_liv
     # which is what the scripted live load gave.
     monkeypatch.setattr(load_module, "LIVE_WINDOW_SECONDS", 0.5)
     monkeypatch.setattr(load_module, "STALE_AFTER_SECONDS", 0.5)
-    live, rows, rates, live_spikes = [], [], [], []
+    live, rows, rates, live_spikes, live_losses = [], [], [], [], []
 
     def tap(classifier):
         started, resolved, evaluate = classifier.on_incident_started, classifier.on_incident_resolved, classifier.evaluate
@@ -86,6 +86,13 @@ async def test_replay_with_the_current_rules_gives_exactly_the_incidents_the_liv
             return await store_spike(spike)
 
         classifier.repository.create_latency_spike = spike_spy
+        store_loss = classifier.repository.create_brief_loss
+
+        async def loss_spy(loss):
+            live_losses.append(loss)
+            return await store_loss(loss)
+
+        classifier.repository.create_brief_loss = loss_spy
 
         async def spy(samples, stats):
             pct = classifier.load.pct
@@ -120,7 +127,12 @@ async def test_replay_with_the_current_rules_gives_exactly_the_incidents_the_liv
     # the brief latency episodes (latency_waits: the default wait) are the live classifier's spikes, one for one
     assert [s.model_dump() for s in current.spikes] == [s.model_dump(exclude={"id"}) | {"id": None} for s in live_spikes]
     assert result["current"]["latency_spikes"] == len(live_spikes)
-    assert (name == "latency_waits") == bool(live_spikes)
+    # and so are the brief losses (the load near them is read from stored rates here, which the scripted load has not)
+    without_load = {"id", "load_pct", "burst"}
+    assert [x.model_dump(exclude=without_load) for x in current.brief_losses] == [
+        x.model_dump(exclude=without_load) for x in live_losses]
+    assert result["current"]["brief_losses"] == len(live_losses)
+    assert (name == "latency_waits") == bool(live_spikes) == bool(live_losses)
 
 
 async def test_other_rules_give_other_incidents_and_the_changes_say_where(tmp_path):
@@ -574,9 +586,9 @@ def test_the_replays_target_keeps_what_the_prober_keeps_that_a_verdict_reads(see
                                                 latency_ms=lat, packet_loss_pct=0.0 if lat is not None else 100.0))
         target.add(lat)
         target.judge(10, prober.status_thresholds.down_loss_fraction)
-        assert target.recent_latencies == prober.stats["t"].recent_latencies[-10:]
+        assert target.recent_latencies == prober.stats["t"].recent_latencies  # (metrics._public_loss reads all of it)
         assert (target.status == "down") == (prober.stats["t"].status == "down")
-        window = target.recent_latencies
+        window = target.recent_latencies[-10:]
         assert bool(target.hot) == (None in window or max((v for v in window if v is not None), default=0) >= 50.0)
 
 
@@ -617,3 +629,21 @@ async def test_skipping_calm_rounds_changes_no_latency_spike(tmp_path, monkeypat
     result, rule_sets = await replay(spec, sqlite3.connect(db))
     assert skipped == (_document(result, rule_sets), spikes(rule_sets))
     assert result["draft"]["latency_spikes"] > 0  # the scenario does have spikes, or the comparison proves little
+
+
+async def test_an_ipv6_target_that_is_no_longer_probed_is_no_evidence_as_in_the_live_prober(tmp_path):
+    """The live prober stops probing IPv6 when the host has none; the stored rows just end. The lost probes before that
+    must not count for the rest of the window, or again when the rows come back."""
+    targets = [("pub", "public", "Pub", "192.0.2.1", True), ("six", "public", "Six", "2001:db8::1", True)]
+    rows = []
+    for k in range(200):
+        rows.append((T0 + k, "pub", 5.0))
+        if k < 60:
+            rows.append((T0 + k, "six", None if k >= 40 else 5.0))
+        elif k >= 150:
+            rows.append((T0 + k, "six", 5.0))
+    await make_db(tmp_path / "six.db", rows)
+    with sqlite3.connect(tmp_path / "six.db") as conn:
+        _, (current, _) = await replay(spec_for(targets, T0, T0 + 200, dns=()), conn)
+    (incident,) = current.incidents
+    assert incident.kind == "ipv6_outage" and T0 + 58 <= incident.end_time <= T0 + 62

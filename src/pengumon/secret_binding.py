@@ -21,6 +21,8 @@ failed save can put it back like any other secret):
                          fingerprint of its value (never the value) and the places it may go (`SourcePins`)
   bound.salt             the random key of the fingerprints (HMAC-SHA256)
 
+The rules that read these places are pure functions in pengumon.secret_rules.
+
 An origin is scheme://host:port with the scheme's port filled in (`url_origin`). A driver can name options that change
 how its secret travels (`place_options`: SNMP's version, security level and protocols): they are part of its place. The
 previous release ignores `bound` and keeps it when it writes the file (it merges into what is there), so the file stays
@@ -44,6 +46,8 @@ import time
 import secrets as random_secrets
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
+
+from pengumon.secret_rules import may_go, same_value
 
 BOUND = "bound"
 ENTER_AGAIN = "enter_again"  # bound.devices.<id> after a save moved the device: its password was removed
@@ -139,12 +143,17 @@ def enter_again_fingerprint(value: Optional[str]) -> Optional[str]:
 
 
 def enter_again_origin(value: Optional[str]) -> Optional[str]:
+    """The origin the removed password was last used at, or None: also for a mark in which an earlier build stored the
+    password's fingerprint as that origin (a fingerprint has no scheme and host)."""
     parts = _enter_again_parts(value)
-    return parts[2] if parts and isinstance(parts[2], str) else None
+    return parts[2] if parts and url_origin(parts[2]) is not None else None
 
 
 def place_origin(place: Optional[str]) -> Optional[str]:
-    """The URL origin in an encoded device place, or None."""
+    """The URL origin in an encoded device place, or None (also for an "enter again" mark, which is no place: its second
+    part is a fingerprint; `enter_again_origin` reads it)."""
+    if is_enter_again(place):
+        return None
     found = decode(place)
     return found[1] if isinstance(found, list) and len(found) >= 2 and isinstance(found[1], str) else None
 
@@ -245,6 +254,11 @@ def file_key(name: str, kind: str = "device") -> str:
     privacy password and device `<x>_privacy`'s password (pengumon_<x>_privacy_password): they must not share a record.
     The file names themselves are unchanged (docs/configuration.md)."""
     return f"file:{kind}:{name}"
+
+
+def saved_key(slot: str) -> str:
+    """ConfirmGuard's key for guesses of a header secret or the ntfy token saved in the settings (it has no record)."""
+    return f"saved:{slot}"
 
 
 def legacy_keys(key: str) -> List[str]:
@@ -424,7 +438,7 @@ class SourcePins:
             if self.started:
                 return False
             places = self._lazy.setdefault(key, [place])
-        return place in places
+        return may_go(place, places)
 
     def confirm(self, key: str, value: str, places: Iterable[str]) -> None:
         """The owner typed this secret's value for `places`: they are where it goes from now (replacing the others)."""
@@ -488,9 +502,14 @@ def leaves(tree: Any) -> List[Tuple[Tuple[str, ...], Any]]:
     return out
 
 
+SAME, WRONG, LOCKED = "same", "wrong", "locked"  # ConfirmGuard.check
+
+
 class ConfirmGuard:
     """Wrong confirmations of a secret from the environment or a secret file (a value typed on the page or in Set up
-    that is not the same): each is a guess of that secret, made where no device's own lockout counts it. After LIMIT
+    that is not the same): each is a guess of that secret, made where no device's own lockout counts it. So is, with a
+    password set, another value typed for a saved header secret or ntfy token without the current password
+    (`saved_key`; SettingsManager counts it when the save is refused). After LIMIT
     wrong ones within WINDOW seconds, the secret takes no confirmation until the window has passed (logged once)."""
 
     LIMIT, WINDOW = 5, 3600.0
@@ -506,6 +525,17 @@ class ConfirmGuard:
         self._wrong[key] = kept
         return kept
 
+    def check(self, key: str, typed: str, known: str, *, owner: bool = False, log=None) -> str:
+        """The one place that compares a value typed for a secret from the environment or a secret file: SAME, WRONG
+        (counted), or LOCKED (nothing compared, nothing counted), which the `owner` (the right current password came
+        with it) is let past."""
+        if self.locked(key) and not owner:
+            return LOCKED
+        if same_value(typed, known):
+            return SAME
+        self.wrong(key, log)
+        return WRONG
+
     def locked(self, key: str) -> bool:
         with self._lock:
             return len(self._recent(key)) >= self.LIMIT
@@ -518,6 +548,12 @@ class ConfirmGuard:
                 log.warning(f"{self.LIMIT} wrong confirmations of the secret in {key.split(':', 1)[0]} "
                             f"{key.split(':', 1)[1]} within an hour: it takes none for an hour. Someone may be "
                             "guessing it", source=key)
+
+    def forget(self, key: str) -> None:
+        """The owner replaced the secret: the guesses were of a value that is gone (one is the page's own first try,
+        made before it asks for the current password)."""
+        with self._lock:
+            self._wrong.pop(key, None)
 
     def reset(self) -> None:
         with self._lock:

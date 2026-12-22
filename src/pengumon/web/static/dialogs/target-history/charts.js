@@ -55,7 +55,7 @@ export function makeChart(id, type, yTitle, yExtra) {
       parsing: false,
       interaction: { mode: 'nearest', axis: 'x', intersect: false },
       scales: {
-        x: { type: 'linear', grid: { display: false }, border: { color: () => token('--line-strong') }, ticks: { maxTicksLimit: 8, font: { size: 10 }, callback: distinctTicks(clock) } },
+        x: { type: 'linear', grid: { display: false }, border: { color: () => token('--line-strong') }, ticks: { maxTicksLimit: 8, font: { size: 10 }, maxRotation: 0, callback: distinctTicks(clock) } },
         y: { beginAtZero: true, afterFit: (scale) => { scale.width = 56; }, ...yExtra, title: { display: true, text: yTitle, font: { size: 10 } }, grid: { color: () => token('--line') }, border: { display: false }, ticks: { font: { size: 10 } } }
       },
       plugins: {

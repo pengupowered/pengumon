@@ -170,6 +170,7 @@ class IncidentFact:
     latency_start: Optional[str] = None   # no hop isolated by loss: where latency rises (target id), None: nowhere
     latency_shape: str = ""         # carried | one_hop | none; "": not looked at
     latency_normal: Tuple[str, ...] = ()  # the hops before latency_start, checked and normal
+    minor: bool = False             # one internet server or IPv6 only, while the rest answered
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,7 @@ class DayFact:
     incidents: int
     lost_min: float
     spikes: int = 0                 # brief latency spikes (not incidents) that started that day
+    brief_losses: int = 0           # brief losses (not incidents) that started that day
 
 
 @dataclass(frozen=True)
@@ -556,7 +558,7 @@ class _Render:
         self.number = {i.id: n for n, i in enumerate(kept, 1)}
         rows = []
         for n, i in enumerate(kept, 1):
-            verdict = i.cause + (", expected" if i.expected else "")
+            verdict = i.cause + (", expected" if i.expected else "") + (", not the line" if i.minor else "")
             why = _REASON.get(i.confidence_reason, "")
             rows.append([str(n), self.stamp(i.start), fmt_dur(i.duration_s), fmt_dur(i.lost_s), self._where(i), verdict,
                          f"{i.confidence} ({why})" if why else i.confidence,
@@ -645,9 +647,12 @@ class _Render:
                 for name, per_day in list((getattr(m.section, "day_columns", None) or {}).items())[:2]:
                     cols.append((name, per_day))
             spikes = any(d.spikes for d in f.days)  # the column only for a window that had some
-            rows = [[self.rx.day(d.date), str(d.incidents), fmt_num(d.lost_min)] + ([str(d.spikes)] if spikes else [])
+            losses = any(d.brief_losses for d in f.days)
+            rows = [[self.rx.day(d.date), str(d.incidents), fmt_num(d.lost_min)]
+                    + ([str(d.brief_losses)] if losses else []) + ([str(d.spikes)] if spikes else [])
                     + [self.t(c.get(d.date, "-"), table=True) for _, c in cols] for d in f.days]
-            out.append(_table(["Day", "Incidents", "Lost min"] + (["Latency spikes"] if spikes else [])
+            out.append(_table(["Day", "Incidents", "Lost min"] + (["Brief losses"] if losses else [])
+                              + (["Latency spikes"] if spikes else [])
                               + [n for n, _ in cols], rows))
         return "\n\n".join(out) + "\n\n"
 

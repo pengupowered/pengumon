@@ -5,7 +5,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field, computed_field
 
-from pengumon.incidents.taxonomy import CauseCode, incident_cause
+from pengumon.incidents.taxonomy import CauseCode, incident_cause, is_minor_kind
 from pengumon.models.probes import PathTraceHop
 
 
@@ -58,6 +58,14 @@ class Incident(BaseModel):
         """The cause category for the timeline lanes (CAUSE_CATEGORIES), derived from kind and cause_code (and, for an
         older isp_outage, its description: incidents.taxonomy.incident_cause)."""
         return incident_cause(self.kind, self.cause_code, self.description)
+
+
+    @computed_field
+    @property
+    def minor(self) -> bool:
+        """Part of the internet failed while the rest of it answered (one server, or IPv6 only): no fault of the line, so
+        never announced, no down time and in no outage (taxonomy.MINOR_KINDS)."""
+        return is_minor_kind(self.kind)
 
 
 class SystemDiagnosis(BaseModel):

@@ -3,6 +3,14 @@
 /* a name without a space (a 191-letter host name is valid) wraps in a narrow card instead of widening the page; the wide
    layout below cuts it with an ellipsis, and the whole name is the tooltip (sub's title) */
 .hops td.lead { min-width: 0; overflow-wrap: anywhere; }
+/* folded (the start; fold.js): only the header, with one line that sums the table up */
+.matrix-panel.folded .panel-h { border-bottom: 0; }
+.matrix-panel.folded .narrow-help { display: none !important; }
+.panel-m.hops-warn, .panel-m.hops-crit { font-weight: var(--fw-semi); color: var(--warn); }
+.panel-m.hops-crit { color: var(--crit); }
+.hops-toggle .i { transition: transform var(--t-fast) var(--ease); }
+.hops-toggle[aria-expanded="true"] .i { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .hops-toggle .i { transition: none; } }
 .range { position: relative; display: inline-block; width: min(260px, 60%); height: 8px; border-radius: 4px; background: var(--surface-3); vertical-align: middle; margin-right: 10px; }
 .range i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .range b { position: absolute; top: -3px; width: 3px; height: 14px; margin-left: -1.5px; background: var(--ink-1); border-radius: 2px; }

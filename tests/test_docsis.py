@@ -5,16 +5,17 @@ import time
 from types import SimpleNamespace
 
 import httpx
+import pytest
 from httpx import ASGITransport, AsyncClient
 
 from pengumon.db import migrations
 from pengumon.db.repository import DatabaseRepository
 from pengumon.db.migrations.frozen_ddl import CREATE_DOCSIS_LOGS_INDEX, CREATE_DOCSIS_LOGS_TABLE, CREATE_DOCSIS_SIGNALS_TABLE
 from pengumon.devices.registry import DeviceRegistry
-from pengumon.lines.docsis import DocsisHistory, line_sample
+from pengumon.lines.docsis import DocsisHistory, last_error_burst, line_sample
 from pengumon.main import app
 from pengumon.incidents.model import Incident
-from pengumon.capabilities.docsis import DocsisSignalSnapshot
+from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.reports.dossier import build_dossier
 
 from device_helpers import build_modem
@@ -262,3 +263,40 @@ async def test_an_unerrored_codewords_row_is_read_when_the_page_has_one():
     assert [(c.unerrored, c.correcteds, c.uncorrectables) for c in snap.channels] == [(1000, 5, 3), (2000, 6, 4)]
     snap = await _collector(page=_codeword_page(False)).poll(force=True)
     assert [(c.unerrored, c.uncorrectables) for c in snap.channels] == [(None, 3), (None, 4)]
+
+
+async def test_the_last_error_burst_is_the_newest_one_by_rate_within_a_day(tmp_path):
+    repo = DatabaseRepository(db_path=str(tmp_path / "t.db"))
+    await repo.initialize()
+    now = time.time()
+    channels = [DocsisChannel(channel_id=i, direction="downstream", frequency_mhz=500.0 + 6 * i, power_dbmv=1.0,
+                              uncorrectables_recent=900 if i == 2 else 0) for i in (1, 2)]
+
+    async def reading(ago, recent):
+        await repo.insert_line_sample(line_sample("modem", DocsisSignalSnapshot(
+            timestamp=now - ago, status="healthy", uncorrectables_total=1, uncorrectables_recent=recent,
+            channels=channels)))
+
+    await reading(27 * 3600, 0)
+    await reading(26 * 3600, 500000)  # older than a day
+    assert await last_error_burst(repo, "modem", now) is None
+    await reading(5 * 3600, 0)
+    await reading(5 * 3600 - 1800, 27000)
+    await reading(5 * 3600 - 3600, 40)  # follows a burst, but 40 in 30 minutes is no burst
+    await reading(600, 0)
+    assert await last_error_burst(repo, "modem", now) == {"at": pytest.approx(now - 5 * 3600 + 1800),
+                                                          "errors": 27000, "channels": 1}
+    assert await last_error_burst(repo, "other", now) is None
+    await repo.close()
+
+
+async def test_the_device_answer_carries_the_last_error_burst(tmp_path, app_state):
+    repo = await _repo_with_snapshot(tmp_path)
+    await repo.insert_line_sample(line_sample("modem", DocsisSignalSnapshot(
+        timestamp=time.time() - 600, status="warning", uncorrectables_total=9000, uncorrectables_recent=9000)))
+    app_state.repository = repo
+    app_state.devices = DeviceRegistry([build_modem()])
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        answer = (await ac.get("/api/devices/modem")).json()
+    assert answer["last_error_burst"]["errors"] == 9000 and answer["last_error_burst"]["channels"] is None
+    await repo.close()

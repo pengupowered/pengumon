@@ -36,6 +36,7 @@
   text-align: left; background: transparent; border: 0; border-radius: var(--r-sm); padding: 6px 10px; cursor: pointer;
   color: var(--ink-2); font: inherit; font-size: var(--fs-sm);
 }
+.set-rail button.sub { padding: 4px 10px 4px 24px; font-size: var(--fs-xs); }
 .set-rail button:hover { background: var(--surface-3); color: var(--ink-1); }
 .set-jump { display: none; position: sticky; top: calc(-1 * var(--sp-4)); z-index: 2; background: var(--surface-1); padding: var(--sp-2) 0; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--ink-3); }
 .set-fs { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -46,10 +47,19 @@
 .set-adv > summary .section-t { margin-bottom: 0; }
 /* disclosures (Advanced, the list cards) use the app's chevron, which points down: closed, it is turned to point right */
 .set-chev { flex: none; color: var(--ink-3); transform: rotate(-90deg); transition: transform var(--t-fast) var(--ease); }
-.set-adv[open] > summary > .set-chev, .set-card[open] > summary > .set-chev { transform: none; }
+.set-adv[open] > summary > .set-chev, .set-fold[open] > summary > .set-chev, .set-card[open] > summary > .set-chev { transform: none; }
 @media (prefers-reduced-motion: reduce) { .set-chev { transition: none; } }
 /* headings: the section (h3 .section-t), a group or a list of its own (h4 .set-group-t), a list inside a group (h5 .set-sub) */
 .set-group { margin-bottom: var(--sp-5); }
+/* a group of Advanced: a fold with its count */
+.set-fold { margin-bottom: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); scroll-margin-top: var(--sp-3); }
+.set-fold > summary { cursor: pointer; display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); list-style: none; }
+.set-fold > summary::-webkit-details-marker { display: none; }
+.set-fold > summary h4 { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semi); color: var(--ink-1); }
+.set-fold > summary .muted { font-size: var(--fs-sm); }
+.set-fold-n { margin-left: auto; white-space: nowrap; }
+.set-fold-b { padding: 0 var(--sp-4) var(--sp-2); }
+.set-fold-b > .set-row:first-child { border-top: 0; }
 .set-group-t { font-size: var(--fs-sm); font-weight: var(--fw-semi); color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; margin: var(--sp-4) 0 var(--sp-2); }
 
 /* ---- one row ---- */

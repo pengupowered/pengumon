@@ -40,6 +40,8 @@ let win = '24h';
 let seq = 0;
 let card = null;
 let shown = null; // the last answer, drawn again when the hops that ignore ping change
+let shownWin = ''; // the window that answer is of
+let failure = ''; // why the last refresh failed, while the card goes on showing an older answer
 let quiet = new Map(); // target id -> its neutral words (path.js quietTargets)
 let lastKey = ''; // the view model drawn now; '' when the body shows something else (an error, nothing yet)
 
@@ -132,8 +134,7 @@ export function fixture() {
 // Names and the hops that ignore ping are in the view model too.
 function renderStrips(data) {
   shown = data;
-  const meta = document.getElementById('stripsMeta');
-  if (meta) meta.textContent = metaOf(win, data);
+  markMeta();
   if (!card) return;
   const vm = present(data, { names: (id) => getTargetInfo(id).name, labels: shortLabels(targetList()), quiet }, win);
   const key = JSON.stringify(vm);
@@ -142,14 +143,21 @@ function renderStrips(data) {
   card.update(vm);
 }
 
+// The header's words; while a refresh has failed they say that what is shown is out of date (the reason on hover).
+function markMeta() {
+  const meta = document.getElementById('stripsMeta');
+  if (!meta) return;
+  meta.textContent = `${metaOf(win, shown)}${failure ? ' · out of date' : ''}`;
+  meta.title = failure;
+}
+
 // The range control and the header's words.
 function markWindow() {
   const list = options();
   if (!list.some((o) => o.id === win)) win = '24h'; // (a retention that no longer keeps the range)
   const host = document.getElementById('stripsRanges');
   if (host) fillRangeSelect(host, { options: list, value: win, action: 'setUptimeWindow', label: 'Uptime window' });
-  const meta = document.getElementById('stripsMeta');
-  if (meta) meta.textContent = metaOf(win, shown);
+  markMeta();
 }
 
 async function load() {
@@ -157,9 +165,20 @@ async function load() {
   markWindow();
   try {
     const data = await getJson(`/api/uptime?window=${win}&${zoneParams()}`);
-    if (mine === seq) renderStrips(data);
+    if (mine !== seq) return;
+    failure = '';
+    shownWin = win;
+    renderStrips(data);
   } catch (e) {
     if (mine !== seq) return;
+    if (shown && shownWin === win) { // a failed refresh keeps what is loaded
+      failure = `Could not refresh the uptime: ${e.message}`;
+      markMeta();
+      return;
+    }
+    failure = '';
+    shown = null;
+    markMeta();
     lastKey = '';
     card.update({ state: 'error', error: `Could not load the uptime: ${e.message}` });
   }
@@ -181,5 +200,5 @@ export function initStrips(section) {
 }
 
 registerActions('change', {
-  setUptimeWindow: (el) => { if (options().some((o) => o.id === el.value)) { win = el.value; shown = null; load(); } }
+  setUptimeWindow: (el) => { if (options().some((o) => o.id === el.value)) { win = el.value; shown = null; failure = ''; load(); } }
 });

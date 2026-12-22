@@ -3,12 +3,13 @@
 import time
 from typing import List, Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from pengumon.api.common import StateDep
 from pengumon.incidents.outage_read import outages_since
 from pengumon.incidents.outages import Rules
+from pengumon.large_answers import large_answer_turn
 
 router = APIRouter(prefix="/api")
 
@@ -37,7 +38,7 @@ class OutagesOut(BaseModel):
     outages: List[OutageOut]
 
 
-@router.get("/outages", response_model=OutagesOut)
+@router.get("/outages", response_model=OutagesOut, dependencies=[Depends(large_answer_turn)])
 async def get_outages(
     state: StateDep,
     hours: int = Query(168, ge=1, le=90000),

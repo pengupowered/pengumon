@@ -242,7 +242,7 @@ export const steps = [
     eq("it opens in the card's range: 24 hours, a point per hour", await labels(), 24);
     eq("drawn as the card's: a line", (await trafficChart(page, "#trafficClientChart")).type, "line");
     eq("that range is chosen", (await rangeState("#trafficClientRange")).value, "24h");
-    eq("its apps", await page.$$eval("#trafficClientApps [data-v=name]", (e) => e.map((x) => x.textContent).join()), "Sony PlayStation,General");
+    eq("its apps", await page.$$eval("#trafficClientApps [data-v=name]", (e) => e.map((x) => x.textContent).join()), "Sony PlayStation,Other / encrypted");
     ok("the apps say their window", /^last 24 hours, to .*\d\d:\d\d/.test(await text("#trafficClientAppsWindow")));
     ok("the apps of the day", /Sony PlayStation 75 GB/.test(await text("#trafficClientDays")));
     await chooseRange("#trafficClientRange", "7d");
@@ -250,7 +250,7 @@ export const steps = [
     ok("the hours never stored are said", /hours in this range were not stored/.test(await text("#trafficClientNotes")));
     eq("the totals say the range", await text("#trafficClientStats [data-v=down] .sub"), "last 7 days");
     ok("the apps say how many hours the router counted them over", /^counted over 72 of 168 h, to /.test(await text("#trafficClientAppsWindow")));
-    eq("its apps over the range (the two counts before the latest hold nothing of it)", await page.$$eval("#trafficClientApps [data-v=name]", (e) => e.map((x) => x.textContent).join()), "Sony PlayStation,General");
+    eq("its apps over the range (the two counts before the latest hold nothing of it)", await page.$$eval("#trafficClientApps [data-v=name]", (e) => e.map((x) => x.textContent).join()), "Sony PlayStation,Other / encrypted");
     await chooseRange("#trafficClientRange", "30d");
     await waitText("#trafficClientPer", /^Per day$/);
     await until(() => { const n = Chart.getChart(document.getElementById("trafficClientChart")).data.datasets[0].data.length; return n === 30 || n === 31; });
@@ -392,7 +392,7 @@ export const steps = [
     await click("[data-action=closeModal][data-arg=incidentInspectorModal]");
   }],
 
-  ["every range draws the Internet use chart (a point per hour up to 90 days, per day past that; Last hour a sentence) and the device dialog's; on a desktop and a phone", async ({ atEveryRange, axisOk, chartAxis, chooseRange, click, dialogKeys, eq, noSideScroll, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard, until, waitText }) => {
+  ["every range draws the Internet use chart (a point per hour up to 90 days, per day past that; Last hour a sentence) and the device dialog's; on a desktop and a phone", async ({ WIDE_TYPE, atEveryRange, axisOk, chartAxis, chooseRange, click, dialogKeys, eq, noSideScroll, noSideways, ok, openPanel, page, phone, rangeState, settled, showCard, until, waitText }) => {
     const CHART = `${TRAFFIC_CARD} canvas`;
     // points: 24 hours, 168 hours, 720 hours, 2160 hours, then about 180 days (the retention: the first cut by the range); the axis
     // labels of 24 h are clock times, of 7 d date and clock, to 90 d dates, of All months
@@ -424,7 +424,7 @@ export const steps = [
       await openPanel("traffic", "network");
       await atEveryRange(TRAFFIC_BODY, CHART, check("phone"), { skip: ["1h"] });
       await lastHour("phone");
-    });
+    }, WIDE_TYPE);
     // the device dialog: the same control and ranges but Last hour; a point per hour to 7 days, per day past that
     const DIALOG = { "24h": [24, 24], "7d": [168, 168], "30d": [30, 31], "90d": [90, 91], all: [180, 182] };
     await chooseRange(TRAFFIC_BODY, "24h");
@@ -453,7 +453,7 @@ export const steps = [
       await until(() => !document.getElementById("trafficClientBody").hidden);
       await atEveryRange("#trafficClientRange", "#trafficClientChart", checkDialog("phone"));
       await click("[data-action=closeModal][data-arg=trafficClientModal]");
-    });
+    }, WIDE_TYPE);
   }, { variants: ["longhistory"] }],
   ["All starts at the first stored day when that is younger than the retention: the Internet use card and the device dialog (42 days of data: a point per hour; 400: a point per day)", async ({ chartAxis, chooseRange, click, eq, forgetRequests, ok, page, requestsTo, settled, showCard, sleep, until, youngData }) => {
     const CHART = `${TRAFFIC_CARD} canvas`;

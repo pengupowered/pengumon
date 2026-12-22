@@ -1,9 +1,10 @@
 """Incidents: the list, the post-mortem inspection of one, and the evidence dossier for an ISP complaint."""
 
 import asyncio
+import time
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from pengumon.incidents.inspector import inspect_incident as run_inspection
 from pengumon.clients.keys import client_key
@@ -18,7 +19,9 @@ from pengumon.incidents.model import Incident
 from pengumon.incidents.outage_read import with_outage_ids
 from pengumon.incidents.outages import Rules
 from pengumon.observability.telemetry import api_rate_limited
+from pengumon.large_answers import large_answer_turn
 from pengumon.reports.dossier import build_dossier
+from pengumon.reports.outages import outages_csv, own_restarts, repeat_findings, window_outages
 from pengumon.devices.preview import basic_snapshot, event_devices, from_request, is_basic, preview_config, viewer_registry
 from pengumon.security import rate_limit
 from pengumon.timeofday import viewer_zone
@@ -35,7 +38,7 @@ dossier_building = asyncio.Lock()
 RANGE_MAX = 5000
 
 
-@router.get("/incidents", response_model=List[Incident])
+@router.get("/incidents", response_model=List[Incident], dependencies=[Depends(large_answer_turn)])
 async def get_incidents(
     state: StateDep,
     limit: Optional[int] = Query(None, ge=1, le=RANGE_MAX,
@@ -91,7 +94,7 @@ async def count_incidents(
 
 
 # The inspector reads every probe sample around an incident, the dossier up to 720 hours of them: neither is free to repeat.
-@router.get("/incidents/{incident_id}/inspect", dependencies=[Depends(rate_limit("incident_inspect", 60, 60))])
+@router.get("/incidents/{incident_id}/inspect", dependencies=[Depends(rate_limit("incident_inspect", 60, 60)), Depends(large_answer_turn)])
 async def inspect_incident(incident_id: int, state: StateDep, request: Request):
     """Provides high-resolution post-mortem inspection data for an incident, with the device events around it and the
     router's traffic in the hours it covers (clients named as /clients names them for this request)."""
@@ -130,6 +133,21 @@ async def inspect_incident(incident_id: int, state: StateDep, request: Request):
     return out
 
 
+def _modem_ids(devices) -> set:
+    return {d.id for d in devices.offering(Capability.ACCESS_LINE)} if devices is not None else set()
+
+
+def _wan_id(devices) -> Optional[str]:
+    """The device whose WAN rates the finder of repeating times reads (as GET /api/repeats picks it)."""
+    wan = devices.primary(Capability.WAN_COUNTERS) if devices is not None else None
+    return wan.id if wan else None
+
+
+def _event_devices(request: Request, devices) -> Optional[set]:
+    """The devices whose stored events this browser is shown (None: all, when it previews nothing)."""
+    return event_devices(devices) if from_request(request).active and devices is not None else None
+
+
 @router.get("/incidents/dossier", dependencies=[Depends(rate_limit("dossier", 20, 60))])
 async def get_escalation_dossier(request: Request, state: StateDep, hours: int = Query(24, ge=1, le=720), tz: TzName = None,
                                  tz_offset_minutes: TzOffset = 0):
@@ -147,4 +165,24 @@ async def get_escalation_dossier(request: Request, state: StateDep, hours: int =
                                    traffic=traffic_source(devices, "generic"),
                                    ignoring=ignoring_ping_ids(state.prober), tz_name=tz,
                                    tz_offset_minutes=tz_offset_minutes,
-                                   event_devices=event_devices(devices) if preview.active and devices is not None else None)
+                                   event_devices=_event_devices(request, devices), modems=_modem_ids(devices),
+                                   wan_device=_wan_id(devices))
+
+
+@router.get("/incidents/dossier.csv", dependencies=[Depends(rate_limit("dossier_csv", 20, 60))], response_class=Response,
+            responses={200: {"content": {"text/csv": {}}}})
+async def get_dossier_csv(request: Request, state: StateDep, hours: int = Query(24, ge=1, le=720), tz: TzName = None,
+                          tz_offset_minutes: TzOffset = 0):
+    """The outages of the dossier's window as CSV, one row per outage (no device names or addresses)."""
+    require_repository(state)
+    now = time.time()
+    rules = Rules.from_config(state.config)
+    found = await window_outages(state.repository, state.config, now - hours * 3600, now)
+    devices = viewer_registry(state, request)  # a preview learns no restart of a device it does not show
+    since = min([now - hours * 3600, *(o.start for o in found)])
+    restarts = await own_restarts(state.repository, since, now, _modem_ids(devices), _event_devices(request, devices))
+    zone = viewer_zone(state.config, tz, tz_offset_minutes)[0]
+    findings = await repeat_findings(state.repository, zone, now, traffic_source(devices, "generic"), _wan_id(devices))
+    text = outages_csv(found, rules, zone, now, restarts, findings)
+    return Response(text, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="outages_{hours}h.csv"'})

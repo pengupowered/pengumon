@@ -178,3 +178,21 @@ async def test_31_days_stay_a_per_date_grid_and_the_endpoint_folds_longer_ones(a
         assert out.status_code == 200 and out.json()["fold"] == "weekday" and len(out.json()["sent"]) == 7
         assert (await ac.get("/api/report/loss-grid", params={"days": 3650})).status_code == 200
     await app_state.repository.close()
+
+
+async def test_the_loss_past_home_leaves_out_what_starts_at_the_router_or_gateway(tmp_path):
+    """A restart of the router loses everything behind it too: nothing of that hour is the provider's. An hour where only the
+    far hops lose is all theirs, and one with both keeps what is above the home's share. The fold adds up the same way."""
+    repo = await make_repo(tmp_path)
+    hours = {10: (30, 30, 30), 11: (0, 0, 20), 12: (0, 6, 16)}   # lost of 60 probes: router, gateway, isp
+    day = NOON - 86400 - 12 * 3600
+    for h, lost in hours.items():
+        await repo.insert_samples([sample(t, day + h * 3600 + i, i >= n) for t, n in zip(("router", "gw", "isp"), lost) for i in range(60)])
+    grid = await build_loss_grid(repo, 7, now=NOON, home=("router", "gw"))
+    row = grid["days"].index("2026-10-30")
+    assert [grid["lost"][row][h] for h in hours] == [90, 20, 22]
+    assert [grid["lost_past_home"][row][h] for h in hours] == [0, 20, 10]
+    folded = await build_loss_grid(repo, 90, now=NOON, home=("router", "gw"))
+    assert [folded["lost_past_home"][4][h] for h in hours] == [0, 20, 10]
+    assert [(await build_loss_grid(repo, 7, now=NOON))["lost_past_home"][row][h] for h in hours] == [90, 20, 22]
+    await repo.close()

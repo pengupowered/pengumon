@@ -39,9 +39,10 @@ function drawTrace(svg, values) {
 export default {
   mount(root, ctx) {
     const { el, mark, list, text } = ctx.kit;
-    const { notice, verdictLine, hopFields, extraChips } = ctx.std.parts;
+    const { notice, dayLine, verdictLine, hopFields, extraChips, labelFitter } = ctx.std.parts;
     const box = root.appendChild(el('div', 'sw-diag'));
     const verdict = verdictLine(box, 'sw'); // a lit sign
+    const day = dayLine(box);
 
     const banner = box.appendChild(el('div', 'path-banner sw-banner'));
     banner.setAttribute('role', 'status');
@@ -67,6 +68,7 @@ export default {
     // one hop: a tile (label and status on top, the reading, name and figures, the trace) with what its segment adds on
     // its edge
     const hops = hopFields('sw', 'sw-tile');
+    const fit = labelFitter();
     const refs = new WeakMap();
     const build = () => {
       const li = el('li', 'sw-cell');
@@ -93,6 +95,7 @@ export default {
     return {
       update(vm, prev = {}) {
         if (vm.verdict !== prev.verdict) verdict.update(vm.verdict);
+        if (vm.day !== prev.day) day.update(vm.day);
         if (vm.banner !== prev.banner) bannerPart.update(vm.banner);
         if (vm.path) {
           const p = vm.path;
@@ -101,6 +104,7 @@ export default {
             if (none.isConnected) none.remove();
             list(tiles, p.nodes, { key: (n) => n.key, render: build, sig: () => '' });
             p.nodes.forEach((n, i) => patch(tiles.children[i], n));
+            fit(tiles, p.nodes.map((n, i) => [tiles.children[i].querySelector('.sw-kind'), n]));
           }
           if (p.extras !== (prev.path && prev.path.extras)) extra.update(p.extras);
         }

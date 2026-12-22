@@ -28,13 +28,14 @@ from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from pengumon.engine.path_rules import ignoring_ping
-from pengumon.incidents.taxonomy import incident_cause, is_service_kind
+from pengumon.incidents.taxonomy import incident_cause, is_minor_kind, is_service_kind
 from pengumon.reports.common import (
     ReportWindow, config_targets, find_primary_failing_hop, material_loss_points,
 )
 from pengumon.reports.dossier import collect_dossier_facts
 from pengumon.reports.outages import gap_minutes, outages_of
 from pengumon.reports.queries import MinuteRow, episode_loss, incident_rows, minute_row_chunks
+from pengumon.reports.brief_losses import brief_loss_rows, loss_after_seconds, summarize_brief_losses
 from pengumon.reports.spikes import spike_rows, summarize_spikes, incident_after_seconds
 from pengumon.reports.repository_views import AiFindingsRepository
 
@@ -195,6 +196,7 @@ class IncidentFact:
     latency: Optional[Shape] = None   # where latency rises (latency_start), for an incident with no hop isolated
     latency_normal: List[str] = field(default_factory=list)   # the hops before that start, checked and normal
     peaks: Dict[str, float] = field(default_factory=dict)     # target id -> the episode's highest answered probe, ms
+    minor: bool = False               # one internet server or IPv6 only, while the rest answered: not the line's
 
 
 @dataclass
@@ -287,6 +289,8 @@ class PackFacts:
     outages: List[Dict[str, Any]] = field(default_factory=list)   # the window's outages, oldest first (incidents.outages)
     outage_gap_minutes: int = 0                         # incidents.group_gap_minutes: 0, every drop is its own outage
     spikes: Optional[Dict[str, Any]] = None             # the window's brief latency spikes (reports/spikes.py)
+    brief_losses: Optional[Dict[str, Any]] = None       # the window's brief losses (reports/brief_losses.py)
+    repeats: List[Dict[str, Any]] = field(default_factory=list)   # the times that repeat (reports/repeats.py), set by the build
 
 
 def category_of(target: Any) -> str:
@@ -701,8 +705,8 @@ def score(lost_for: float, shape: Shape, severity: str, rules: Rules = RULES, du
 
 
 def rank_incidents(incidents: Sequence[IncidentFact]) -> None:
-    """Sets `rank` (1 = most significant): not expected first, then the higher score, then the newer."""
-    ordered = sorted(incidents, key=lambda i: (i.expected, -i.score, -i.start))
+    """Sets `rank` (1 = most significant): not expected first (the minor ones after the real), then the higher score, then the newer."""
+    ordered = sorted(incidents, key=lambda i: (i.expected, i.minor, -i.score, -i.start))
     for n, inc in enumerate(ordered, 1):
         inc.rank = n
 
@@ -992,7 +996,8 @@ def _incident_facts(network: Sequence[Mapping[str, Any]], episodes: Mapping[Any,
             cause=cause, cause_code=r["cause_code"], severity=r["severity"], title=r["title"] or "",
             expected=bool(r["expected"]), load_pct=r["load_pct"], resolution=resolution, shape=shape, events=matched,
             confidence=level, confidence_reason=why, score=score(lost_for, shape, r["severity"], rules, duration),
-            latency=latency, latency_normal=normal_before, peaks=peaks.get(r["id"], {})))
+            latency=latency, latency_normal=normal_before, peaks=peaks.get(r["id"], {}),
+            minor=is_minor_kind(r["kind"])))
     rank_incidents(facts)
     return facts, spans
 
@@ -1051,15 +1056,17 @@ def _time_of_day_profile(order: Sequence[str], categories: Mapping[str, str], fo
 
 
 def _per_day(real: Sequence[IncidentFact], clock: LocalClock, start: float, end: float,
-             spikes: Sequence[Mapping[str, Any]] = ()) -> List[Dict[str, Any]]:
-    """Step 6, continued: the unexpected incidents, the minutes lost and the (unexpected) latency spikes on each local
-    day of the window."""
+             spikes: Sequence[Mapping[str, Any]] = (),
+             losses: Sequence[Mapping[str, Any]] = ()) -> List[Dict[str, Any]]:
+    """Step 6, continued: the unexpected incidents, the minutes lost, the (unexpected) latency spikes and the brief losses
+    on each local day of the window."""
     days = range(clock.day(start), clock.day(max(start, end - 1e-6)) + 1)
     spike_days = Counter(clock.day(r["start_time"]) for r in spikes if not r.get("expected"))
+    loss_days = Counter(clock.day(r["start_time"]) for r in losses)
     return [{"day": day_name(d),
              "incidents": sum(1 for i in real if clock.day(i.start) == d),
              "lost_minutes": round(sum(i.lost_for for i in real if clock.day(i.start) == d) / 60.0, 1),
-             "spikes": spike_days.get(d, 0)}
+             "spikes": spike_days.get(d, 0), "brief_losses": loss_days.get(d, 0)}
             for d in days]
 
 
@@ -1124,7 +1131,7 @@ async def collect_pack_facts(repository: "AiFindingsRepository", config, window:
     # 4. one fact per incident
     facts, spans = _incident_facts(network, episodes, peaks, normals, path, categories, ignoring, material,
                                    degraded_pct, all_events, kinds, sources, now, rules)
-    real = [i for i in facts if not i.expected]
+    real = [i for i in facts if not i.expected and not i.minor]
 
     # 5. caps, close-ups
     focus, listed, more, closeups = await _incident_listing(repository, facts, episodes, by_minute, order, categories,
@@ -1134,7 +1141,8 @@ async def collect_pack_facts(repository: "AiFindingsRepository", config, window:
     verdicts, coincided = _verdict_counts(real)
     profile = _time_of_day_profile(order, categories, folds, rules)
     spikes = await spike_rows(repository, start, end)
-    per_day = _per_day(real, clock, start, end, spikes)
+    losses = await brief_loss_rows(repository, start, end)
+    per_day = _per_day(real, clock, start, end, spikes, losses)
 
     # 7. the window's first elevated hop (the dossier's rule, device-free)
     dossier = await collect_dossier_facts(repository, config, dataclasses.replace(window, now=end),
@@ -1149,7 +1157,7 @@ async def collect_pack_facts(repository: "AiFindingsRepository", config, window:
         tz_offset_minutes=tz_offset_minutes, order=[h.target_id for h in hops], categories=categories,
         hops=hops, incidents=sorted(facts, key=lambda i: i.start), listed=listed, more=sorted(more.items()),
         closeups=closeups, patterns=patterns(real, end - start, clock, rules),
-        expected_count=len(facts) - len(real), service_count=len(raw) - len(network),
+        expected_count=sum(1 for i in facts if i.expected), service_count=len(raw) - len(network),
         lost_minutes=round(sum(i.lost_for for i in real) / 60.0, 1), verdicts=verdicts, coincided=dict(coincided),
         events=[{"code": e["code"], "at": e["at"]} for e in changes] + [{"code": "nodata", "at": a, "until": b} for a, b in gaps],
         changes=[{"kind": e["code"].split(".")[0], "at": e["at"]} for e in changes if start <= e["at"] <= end],
@@ -1163,4 +1171,5 @@ async def collect_pack_facts(repository: "AiFindingsRepository", config, window:
         load_codes=tuple(sorted(c for c, k in kinds.items() if "load" in getattr(k, "supports", ()))),
         tz=tz, outages=outages_of(network, config, now), outage_gap_minutes=gap_minutes(config),
         spikes=summarize_spikes(spikes, start, end, tz, incident_after_seconds(config)),
+        brief_losses=summarize_brief_losses(losses, start, end, tz, loss_after_seconds(config)),
     )

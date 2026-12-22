@@ -3,15 +3,25 @@
 
 import { localFormat } from '../../js/clock.js';
 import { formatDuration } from '../../js/format.js';
-import { CAUSE_SHORT } from '../../js/roles.js';
+import { CAUSE_SHORT, minorTitle } from '../../js/roles.js';
 
 // Where an incident's fault sat, as a word (js/path-api.js CAUSES, in the timeline's lane order).
 export const causeOf = (inc) => CAUSE_SHORT[inc.cause] || 'Other';
 
 export function levelOfIncident(inc) {
   if (inc.expected) return 'busy';
+  if (inc.minor) return 'minor';
   return inc.severity === 'critical' ? 'crit' : 'warn';
 }
+
+// The status word of an incident that is over.
+export function statusWord(inc) {
+  if (inc.expected) return 'Expected';
+  return inc.minor ? 'Minor' : inc.severity === 'critical' ? 'Outage' : 'Degraded';
+}
+
+// What the page calls an incident: the stored title, a minor one said plainly (js/roles.js).
+export const titleOf = (inc) => (inc.minor ? minorTitle(inc) : inc.title);
 
 // A span of an incident ("45s", "1m 05s", "2h 05m"): the fine shape of js/format.js formatDuration.
 export const incidentDuration = (seconds) => formatDuration(seconds, { fine: true });

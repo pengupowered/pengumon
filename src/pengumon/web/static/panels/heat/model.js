@@ -36,32 +36,44 @@ export function step(pct) {
   return pct <= 0 ? 0 : pct < 0.5 ? 1 : pct < 2 ? 2 : pct < 5 ? 3 : 4;
 }
 
-// The 4-hour window with the most lost probes, and on how many days it had loss: the sentence as text and as parts
-// (a part with `strong` is set in bold).
+// The 4-hour window with the most lost probes, and on how many days it had a real share of them: the sentence as text and
+// as parts (a part with `strong` is set in bold). It may be quoted to the provider, so it leaves out the loss that
+// started at the home's own router or gateway (lost_past_home), a day counts only with REAL_SHARE of an even day's part and
+// REAL_PROBES lost probes, and the advice to name it comes only for enough such days and a clear part of the loss.
+const REAL_SHARE = 0.5;
+const REAL_PROBES = 5;
+const NAME_DAYS = 3;
+const NAME_SHARE = 0.3; // (4 of 24 hours are 0.17 by chance)
 // (a folded answer's `days` is the count asked; a per-date grid's is the list of its dates)
 const spanDays = (grid) => (typeof grid.days === 'number' ? grid.days : grid.start !== undefined && grid.end !== undefined ? Math.round((grid.end - grid.start) / 86400) : grid.days.length);
 const folded = (grid) => grid.fold === 'weekday';
 
 function insight(grid) {
-  const lostByHour = Array.from({ length: 24 }, (_, h) => grid.lost.reduce((a, row) => a + (row[h] || 0), 0));
-  const total = lostByHour.reduce((a, b) => a + b, 0);
-  if (!total) return { text: `No packet loss in the last ${spanDays(grid)} days.`, parts: [{ text: `No packet loss in the last ${spanDays(grid)} days.` }] };
+  const say = (parts) => ({ text: parts.map((p) => p.text).join(''), parts });
+  const sum = (rows) => rows.reduce((a, row) => a + row.reduce((b, v) => b + (v || 0), 0), 0);
+  const all = sum(grid.lost);
+  if (!all) return say([{ text: `No packet loss in the last ${spanDays(grid)} days.` }]);
+  const lost = grid.lost_past_home || grid.lost;
+  const total = sum(lost);
+  if (total < REAL_PROBES && total < all) return say([{ text: `The packet loss of the last ${spanDays(grid)} days began at your own router or gateway, not at the provider.` }]);
+  const lostByHour = Array.from({ length: 24 }, (_, h) => lost.reduce((a, row) => a + (row[h] || 0), 0));
   let best = 0;
   let bestSum = -1;
   for (let h = 0; h < 24; h++) {
-    const sum = [0, 1, 2, 3].reduce((a, k) => a + lostByHour[(h + k) % 24], 0);
-    if (sum > bestSum) { bestSum = sum; best = h; }
+    const here = [0, 1, 2, 3].reduce((a, k) => a + lostByHour[(h + k) % 24], 0);
+    if (here > bestSum) { bestSum = here; best = h; }
   }
-  const days = grid.lost.filter((row) => [0, 1, 2, 3].some((k) => (row[(best + k) % 24] || 0) > 0)).length;
-  const share = Math.round((bestSum / total) * 100);
-  if (folded(grid)) { // (all the weekdays added up: the hours of the day the loss falls in, and the weekdays that have it)
-    const fparts = [{ text: '' }, { text: `${share}%`, strong: true }, { text: ' of the lost probes fall between ' }, { text: `${hh(best)} and ${hh(best + 4)}`, strong: true },
-      { text: `, on ${days} of 7 weekdays (by weekday and hour, last ${spanDays(grid)} days). Worth naming when you call the provider.` }];
-    return { text: fparts.map((p) => p.text).join(''), parts: fparts.slice(1) };
-  }
-  const parts = [{ text: '' }, { text: `${share}%`, strong: true }, { text: ' of the lost probes fall between ' }, { text: `${hh(best)} and ${hh(best + 4)}`, strong: true },
-    { text: `, on ${days} ${days === 1 ? 'day' : 'days'} in the last ${spanDays(grid)} days. Worth naming when you call the provider.` }];
-  return { text: parts.map((p) => p.text).join(''), parts: parts.slice(1) };
+  const real = Math.max(REAL_PROBES, (REAL_SHARE * bestSum) / lost.length);
+  const perDay = lost.map((row) => [0, 1, 2, 3].reduce((a, k) => a + (row[(best + k) % 24] || 0), 0));
+  const days = perDay.filter((n) => n >= real).length;
+  const single = Math.max(...perDay) > bestSum / 2; // (one bad day is no pattern)
+  const share = bestSum / total;
+  const what = total < all ? ' of the loss past your own router and gateway falls between ' : ' of the lost probes fall between ';
+  // (folded: all the weekdays added up, so the weekdays that have it)
+  const on = folded(grid) ? `on ${days} of 7 weekdays (by weekday and hour, last ${spanDays(grid)} days)` : `on ${days} ${days === 1 ? 'day' : 'days'} in the last ${spanDays(grid)} days`;
+  const advice = !days ? '' : days < NAME_DAYS || single ? ` ${single && days > 1 ? `Most of it came on one ${folded(grid) ? 'weekday' : 'day'}: no pattern.` : 'Too few days to call it a pattern.'}` : share >= NAME_SHARE ? ' Worth naming when you call the provider.' : '';
+  return say([{ text: `${Math.round(share * 100)}%`, strong: true }, { text: what }, { text: `${hh(best)} and ${hh(best + 4)}`, strong: true },
+    { text: `${days ? `, ${on}` : ', only a few on any day'}.${advice}` }]);
 }
 
 // One hour as the views draw it: { id, outside (not in the window: blank), future, q (0..4, null: no probes), label, tip, aria, start, end, lost, sent }.
@@ -120,17 +132,41 @@ export function fixture() {
 
 // Draws an answer.
 let shownGrid = null;
+let shownRange = ''; // the range that answer is of
+let failure = ''; // why the last refresh failed, while the card goes on showing an older answer
 function renderHeat(grid) {
   shownGrid = grid;
   if (card) card.update(present(grid, Date.now() / 1000));
 }
 
 async function load() {
+  const range = rangeId;
   try {
-    renderHeat(await getJson(`/api/report/loss-grid?days=${windowDays()}&${zoneParams()}`));
+    const grid = await getJson(`/api/report/loss-grid?days=${windowDays()}&${zoneParams()}`);
+    failure = '';
+    shownRange = range;
+    renderHeat(grid);
+    markMeta();
   } catch (e) {
+    if (shownGrid && shownRange === rangeId) { // a failed refresh keeps what is loaded
+      failure = `Could not refresh the loss grid: ${e.message}`;
+      markMeta();
+      return;
+    }
+    shownGrid = null;
+    failure = '';
+    markMeta();
     if (card) card.update({ state: 'error', error: `Could not load the loss grid: ${e.message}` });
   }
+}
+
+// The words in the header; while a refresh has failed they say that what is shown is out of date (the reason on hover).
+function markMeta() {
+  const meta = document.getElementById('heatMeta');
+  if (!meta) return;
+  const words = windowDays() >= FOLD_FROM_DAYS ? `by weekday and hour, ${windowDays()} days` : `loss by hour, ${windowDays()} days`;
+  meta.textContent = `${words}${failure ? ' · out of date' : ''}`;
+  meta.title = failure;
 }
 
 // The range control and the words in the header.
@@ -139,8 +175,7 @@ function markDays() {
   const list = options();
   if (!list.some((o) => o.id === rangeId)) rangeId = '7d'; // (a retention that no longer keeps the range)
   if (host) fillRangeSelect(host, { options: list, value: rangeId, action: 'setHeatDays', label: 'When it breaks window' });
-  const meta = document.getElementById('heatMeta');
-  if (meta) meta.textContent = windowDays() >= FOLD_FROM_DAYS ? `by weekday and hour, ${windowDays()} days` : `loss by hour, ${windowDays()} days`;
+  markMeta();
 }
 
 registerActions('change', {
@@ -148,6 +183,7 @@ registerActions('change', {
     if (el.value === rangeId || !options().some((o) => o.id === el.value)) return;
     rangeId = el.value;
     shownGrid = null; // (the old window's answer is not drawn again while the new one loads)
+    failure = '';
     markDays();
     load();
   }

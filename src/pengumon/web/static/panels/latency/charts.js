@@ -280,7 +280,7 @@ export function mountCharts(bus, section) {
   const shade = () => {
     incidents = listed.filter((i) => i.kind !== 'service_down').map((i) => ({
       start: i.start_time, end: i.end_time ?? Date.now() / 1000,
-      level: i.expected ? 'busy' : i.severity === 'critical' ? 'crit' : 'warn'
+      level: i.expected ? 'busy' : i.minor ? 'minor' : i.severity === 'critical' ? 'crit' : 'warn'
     }));
     renderCharts();
   };

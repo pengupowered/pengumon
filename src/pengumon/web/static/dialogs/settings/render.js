@@ -10,7 +10,7 @@ import { afterPreviewChange, hasRules, previewHtml, shown as previewShown } from
 import { applySearch, clearSearch } from './search.js';
 import { problemList, problemSummary } from './problems.js';
 import { fillOpenBoxes, resetEditing } from './secrets.js';
-import { aboutHtml, LIST_HEADING, sectionHtml } from './sections.js';
+import { aboutHtml, advancedGroups, LIST_HEADING, sectionHtml } from './sections.js';
 import { S, changeCount, hasProblems, listItems, listState, load, setList } from './store.js';
 import { fetchStorage } from './storage.js';
 import { savedAgo } from './versions.js';
@@ -23,12 +23,17 @@ export async function getJson(url) {
   return res.data;
 }
 
+// Opens the folds `el` is in (Advanced and its group), and `el` itself when it is one.
+export function openFolds(el) {
+  for (let fold = el.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
+}
+
 // Scrolls to a section and opens it (the jump menu, a link to #settings/<section>, a note that points at one).
 export function gotoSection(id) {
   clearSearch();
   const target = $(`set-sec-${id}`);
   if (!target) return;
-  if (target.tagName === 'DETAILS') target.open = true;
+  openFolds(target);
   target.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   $('settingsJump').value = id;
 }
@@ -47,10 +52,14 @@ export function renderAll({ keepOpen = false } = {}) {
   const top = body.scrollTop;
   const sections = [...S.schema.sections].sort((a, b) => a.order - b.order);
   if (!keepOpen) resetEditing();
+  // the parts of Advanced that are open stay open through a Save
+  const open = [...$('settingsSections').querySelectorAll('.set-adv[open], .set-fold[open]')].map((d) => d.id);
   $('settingsSections').innerHTML = sections.map(sectionHtml).join('') + aboutHtml();
-  const nav = [...sections.map((s) => [s.id, s.title]), ['about', 'About this install']];
-  $('settingsRail').innerHTML = nav.map(([id, title]) => `<button type="button" data-action="settingsGoto" data-arg="${escapeHtml(id)}">${escapeHtml(title)}</button>`).join('');
-  $('settingsJump').innerHTML = nav.map(([id, title]) => `<option value="${escapeHtml(id)}">${escapeHtml(title)}</option>`).join('');
+  open.forEach((id) => { const fold = $(id); if (fold) fold.open = true; });
+  // [id, title, whether it is a group of Advanced]
+  const nav = [...sections.flatMap((s) => [[s.id, s.title, false], ...(s.id === 'advanced' ? advancedGroups().map((g) => [g.id, g.title, true]) : [])]), ['about', 'About this install', false]];
+  $('settingsRail').innerHTML = nav.map(([id, title, sub]) => `<button type="button"${sub ? ' class="sub"' : ''} data-action="settingsGoto" data-arg="${escapeHtml(id)}">${escapeHtml(title)}</button>`).join('');
+  $('settingsJump').innerHTML = nav.map(([id, title, sub]) => `<option value="${escapeHtml(id)}">${sub ? 'Advanced: ' : ''}${escapeHtml(title)}</option>`).join('');
   mountLists();
   syncAccess();
   refreshRows();

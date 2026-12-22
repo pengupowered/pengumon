@@ -43,10 +43,12 @@ from pengumon.probe_interval import probing_cost
 from pengumon.state import AppState
 from pengumon.db.settings import SettingsConflict
 from pengumon.observability import grafana
+from pengumon.observability.telemetry import api_rate_limited
 from pengumon.security import can_edit, rate_limit, require_editor
 from pengumon.settings.env import env_value
 from pengumon.settings.manager import SecretsWriteFailed, SettingsInvalid, SettingsManager, _host
 from pengumon.settings.schema import build_schema
+from pengumon.yamlsafe import ImportBusy
 
 router = APIRouter(prefix="/api")
 
@@ -291,6 +293,9 @@ async def import_settings(request: Request, state: StateDep):
     text = (await request.body()).decode("utf-8", errors="replace")
     try:
         draft = await manager.import_yaml(text)
+    except ImportBusy as e:
+        api_rate_limited.add(1, {"bucket": "import_busy"})
+        raise HTTPException(status_code=429, detail=str(e), headers={"Retry-After": "5"}) from None
     except ValueError as e:
         return _error(422, str(e))
     return ImportDraft(**draft)

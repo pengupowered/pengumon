@@ -286,6 +286,9 @@ async def test_repository_kind_filters(repo):
     assert await repo.count_incidents() == 4
     assert await repo.count_network_incidents() == 2
     assert await repo.count_network_incidents(include_expected=False) == 1
+    await repo.create_incident(Incident(start_time=1.0, cause_code="target_specific_outage", title="t", description="d",
+                                        severity="warning", kind="server_outage"))
+    assert await repo.count_network_incidents(include_expected=False) == 1  # a minor one is not counted
     assert await repo.count_incidents(scope="service") == 2
 
 
@@ -366,7 +369,7 @@ async def test_api_services_shape(app_state, repo, tmp_path, monkeypatch):
     [svc] = res.json()
     assert set(svc) == {"id", "name", "description", "open_url", "check_url_display", "status", "since",
                         "last_checked", "last_ok", "latency_ms", "last_status_code", "consecutive_failures",
-                        "error", "incidents"}
+                        "error", "certificate", "incidents"}
     assert (svc["id"], svc["name"], svc["description"]) == ("app_a", "App A", "The A app")
     assert svc["open_url"] == "http://host.lan:9000/"
     assert svc["check_url_display"] == "127.0.0.1:9000/api/health"

@@ -35,10 +35,12 @@ export const RANGE_AXIS = { live: ["clock"], "15m": ["clock"], "1h": ["clock"], 
 export const labelKind = (t) => (/^\d{1,2}:\d{2}(:\d{2})?( ?[AP]M)?$/.test(t) ? "clock" : /^[A-Z][a-z]{2},? \d{4}$/.test(t) ? "month" : /^[A-Z][a-z]{2},? \d{1,2}$/.test(t) ? "date"
   : /^([A-Z][a-z]{2},? (\d{1,2},? )?)?\d{1,2}:\d{2}/.test(t) ? "datetime" : "other");
 
-// The bus step subscribes a function that throws on purpose; the bus logs it (and must go on). The second: the states
+// The bus step subscribes a function that throws on purpose; the bus logs it (and must go on), as the layout step's panel
+// that fails to start. The second: the states
 // steps refuse the socket on purpose.
 const KNOWN_CONSOLE_ERRORS = [/^bus: subscriber of "targets" threw: smoke-boom$/, /^WebSocket connection to .*\/ws-dead.* failed/,
-  /^The theme's effect could not be started: smoke-effect-boom$/]; // (the effects step makes an effect throw on purpose)
+  /^The theme's effect could not be started: smoke-effect-boom$/, // (the effects step makes an effect throw on purpose)
+  /^Panel "(heat|router)" failed to start/];
 
 export async function createContext({ base, outDir, variant }) {
   // PENGUMON_BROWSER=firefox: Firefox over WebDriver BiDi (see docs/testing.md); the default is Chromium over CDP.
@@ -65,6 +67,13 @@ export async function createContext({ base, outDir, variant }) {
     const picture = page.screenshot.bind(page);
     page.screenshot = async (opts = {}) => (opts.path ? null : picture(opts));
   }
+  // Hop details starts folded, and many steps read its rows: it is opened for them unless a step chose for itself or asks for
+  // the page as a new browser gets it (steps/matrix.mjs, smoke.hopsAsNew).
+  await page.evaluateOnNewDocument(() => {
+    try {
+      if (localStorage.getItem("pengumon.hops") === null && !sessionStorage.getItem("smoke.hopsAsNew")) localStorage.setItem("pengumon.hops", "open");
+    } catch { /* a page without storage */ }
+  });
   // A WebSocket stand-in passes the real messages through window.__smokeMutate (the states steps set it);
   // sessionStorage.smokeWs=dead makes the page's socket one that never connects.
   await page.evaluateOnNewDocument(() => {
@@ -207,12 +216,17 @@ export async function createContext({ base, outDir, variant }) {
   // (the page's live socket never lets the network go idle, so: a moment for the page to ask, the requests it asked for answered, a moment to draw)
   const settled = async () => { await frames(2); await answered(); await frames(3); };
 
-  // What a Chart.js chart shows: the labels of its x axis ticks, its datasets (name, number of points with a value) and its width.
+  // What a Chart.js chart shows: the labels of its x axis ticks, the narrowest space between two of them in px
+  // (null: the axis prints none), its datasets (name, number of points with a value) and its width.
   const chartAxis = (canvas) => page.evaluate((sel) => {
     const c = Chart.getChart(document.querySelector(sel));
     if (!c) return null;
     const has = (v) => v !== null && v !== undefined && !(typeof v === "object" && (v.y === null || v.y === undefined));
-    return { labels: (c.scales.x.ticks || []).map((t) => String(t.label)).filter((l) => l !== ""), // (a tick left blank because it repeats the one before is not shown)
+    const x = c.scales.x, pen = document.createElement("canvas").getContext("2d");
+    pen.font = Chart.helpers.toFont(x.options.ticks.font).string;
+    const spots = (x.ticks || []).map((t, k) => ({ at: x.getPixelForTick(k), half: pen.measureText(String(t.label)).width / 2 })).filter((t) => t.half);
+    const gap = !x.options.ticks.display ? null : x.labelRotation ? NaN : Math.min(...spots.slice(1).map((t, k) => t.at - t.half - spots[k].at - spots[k].half));
+    return { gap, labels: (x.ticks || []).map((t) => String(t.label)).filter((l) => l !== ""), // (a tick left blank because it repeats the one before is not shown)
       count: c.data.labels ? c.data.labels.length : 0, width: c.width,
       sets: c.data.datasets.map((d) => ({ label: String(d.label), n: (d.data || []).filter(has).length })) };
   }, canvas);
@@ -220,6 +234,8 @@ export async function createContext({ base, outDir, variant }) {
   // The first and last tick labels are of the kinds the range has (RANGE_AXIS); `kinds` overrides for a chart with its own words.
   const axisOk = (what, id, snap, kinds = RANGE_AXIS[id]) => {
     ok(`${what}: the axis has labels (${snap.labels.join(" | ")})`, snap.labels.length >= 2);
+    // (js/chart.js leaves 8 px; NaN: slanted labels, which no chart has)
+    if (snap.gap !== null) ok(`${what}: its labels keep apart (${Math.round(snap.gap)} px: ${snap.labels.join(" | ")})`, snap.gap >= 7.9);
     for (const l of [snap.labels[0], snap.labels[snap.labels.length - 1]]) ok(`${what}: "${l}" is one of ${kinds.join("/")}`, kinds.includes(labelKind(l)));
   };
   // Every range of the control at `host`, in turn (Live too when it has one, unless `skip`): choose it, wait for the page to be quiet, and
@@ -267,9 +283,11 @@ export async function createContext({ base, outDir, variant }) {
   };
   const pageReady = () => until((l) => /^Live/.test(document.getElementById("wsText")?.textContent ?? "") && document.querySelector(l), `${LINE} [data-action=openChannelsModal]`);
   // Puppeteer reloads the page when the mobile emulation switches on or off, so dialogs are opened after each switch.
-  const phone = async (fn) => {
+  // `look`: a theme worn meanwhile (WIDE_TYPE, the one whose labels are widest, for a look at the room they have).
+  const WIDE_TYPE = "amber-crt";
+  const phone = async (fn, look) => {
     await page.setViewport(PHONE);
-    try { await pageReady(); await fn(); } finally { await page.setViewport(DESKTOP); await pageReady(); }
+    try { await pageReady(); if (look) await pickLook(look); await fn(); } finally { await page.setViewport(DESKTOP); await pageReady(); if (look) await pickLook(""); }
   };
   // motion(fn): fn runs with the page's animations on (the runs default to reduced motion, see the browser's launch above)
   const MOTION = { name: "prefers-reduced-motion", value: "no-preference" };
@@ -487,7 +505,7 @@ export async function createContext({ base, outDir, variant }) {
     nextMessages, positionSettled, clickAt, chartLabels, hasChart, modalOpen, dialogKeys, tabStaysIn,
     layoutMounted, openLayout, pageReady, phone, noSideScroll, setTheme, pickMode, pickLook, flipMode, darkNow, stubFetch, youngData,
     dialogShot, shots, inspect, inspectNamed, canvasSig, inkedPixels, moduleUrl,
-    popoverText, openHelp, showCard, signIn, signInWithToken, resetPage, motion, MOTION,
+    popoverText, openHelp, showCard, signIn, signInWithToken, resetPage, motion, MOTION, WIDE_TYPE,
   };
   return ctx;
 }

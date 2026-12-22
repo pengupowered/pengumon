@@ -36,6 +36,29 @@ TOTAL_READ_TIMEOUTS = 3
 _DROPPED_HEADERS = (b"content-encoding", b"content-length", b"transfer-encoding")
 
 
+# The charsets a reply's Content-Type may choose. Everything else is read as UTF-8: the device (or whoever answers in its
+# place) picks the name, and some of Python's codecs cost far more than the size limit allows for (punycode is
+# quadratic: 256 KiB took 12 s on the event loop, where no timeout can stop it).
+_CHARSETS = frozenset({"utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "latin-1", "latin1", "iso-8859-15",
+                       *(f"{prefix}{page}" for prefix in ("windows-", "cp") for page in range(1250, 1259))})
+
+
+def text_encoding(headers: httpx.Headers) -> str:
+    """The charset the Content-Type names when it is one of the allowed ones, else UTF-8."""
+    charset = ""
+    for param in headers.get("content-type", "").split(";")[1:]:
+        key, _, value = param.partition("=")
+        if key.strip().lower() == "charset":
+            charset = value.strip().strip("\"'").lower()
+    return charset if charset in _CHARSETS else "utf-8"
+
+
+def decode_text(headers: httpx.Headers, body: bytes) -> str:
+    """A reply's body as text, in `text_encoding` with replacement characters for what does not decode. Every text of a
+    device's or another server's reply is made here (`DeviceHttp.request` sets its answers' encoding to the same)."""
+    return body.decode(text_encoding(headers), errors="replace")
+
+
 def total_deadline(timeout: Union[httpx.Timeout, float, None]) -> Optional[float]:
     """The most seconds a whole exchange may take for a client (or request) timeout: the connect timeout plus
     TOTAL_READ_TIMEOUTS read timeouts. None when the read timeout is off (a caller that wants no limit says so)."""
@@ -279,8 +302,10 @@ class DeviceHttp:
             truncated.append(body.truncated)
             # The body is decoded: the rebuilt answer carries no Content-Encoding (httpx would decode it again)
             headers = [(k, v) for k, v in response.headers.raw if k.lower() not in _DROPPED_HEADERS]
-            done.append(httpx.Response(response.status_code, headers=headers, content=content,
-                                       request=response.request, history=response.history))
+            answer = httpx.Response(response.status_code, headers=headers, content=content,
+                                    request=response.request, history=response.history)
+            answer.encoding = text_encoding(answer.headers)  # its .text must not pick a codec the device names
+            done.append(answer)
             return response.status_code, len(content)
 
         await self._exchange(method, path, send)

@@ -120,6 +120,12 @@
 :root[data-look="starship"] .panel > .panel-h .panel-m,
 :root[data-look="starship"] .panel > .panel-h > svg.i { color: var(--on-accent); }
 :root[data-look="starship"] .panel > .panel-h .panel-m { font-weight: var(--fw-semi); flex: 0 1 auto; }
+/* the device chips stand on the colored bar: cut out of it in the page's colors (their own pale ones cannot be read there) */
+:root[data-look="starship"] .panel > .panel-h .src-chip { background: var(--bg); color: var(--ink-1); border-color: var(--bg); }
+:root[data-look="starship"] .panel > .panel-h .src-chip svg.i { color: currentColor; }
+:root[data-look="starship"] .panel > .panel-h .src-chip.adds { color: var(--ink-2); border-color: var(--ink-2); }
+:root[data-look="starship"] .panel > .panel-h .src-chip:hover,
+:root[data-look="starship"] .panel > .panel-h .src-chip[aria-expanded="true"] { background: var(--ink-1); color: var(--bg); border-color: var(--ink-1); }
 /* the bar's tools: cut out of the bar, each a flat block one gap from the next; the card's menu the bar's blue end */
 :root[data-look="starship"] .panel > .panel-h .panel-tools {
   flex: none; align-self: stretch; align-items: stretch; gap: var(--ss-gap); margin-left: auto; padding-left: var(--ss-gap); background: var(--bg);

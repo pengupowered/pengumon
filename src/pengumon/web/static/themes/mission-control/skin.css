@@ -41,7 +41,8 @@
 :root[data-look="mission-control"] .panel[data-status="serious"] { --mc-st: var(--serious); }
 :root[data-look="mission-control"] .panel[data-status="crit"] { --mc-st: var(--crit); }
 :root[data-look="mission-control"] .panel[data-status="busy"] { --mc-st: var(--busy); }
-:root[data-look="mission-control"] .panel[data-status="unknown"] { --mc-st: var(--unknown); }
+:root[data-look="mission-control"] .panel[data-status="unknown"],
+:root[data-look="mission-control"] .panel[data-status="minor"] { --mc-st: var(--unknown); }
 :root[data-look="mission-control"] .panel[data-status]::before {
   left: -1px; right: -1px; top: -1px; height: var(--mc-band); opacity: 1;
   background: var(--mc-st, transparent); border-radius: var(--r-md) var(--r-md) 0 0;

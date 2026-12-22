@@ -21,7 +21,6 @@ GET /api/path/events        the path's events ("address_changed", "probe_changed
 GET /api/path/drift         the latest background route-change check; POST /api/path/drift/dismiss: seen
 """
 
-import asyncio
 from typing import Any, Dict, List, Literal, Optional
 
 import yaml
@@ -43,8 +42,10 @@ from pengumon.engine.path_preview import PreviewBusy
 from pengumon.engine.probe_rules import refused_address, socket_hop_problem
 from pengumon.models.hosts import validate_host
 from pengumon.models.probes import ProbeType, TargetConfig, probe_identity
+from pengumon.observability.telemetry import api_rate_limited
 from pengumon.security import can_edit, rate_limit, require_editor
-from pengumon.yamlsafe import IMPORT_MAX_BYTES, IMPORT_MAX_DEPTH, check_yaml_plain, load_plain  # noqa: F401
+from pengumon.yamlsafe import (IMPORT_MAX_BYTES, IMPORT_MAX_DEPTH, ImportBusy, check_yaml_plain,  # noqa: F401
+                              load_plain, read_one_at_a_time)
 
 router = APIRouter(prefix="/api")
 
@@ -338,12 +339,15 @@ async def import_path(request: Request, state: StateDep):
     manager = _manager(state)
     try:
         text = (await request.body()).decode("utf-8", errors="replace")
-        targets = await asyncio.to_thread(read_import, text)
+        targets = await read_one_at_a_time(read_import, text)
         devices = {d.id for d in manager.config.devices}
         for t in targets:  # a device of the install the file came from: not linked here
             if t.device_id not in devices:
                 t.device_id = None
         manager.check(targets)
+    except ImportBusy as e:
+        api_rate_limited.add(1, {"bucket": "import_busy"})
+        raise HTTPException(status_code=429, detail=str(e), headers={"Retry-After": "5"}) from None
     except ValidationError as e:
         detail = e.errors(include_url=False, include_context=False, include_input=False)
         raise HTTPException(status_code=422, detail=jsonable_encoder(detail)) from None

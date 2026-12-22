@@ -13,9 +13,11 @@ import { localFormat, nextMidnight, zoneOffsetMs } from '../../js/clock.js';
 import { numText } from '../../js/escape.js';
 import { CAUSES, CAUSE_SHORT } from '../../js/roles.js';
 import { CAP, hasMore, isLoading, loadAll, loadMore, loadSince, loadedOutages, oldestLoaded, totalCounts } from './list.js';
-import { causeOf, durationOf, incidentDuration, levelOfIncident, whenText } from './incidents.js';
+import { causeOf, durationOf, incidentDuration, levelOfIncident, statusWord, titleOf, whenText } from './incidents.js';
 import { settingsValues, val } from '../../js/settings-values.js';
-import { bindSpikes, loadSpikes, present as presentSpikes, spikeData } from './spikes.js';
+import { bindSpikes, briefData, loadSpikes, present as presentSpikes, presentBrief, spikeData } from './spikes.js';
+import { bindRepeats, hideRepeats, loadRepeats, nameOf, present as presentRepeats, repeatData, repeatOf } from './repeats.js';
+import { toast } from '../../js/chrome.js';
 import standard from './view.js';
 import { everyWhileVisible } from '../../js/timers.js';
 import { fillRangeSelect, onRetentionChange, rangeOptions, retentionDays } from '../../js/ranges.js';
@@ -32,9 +34,10 @@ let showExpectedIncidents = false;
 const openOutages = new Set(); // outage ids whose drops are listed (state that survives a theme switch)
 let timelineRange = '7d'; // the timeline's window (the range control in the card's header: js/ranges.js)
 const options = () => rangeOptions({ days: retentionDays('incidents'), min: '7d' });
-let incidentWindow = null; // {start, end, label, lost, sent}: only the incidents overlapping this time (showIncidentWindow)
+let incidentWindow = null; // {start, end, label, lost, sent}: only the incidents overlapping this time (showIncidentWindow);
+// with `ids` (a Set): only these incidents, the ones of a time that repeats (showRepeat)
 
-const overlaps = (inc, win) => inc.start_time < win.end && (inc.end_time ?? Date.now() / 1000) > win.start;
+const overlaps = (inc, win) => (win.ids ? win.ids.has(inc.id) : inc.start_time < win.end && (inc.end_time ?? Date.now() / 1000) > win.start);
 
 // ---------- the view model ----------
 
@@ -84,13 +87,13 @@ function timeline(visible, win, nowMs, days = 7) {
   if (!list.length) return null;
   const span = end - start;
   const marks = dayMarks(start, end);
-  const shownWin = win && win.end > start ? win : null;
+  const shownWin = win && !win.ids && win.end > start ? win : null;
   return {
     lanes: CAUSES.filter(([key]) => list.some((i) => (i.cause || 'unknown') === key)).map(([key, word]) => ({
       key, word,
       bars: list.filter((i) => (i.cause || 'unknown') === key).map((i) => {
         const active = i.duration_seconds === null || i.duration_seconds === undefined;
-        const label = `${i.title} · ${whenText(i.start_time)} · ${active ? 'ongoing' : durationOf(i).long}${i.expected ? ' · expected' : ''}`;
+        const label = `${titleOf(i)} · ${whenText(i.start_time)} · ${active ? 'ongoing' : durationOf(i).long}${i.expected ? ' · expected' : ''}`;
         return { id: i.id, level: levelOfIncident(i), expected: !!i.expected, ongoing: active,
           left: ((Math.max(start, i.start_time) - start) / span) * 100, width: Math.max(0.45, (((i.end_time ?? now) - Math.max(start, i.start_time)) / span) * 100),
           tip: label, aria: label.replace(/ · /g, ', ') };
@@ -107,6 +110,7 @@ function timeline(visible, win, nowMs, days = 7) {
 // then, nothing lost, or loss too small or brief to open one. `lost` / `sent` come from an hour of When it breaks,
 // `state` from an Uptime block (that one target's block); either may be missing.
 function emptyWindowText(s, win) {
+  if (win.ids) return s.loading ? ['Loading', 'Looking for older incidents.'] : ['Older than the list', 'These incidents are not among the loaded ones.'];
   const hidden = s.showExpected ? 0 : s.all.filter((inc) => inc.expected && overlaps(inc, win)).length;
   if (hidden) return ['Only busy-line events here', `${hidden === 1 ? 'One incident' : `${hidden} incidents`} in this time ${hidden === 1 ? 'was' : 'were'} explained by a busy line. Show expected to list ${hidden === 1 ? 'it' : 'them'}.`];
   if (s.loading && s.more && win.start < (s.oldest ?? Infinity)) return ['Loading', 'Looking for older incidents.'];
@@ -116,24 +120,28 @@ function emptyWindowText(s, win) {
   if (win.sent > 0 && win.lost === 0) return ['Nothing failed in this time', `All ${win.sent.toLocaleString()} probes answered and no incident was open.`];
   if (win.state === 'ok') return ['Nothing failed in this time', 'No incident was open, and this target lost no probes.'];
   const lost = win.lost ? `${win.lost.toLocaleString()} of ${win.sent.toLocaleString()} probes were lost, ` : 'The probes lost here were ';
-  return ['No incident in this time', `${lost}too few or too brief to count as an incident (short drops are still in the loss figures).`];
+  return ['No incident in this time', `${lost}too few or too brief to count as an incident (they are in the loss figures, and short drops in the brief losses).`];
 }
 
-// One incident as the views draw it.
-function row(inc) {
+// The tag of an incident that belongs to a time that repeats (repeats.js): null for any other.
+const repeatTag = (sentence) => (sentence ? { text: 'repeats', title: sentence } : null);
+
+// One incident as the views draw it (`repeats`: repeatOf()).
+function row(inc, repeats) {
   const level = levelOfIncident(inc);
   const active = inc.duration_seconds === null || inc.duration_seconds === undefined;
   const dur = durationOf(inc);
   return {
     id: inc.id,
     expected: !!inc.expected,
-    title: inc.title,
+    title: titleOf(inc),
     status: active ? { level, word: 'Ongoing', icon: STATUS[level].icon, quiet: false }
-      : { level, word: inc.expected ? 'Expected' : level === 'crit' ? 'Outage' : 'Degraded', icon: STATUS[level].icon, quiet: true },
+      : { level, word: statusWord(inc), icon: STATUS[level].icon, quiet: true },
     when: { text: whenText(inc.start_time), title: localFormat(inc.start_time * 1000, { dateStyle: 'short', timeStyle: 'medium' }) },
     duration: { text: dur.text, title: dur.title, lost: dur.lost },
     cause: causeOf(inc),
-    open: { action: 'inspectIncident', arg: inc.id, label: `${inc.title}: open the details` }
+    repeats: repeatTag(repeats.get(inc.id)),
+    open: { action: 'inspectIncident', arg: inc.id, label: `${titleOf(inc)}: open the details` }
   };
 }
 
@@ -142,7 +150,7 @@ const spanText = (seconds) => (seconds < 60 ? `${Math.round(seconds)} s` : secon
 
 // One outage of 2 or more drops as the views draw it: the incident row's fields, a summary line, the label when it is set
 // and the control that lists its drops (the rows after it, `drops`, are in the view model only while it is open).
-function outageRow(o, members, complete, maintenance) {
+function outageRow(o, members, complete, maintenance, repeats) {
   const level = o.severity === 'critical' ? 'crit' : 'warn';
   const open = openOutages.has(o.id);
   const down = o.down_seconds > 0 ? ` · down ${spanText(o.down_seconds)}` : '';
@@ -163,10 +171,11 @@ function outageRow(o, members, complete, maintenance) {
     state: stateNote,
     maintenance: o.likely_maintenance ? { text: 'likely maintenance',
       title: `Started between ${maintenance.start} and ${maintenance.end} at the provider: often planned work. Only a label: the downtime counts in full.` } : null,
+    repeats: repeatTag(members.map((m) => repeats.get(m.id)).find(Boolean)),
     toggle: { action: 'toggleOutage', arg: o.id, expanded: open,
       label: `${o.title}: ${open ? 'hide' : 'show'} its ${o.drops} drops` },
     open: { action: 'toggleOutage', arg: o.id, label: `${o.title}: ${open ? 'hide' : 'show'} its ${o.drops} drops` },
-    drops: open ? members.map((m) => ({ ...row(m), kind: 'drop' })) : []
+    drops: open ? members.map((m) => ({ ...row(m, repeats), kind: 'drop' })) : []
   };
 }
 
@@ -177,13 +186,14 @@ function outageRow(o, members, complete, maintenance) {
 function buildRows(s, visible, matches, maintenance) {
   const groups = new Map();
   (s.outages || []).filter((o) => o.drops >= 2).forEach((o) => o.incident_ids.forEach((id) => groups.set(id, o)));
+  const repeats = repeatOf(s.repeats);
   const byId = new Map(s.all.map((inc) => [inc.id, inc]));
   const seen = new Set();
   const found = [];
   visible.forEach((inc) => {
     const o = groups.get(inc.id);
     if (!o) {
-      if (matches(inc)) found.push({ at: inc.start_time, row: () => row(inc) });
+      if (matches(inc)) found.push({ at: inc.start_time, row: () => row(inc, repeats) });
       return;
     }
     if (seen.has(o.id)) return;
@@ -191,7 +201,7 @@ function buildRows(s, visible, matches, maintenance) {
     const members = o.incident_ids.map((id) => byId.get(id)).filter(Boolean);
     const complete = members.length === o.incident_ids.length;
     if (!complete && s.more) return;
-    if (members.some(matches)) found.push({ at: o.start_time, row: () => outageRow(o, members, complete, maintenance) });
+    if (members.some(matches)) found.push({ at: o.start_time, row: () => outageRow(o, members, complete, maintenance, repeats) });
   });
   return found.sort((a, b) => b.at - a.at);
 }
@@ -207,6 +217,7 @@ export function present(s, nowMs) {
     if (s.window && !overlaps(inc, s.window)) return false;
     return !s.query || (inc.title && inc.title.toLowerCase().includes(s.query))
       || (inc.description && inc.description.toLowerCase().includes(s.query))
+      || (inc.minor && `minor ${titleOf(inc)}`.toLowerCase().includes(s.query))
       || (inc.severity && inc.severity.toLowerCase().includes(s.query))
       || (inc.cause_code && inc.cause_code.toLowerCase().includes(s.query));
   };
@@ -248,6 +259,8 @@ export function present(s, nowMs) {
   return {
     timeline: timeline(visible, s.window, nowMs, s.timelineDays || 7),
     spikes: presentSpikes(s.spikes),
+    brief: presentBrief(s.brief),
+    repeats: presentRepeats(s.repeats, nowMs),
     window: s.window ? { label: s.window.label, found: windowIncidents === 1 ? '1 incident' : `${windowIncidents} incidents`,
       clear: { action: 'clearIncidentWindow', label: 'Show all', icon: 'close' } } : null,
     list: { rows, empty },
@@ -288,12 +301,16 @@ export function fixture() {
     cause_code: 'access_line_drop', likely_maintenance: true, incident_ids: [11, 12, 13] }];
   openOutages.add(11);
   const win = { start: now - 4 * 3600, end: now, label: 'Example hour', lost: 3, sent: 60 };
-  // five days of spikes, the first cut by the range, one day with none
+  // five days of spikes and brief losses, the first cut by the range, one day with none
   const day = (k, count, hours = 24, partial = false) => ({ day: `2026-01-0${k}`, start: 0, end: 0, partial, hours, count });
   const spikes = { window_start: now - 4.5 * DAY, window_end: now, incident_after_seconds: 120, count: 9, expected: 1,
     by_stage: [{ stage: 'isp', count: 6 }, { stage: 'router', count: 3 }], days: [day(1, 2, 12, true), day(2, 4), day(3, 0), day(4, 1), day(5, 2, 9, true)] };
-  const vm = present({ all, query: '', pageSize: 10, page: 1, showExpected: true, window: win, totals: null, more: false, loading: false, oldest: null,
-    outages, spikes, maintenance: { start: '00:00', end: '06:00' } }, now * 1000);
+  const repeats = [{ id: '292-2', time: '04:52', rhythm: 'every second day', text: 'a short loss while a device at home (Example speaker) uploads and downloads heavily; probably not your provider.',
+    seen_text: 'Seen 9 of the last 9 expected days', last_at: now - 3600 * 2, incident_ids: [2, 12], brief_losses: 7, hidden: false },
+  { id: '700-1', time: '11:40', rhythm: 'every day', text: 'a short loss. The cause is not known.', seen_text: 'Seen 12 of the last 13 expected days', last_at: now, incident_ids: [], brief_losses: 12, hidden: true }];
+  const vm = present({ all, repeats, query: '', pageSize: 10, page: 1, showExpected: true, window: win, totals: null, more: false, loading: false, oldest: null,
+    outages, spikes, brief: { ...spikes, incident_after_seconds: 15, count: 4, during_burst: 1, days: [day(1, 1, 12, true), day(2, 0), day(3, 2), day(4, 0), day(5, 1, 9, true)].map((d, k) => ({ ...d, during_burst: k === 2 ? 1 : 0 })) },
+    maintenance: { start: '00:00', end: '06:00' } }, now * 1000);
   openOutages.delete(11);
   return vm;
 }
@@ -303,7 +320,7 @@ export function fixture() {
 function state() {
   return { all: allRawIncidents, query: incidentSearchQuery, pageSize: incidentPageSize, page: incidentCurrentPage, showExpected: showExpectedIncidents,
     window: incidentWindow, timelineDays: timelineDays(), timelineRange, totals: totalCounts(), more: hasMore(), loading: isLoading(), oldest: oldestLoaded(),
-    outages: loadedOutages(), spikes: spikeData(spikeHours()), maintenance: { start: val(settingsValues(), 'incidents.maintenance_start', '00:00'), end: val(settingsValues(), 'incidents.maintenance_end', '06:00') } };
+    outages: loadedOutages(), spikes: spikeData(spikeHours()), brief: briefData(spikeHours()), repeats: repeatData(), maintenance: { start: val(settingsValues(), 'incidents.maintenance_start', '00:00'), end: val(settingsValues(), 'incidents.maintenance_end', '06:00') } };
 }
 
 // Draws the card and its frame from the state now.
@@ -336,8 +353,9 @@ export function initIncidentsCard(section) {
   card = createCard({ panel: 'incidents', root, standard, fixture });
   markRange();
   bindSpikes(render);
+  bindRepeats(render);
   onRetentionChange(() => { markRange(); render(); loadSince(loadStart()); reloadSpikes(); });
-  document.addEventListener('zonechange', () => { render(); reloadSpikes(); }); // the times, the timeline's days and the spike bars are on the page's clock
+  document.addEventListener('zonechange', () => { render(); reloadSpikes(); loadRepeats(true); }); // the times, the timeline's days, the spike bars and the repeating times are on the page's clock
   everyWhileVisible(render, 60000); // the timeline's "now", ongoing bars and "Today 14:02" labels move with the clock
 }
 
@@ -425,6 +443,29 @@ function showIncidentWindow(win) {
   } else reveal();
 }
 
+// "Show the 9": only the incidents of this repeating time, loaded back to its first one, under the bar that says so.
+function showRepeat(id) {
+  const r = repeatData().find((x) => x.id === id);
+  if (!r) return;
+  incidentWindow = { start: r.first_at, end: r.last_at, label: `“${nameOf(r)}”`, ids: new Set(r.incident_ids) };
+  incidentCurrentPage = 1;
+  render();
+  loadSince(r.first_at - 1);
+  root.querySelector('[data-role="window"]')?.focus({ preventScroll: true });
+}
+
+// "Hide this" and "Show" of the repeating times; the button pressed goes away, so the focus moves to its counterpart.
+async function setRepeatsHidden(ids, hidden) {
+  try {
+    await hideRepeats(ids, hidden);
+  } catch (err) {
+    toast(`Could not ${hidden ? 'hide' : 'show'} it: ${err.message}`);
+    return;
+  }
+  if (hidden && incidentWindow?.ids) showIncidentWindow(null);
+  root.querySelector(`[data-action="${hidden ? 'unhideRepeats' : 'hideRepeat'}"]`)?.focus({ preventScroll: true });
+}
+
 let searchTimer = null;
 function handleIncidentSearch(query) {
   incidentSearchQuery = (query || '').trim().toLowerCase();
@@ -478,7 +519,10 @@ registerActions('click', {
     label: el.dataset.label, state: el.dataset.state, ...count(el, 'lost'), ...count(el, 'sent') }),
   clearIncidentWindow: () => showIncidentWindow(null),
   toggleExpectedIncidents: () => toggleExpectedIncidents(),
-  toggleOutage: (el) => toggleOutage(Number(el.dataset.arg))
+  toggleOutage: (el) => toggleOutage(Number(el.dataset.arg)),
+  showRepeat: (el) => showRepeat(el.dataset.arg),
+  hideRepeat: (el) => setRepeatsHidden([el.dataset.arg], true),
+  unhideRepeats: () => setRepeatsHidden(repeatData().filter((r) => r.hidden).map((r) => r.id), false)
 });
 registerActions('input', {
   handleIncidentSearch: (el) => handleIncidentSearch(el.value)

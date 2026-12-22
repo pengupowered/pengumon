@@ -16,7 +16,7 @@ import json
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set
 
-from pengumon.capabilities import Client, ClientsReading, MeshReading
+from pengumon.capabilities import Client, ClientsReading, MeshReading, maker_name
 from pengumon.clients.alert_queue import DeviceAlertQueue
 from pengumon.clients.keys import client_key, mac_suffix
 from pengumon.clients.names import ClientNames
@@ -69,7 +69,7 @@ class SeenDevices:
         self._repository = repository
         self._notifier = notifier
         # The one owner of "pending": a device's alert is pending while it is in `_queue` and its row says
-        # `alert_pending`; `_enqueue` and `_unqueue` (and alerts_sent / alerts_dropped) change both together.
+        # `alert_pending` (the row says so until a channel took the alert); `_enqueue` and `_unqueue` (and alerts_sent / alerts_dropped) change both together.
         self._queue = queue if queue is not None else DeviceAlertQueue()
         self._queue.bind(self.alert_full, self.given_names, self.alerts_sent, self.alerts_dropped)
         self._config = config
@@ -101,6 +101,7 @@ class SeenDevices:
             return
         pending: List[SeenDevice] = []
         for row in await self._repository.get_seen_devices():
+            row.maker = maker_name(row.maker)  # (rows written before DHCP client strings were left out)
             self._rows[row.key] = row
             if row.last_seen is not None:
                 self._stored_last_seen[row.key] = row.last_seen
@@ -190,7 +191,8 @@ class SeenDevices:
             self._notifier.cancel_devices_new()
 
     def alerts_sent(self, keys: Iterable[str], at: float) -> None:
-        """The notifier handed the alert to the channels. (With no channel left it calls alerts_dropped instead.)"""
+        """A channel took the alert. Until then the rows stay pending, so a restart queues the devices again. (With no
+        channel left, or none that takes it, the notifier calls alerts_dropped instead.)"""
         rows = []
         for key in keys:
             self._queue.discard(key)
@@ -201,7 +203,7 @@ class SeenDevices:
         self._store_later(rows)
 
     def alerts_dropped(self, keys: Iterable[str]) -> None:
-        """The notifier will not send the alert (switched off while it waited)."""
+        """The notifier will not send the alert (switched off while it waited, refused or too old)."""
         rows = []
         for key in keys:
             self._queue.discard(key)

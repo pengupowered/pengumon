@@ -786,7 +786,7 @@ def test_the_json_interface_table_takes_only_counters(dev, expected):
 @pytest.mark.parametrize("charset", ["idna", "rot13", "base64", "no-such-charset", "utf-8"])
 def test_a_charset_that_is_no_text_encoding_falls_back_to_utf8(charset):
     headers = httpx.Headers({"content-type": f"text/html; charset={charset}"})
-    assert asuswrt._decode(headers, "caf\u00e9".encode("utf-8")) == "caf\u00e9"
+    assert asuswrt.decode_text(headers, "caf\u00e9".encode("utf-8")) == "caf\u00e9"
 
 
 def test_numbers_too_long_for_a_counter_and_deep_nesting_are_no_value_not_an_error():

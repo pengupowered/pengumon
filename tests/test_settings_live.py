@@ -125,6 +125,7 @@ VALUES = {
     "classifier.consecutive_failures_for_latency_incident": (12, classifier(
         "consecutive_failures_for_latency_incident")),
     "classifier.consecutive_successes_for_recovery": (4, classifier("consecutive_successes_for_recovery")),
+    "classifier.loss_incident_after_seconds": (30, classifier("loss_incident_after_seconds")),
     "classifier.latency_incident_after_seconds": (300, classifier("latency_incident_after_seconds")),
     "classifier.local_latency_spike_threshold_ms": (30, classifier("local_latency_spike_threshold_ms")),
     "classifier.gateway_latency_spike_threshold_ms": (40, classifier("gateway_latency_spike_threshold_ms")),

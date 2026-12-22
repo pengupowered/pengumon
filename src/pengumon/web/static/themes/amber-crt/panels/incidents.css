@@ -60,6 +60,10 @@
   :root[data-look="amber-crt"] [data-panel="incidents"] .ac-stt { grid-area: st; } :root[data-look="amber-crt"] [data-panel="incidents"] .ac-what, :root[data-look="amber-crt"] [data-panel="incidents"] .ac-wcell { grid-area: what; } :root[data-look="amber-crt"] [data-panel="incidents"] .ac-dur { grid-area: dur; } :root[data-look="amber-crt"] [data-panel="incidents"] .ac-when { grid-area: when; } :root[data-look="amber-crt"] [data-panel="incidents"] .ac-cause { grid-area: cause; }
 }
 
+/* the times that repeat: the same frame */
+:root[data-look="amber-crt"] [data-panel="incidents"] .ac-repeats { margin: 0; font-family: var(--mono); }
+:root[data-look="amber-crt"] [data-panel="incidents"] .ac-repeats .rep { border: 1px dashed var(--line-strong); border-radius: var(--r-xs); background: none; }
+
 /* the latency spikes: the standard block as a dashed terminal frame, square bars */
 :root[data-look="amber-crt"] [data-panel="incidents"] .ac-spikes { border: 1px dashed var(--line-strong); border-radius: var(--r-xs); background: none; margin: 0; font-family: var(--mono); }
 :root[data-look="amber-crt"] [data-panel="incidents"] .ac-spikes .sp-day i { border-radius: 0; opacity: 1; }

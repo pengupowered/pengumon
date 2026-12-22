@@ -1,6 +1,7 @@
 """pengumon.paths: where the files live and which address the server listens on."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -124,12 +125,20 @@ def test_server_section_is_read_from_the_file(tmp_path):
     assert load_server_config(str(tmp_path / "absent.yaml")).host == "127.0.0.1"
 
 
+def _recorder(calls):
+    """A server class that notes the options main() gives it instead of serving."""
+    def server(app, limits, **options):
+        calls.append({**options, "limits": limits})
+        return SimpleNamespace(run=lambda: None, started=True)
+    return server
+
+
 def test_main_listens_where_the_paths_say(tmp_path, monkeypatch):
     from pengumon import main as app_main
     cfg = tmp_path / "c.yaml"
     cfg.write_text("server:\n  host: 192.0.2.9\n  port: 9002\n")
     calls = []
-    monkeypatch.setattr(app_main.uvicorn, "run", lambda *a, **k: calls.append(k))
+    monkeypatch.setattr(app_main, "GuardedServer", _recorder(calls))
     monkeypatch.setattr(app_main, "setup_logging", lambda: None)
     monkeypatch.setenv("PENGUMON_CONFIG", str(cfg))
     monkeypatch.delenv("PENGUMON_HOST", raising=False)
@@ -154,8 +163,9 @@ def test_module_level_secret_and_session_paths_come_from_paths():
 def test_main_caps_the_size_of_a_websocket_message(tmp_path, monkeypatch):
     from pengumon import main as app_main
     calls = []
-    monkeypatch.setattr(app_main.uvicorn, "run", lambda *a, **k: calls.append(k))
+    monkeypatch.setattr(app_main, "GuardedServer", _recorder(calls))
     monkeypatch.setattr(app_main, "setup_logging", lambda: None)
     monkeypatch.setenv("PENGUMON_DATA", str(tmp_path / "nothing-here"))
     app_main.main()
     assert calls[-1]["ws_max_size"] == 4096
+    assert calls[-1]["limits"].held_per_address >= 2 * app_main.security_config.max_body_bytes

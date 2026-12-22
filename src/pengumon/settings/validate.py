@@ -8,7 +8,6 @@ live config, the environment, the secret slots) and returns a `Validation` that 
 
 import asyncio
 import copy
-import hmac
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
@@ -34,6 +33,7 @@ from pengumon.web.settings import theme_warnings
 SECRET_MAX_CHARS = 4096
 _log = get_logger("pengumon.settings")
 RETENTION_WARN_DAYS = 7
+MOVES_NEED_PASSWORD = "needs the current password: it changes where a password or the alerts are sent"
 
 
 @dataclass
@@ -76,6 +76,9 @@ class Validation:
     confirmed: Set[str] = field(default_factory=set)
     detail: Optional[str] = None  # the refusal's sentence when it is not the usual one (a stale address: 409)
     locked: Set[str] = field(default_factory=set)  # slots the wrong-guess lock held back (429; nothing compared)
+    # ConfirmGuard keys of the saved secrets typed with another value: guesses, unless the current password comes with
+    # the save (SettingsManager.apply counts them)
+    guessed: Set[str] = field(default_factory=set)
     status: int = 422
     config: Optional[AppConfig] = None  # the candidate as a config, when it is one
     # what the save changes that needs the current password while one is in force (SettingsManager.places_moved)
@@ -84,6 +87,16 @@ class Validation:
     @property
     def ok(self) -> bool:
         return not self.errors
+
+    def refuse_locked(self, slot: str, password_set: bool) -> None:
+        """Refuses the value typed for `slot`: the wrong-guess lock holds it back, and nothing was compared."""
+        self.detail, self.status = binding.too_many_wrong(password_set), 429
+        self.errors.append({"where": f"secrets.{slot}", "message": self.detail})
+        self.locked.add(slot)
+
+    def needs_password(self, where: str, what: str) -> None:
+        """Adds a move: `what` the save does that the current password must confirm (api/access.py asks for it)."""
+        self.moves.append({"where": where, "message": f"{what} {MOVES_NEED_PASSWORD}"})
 
 
 # --- validating a change -------------------------------------------------------------------------------------------
@@ -153,17 +166,14 @@ def _check_secrets(ctx: ValidationContext, secrets: Mapping[str, str], document:
                 if not ctx.compare_confirmations:
                     continue  # (checked at Save: validation answers no guesses)
                 key = ctx.source_key(slot) or slot
-                if binding.CONFIRM_GUARD.locked(key) and not ctx.owner_confirmed:
-                    out.detail = binding.too_many_wrong(ctx.token_set())
-                    out.errors.append({"where": where, "message": out.detail})
-                    out.locked.add(slot)
-                    out.status = 429
+                verdict = binding.CONFIRM_GUARD.check(key, given, known, owner=ctx.owner_confirmed, log=_log)
+                if verdict == binding.LOCKED:
+                    out.refuse_locked(slot, ctx.token_set())
                     continue
-                if hmac.compare_digest(given.encode("utf-8"), known.encode("utf-8")):
+                if verdict == binding.SAME:
                     out.confirmed.add(slot)
                     out.slots.add(slot)
                     continue
-                binding.CONFIRM_GUARD.wrong(key, _log)
             out.errors.append({"where": where, "message": (
                 f"not the value of {where_from}: type that same value to send it here, or change it there"
                 if confirmable and given else f"set by {where_from}; change it there")})

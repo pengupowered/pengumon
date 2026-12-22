@@ -6,8 +6,12 @@ upstream, not here. This module declares what is specific to Pengumon and re-exp
 app imports.
 """
 
+import functools
 import html
+import ipaddress
+import os
 from types import SimpleNamespace
+from typing import Optional
 
 from fastapi import HTTPException, Request
 
@@ -52,6 +56,37 @@ def require_editor(request: Request, detail: str) -> None:
     raise HTTPException(status_code=401, detail=detail)
 
 
+TRUSTED_PROXIES_ENV = "PENGUMON_TRUSTED_PROXIES"
+
+
+@functools.lru_cache(maxsize=8)
+def _proxies(value: str) -> tuple:
+    """The networks PENGUMON_TRUSTED_PROXIES names, as uvicorn reads them (main.proxy_options): what is neither an
+    address nor a network names nothing."""
+    networks = []
+    for item in value.split(","):
+        try:
+            networks.append(ipaddress.ip_network(item.strip()))
+        except ValueError:
+            pass
+    return tuple(networks)
+
+
+def fair_share_key(host: Optional[str]) -> Optional[str]:
+    """What one client's share of the connections is counted under: `client_key` (an IPv6 client by its /64). None for a
+    reverse proxy named in PENGUMON_TRUSTED_PROXIES, whose one address stands for many clients, and for a client without
+    an address: neither is held to a share."""
+    if not host:
+        return None
+    try:
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return client_key(host)
+    if any(ip in network for network in _proxies(os.environ.get(TRUSTED_PROXIES_ENV, ""))):
+        return None
+    return client_key(host)
+
+
 def rate_limit(name: str, calls: int, per_seconds: float):
     """homeguard's rate limit as a FastAPI dependency, that counts each refusal (by bucket name: never by client).
     Clients are counted by `client_key`: an IPv6 client by its /64, so rotating addresses inside one gets no new bucket
@@ -71,9 +106,9 @@ def rate_limit(name: str, calls: int, per_seconds: float):
     return dependency
 
 
-__all__ = ["CSP", "PROFILE", "PUBLIC_PATHS", "SESSION_COOKIE", "SESSIONS_PATH", "VIEWER_POLICY", "FileSessionStore",
+__all__ = ["CSP", "PROFILE", "PUBLIC_PATHS", "SESSION_COOKIE", "SESSIONS_PATH", "TRUSTED_PROXIES_ENV", "VIEWER_POLICY", "FileSessionStore",
            "LoginThrottle", "SecurityConfig", "SecurityMiddleware", "can_edit", "check_token_hash", "confirm_token",
-           "hash_token", "host_allowed", "origin_allowed", "rate_limit", "read_token_digest", "require_editor", "reset_rate_limits",
+           "fair_share_key", "hash_token", "host_allowed", "origin_allowed", "rate_limit", "read_token_digest", "require_editor", "reset_rate_limits",
            "session_cookie", "session_status"]
 
 # Kept in one place. No inline scripts or handlers anywhere (the dashboard delegates events), so script-src

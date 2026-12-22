@@ -67,6 +67,7 @@ class PreviewCounts(_PreviewModel):
     total_seconds: float
     alerts: Optional[int] = None  # incident alerts the notifier's rules would have sent (engine/replay.py)
     latency_spikes: Optional[int] = None  # brief latency-only episodes that stayed latency spikes, not incidents
+    brief_losses: Optional[int] = None  # loss that was over before it became an incident
 
 
 class PreviewWindow(_PreviewModel):

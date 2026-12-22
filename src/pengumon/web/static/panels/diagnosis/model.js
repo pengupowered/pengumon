@@ -11,7 +11,7 @@
 // that segment adds. A node opens that target's history; the Internet node and a folded run of ISP hops open the history
 // of all their targets together (a switcher there shows one of them).
 //
-// The view model: { verdict, banner, path, busyLegend }. A part is a new object only when it changed (a view compares
+// The view model: { verdict, day, banner, path, busyLegend }. A part is a new object only when it changed (a view compares
 // them by identity): `verdict` on a diagnosis message, `path` on a targets message, `banner` when the first-run or
 // route-change notice changes.
 
@@ -21,12 +21,14 @@ import { has, latestMs } from '../../js/values.js';
 import { setClass, setText, STATUS } from '../../js/dom.js';
 import { createCard, kit } from '../../js/cards.js';
 import { pathNodes } from '../../js/path.js';
+import { MINOR_CAUSE, minorTitle } from '../../js/roles.js';
 import { deviceLabel } from '../../js/device-text.js';
 import { deviceStatus } from '../../js/device-status.js';
 import { fetchPath } from '../../js/path-api.js';
 import { state } from '../../js/state.js';
 import { bus as pageBus } from '../../js/bus.js';
 import standard from './view.js';
+import { presentDay, watchDay } from './day.js';
 import { bindNotices, DRIFT_EVERY_MS, driftBanner, driftNotice, firstRunBanner } from './notices.js';
 
 // The classifier's status -> the design's status level and its word.
@@ -34,6 +36,12 @@ const LEVEL = { healthy: 'good', degraded: 'warn', down: 'crit', busy: 'busy', u
 const WORD = { healthy: 'Healthy', degraded: 'Degraded', down: 'Down', busy: 'Busy', unknown: 'Not probing' }; // unknown: this host cannot send pings
 
 const levelOf = (status) => LEVEL[status] || 'unknown';
+// A minor fault (one internet server, or IPv6 only, while the rest answers) is "degraded" to the classifier, and milder
+// here: its own gray level, word and plain name, and no tint or tab dot.
+const isMinor = (d) => d.status === 'degraded' && d.cause_code === MINOR_CAUSE;
+const verdictLevel = (d) => (isMinor(d) ? 'minor' : levelOf(d.status));
+const verdictWord = (d) => (isMinor(d) ? STATUS.minor.word : WORD[d.status]);
+const verdictTitle = (d) => (isMinor(d) ? minorTitle({ title: d.title, affected_targets: d.active_incident && d.active_incident.affected_targets }) : d.title);
 
 const fmtPct = (v) => (v >= 100 ? '100%' : `${(+v).toFixed(1)}%`);
 
@@ -51,7 +59,7 @@ function verdictText(diagnosis) {
 function presentVerdict(diagnosis) {
   const id = diagnosis.active_incident && diagnosis.active_incident.id;
   return {
-    level: levelOf(diagnosis.status), word: WORD[diagnosis.status] || diagnosis.status, title: diagnosis.title, text: verdictText(diagnosis),
+    level: verdictLevel(diagnosis), word: verdictWord(diagnosis) || diagnosis.status, title: verdictTitle(diagnosis), text: verdictText(diagnosis),
     inspect: id ? { action: 'inspectIncident', arg: String(id), label: 'Inspect', icon: 'inspect' } : null
   };
 }
@@ -85,6 +93,14 @@ function deviceTip(n, base, targets) {
   return [base, ...lines].join('\n');
 }
 
+// A node's label where the full one would be cut (the view's fitLabels): "ISP 1", "IPv6", "Internet" without its
+// count of servers. The folded ISP hops keep theirs ("ISP · 4"), which is what says they are folded.
+function briefLabel(n) {
+  if (n.label === 'Internet (IPv6)') return 'IPv6';
+  if (n.label.startsWith('ISP hop ')) return n.label.replace('ISP hop', 'ISP');
+  return n.kind === 'ISP' && n.count > 1 ? `${n.label} · ${n.count}` : n.label;
+}
+
 // pathNodes' nodes with what the views show, formatted: the label, the status word, the big value, loss and jitter (or
 // why the hop is quiet), and the link before each node (what that segment adds, from the last hop before it that answers).
 function decorate(nodes, targets) {
@@ -92,23 +108,24 @@ function decorate(nodes, targets) {
   return nodes.map((n) => {
     const word = n.quiet ? n.quietWords.word : STATUS[n.level].word; // ignores ping, or IPv6 unavailable on this host
     const unprobed = n.quiet && n.quietWords.kind !== 'ping'; // its last figures are from before IPv6 went away, or pings stopped
-    const broken = !has(n.ms) && !n.quiet;
+    const broken = !has(n.ms) && !n.quiet && !n.note; // (a minor fault is no cut in the path)
     let link;
     if (n.quiet) link = { text: '–', title: n.quietWords.why };
+    else if (n.note && !has(n.ms)) link = { text: '–', title: n.note.why };
     else if (broken) link = { text: 'no reply', title: 'No answer from this hop' };
     else if (!heard || !has(heard.ms)) link = { text: `${n.ms.toFixed(1)} ms`, title: 'Latency this segment adds' };
     else link = deltaText(n.ms - heard.ms);
     if (has(n.ms)) heard = n;
     return {
       key: n.key, kind: n.kind, icon: n.icon, target: n.target, group: n.history ? JSON.stringify(n.history) : '',
-      level: n.level, word, statusIcon: STATUS[n.level].icon, alert: n.level !== 'good' && !n.quiet,
-      label: n.count > 1 ? `${n.label} · ${n.count}` : n.label,
+      level: n.level, word, statusIcon: STATUS[n.level].icon, alert: n.level !== 'good' && n.level !== 'minor' && !n.quiet,
+      label: n.count > 1 ? `${n.label} · ${n.count}` : n.label, brief: briefLabel(n),
       name: n.name, nameTitle: deviceTip(n, n.title || n.name, targets),
       aria: `${n.label}: ${n.name}, ${word}${has(n.ms) && !unprobed ? `, ${n.ms.toFixed(1)} milliseconds` : ''}. Show its history`,
       value: unprobed ? { word: 'Not probed' } : has(n.ms) ? { num: fmtMs(n.ms), unit: 'ms' } : { word: 'No reply' },
-      quiet: n.quiet ? { text: n.quietWords.meta, why: n.quietWords.why } : null,
-      loss: n.quiet ? null : { text: fmtPct(n.loss), bad: n.loss > 0 },
-      jitter: !n.quiet && has(n.jitter) && has(n.ms) ? (+n.jitter).toFixed(1) : null,
+      quiet: n.quiet ? { text: n.quietWords.meta, why: n.quietWords.why } : n.note,
+      loss: n.quiet || n.note ? null : { text: fmtPct(n.loss), bad: n.loss > 0 },
+      jitter: !n.quiet && !n.note && has(n.jitter) && has(n.ms) ? (+n.jitter).toFixed(1) : null,
       spark: unprobed ? [] : n.spark,
       link: { ...link, level: n.level, broken }
     };
@@ -148,12 +165,13 @@ function presentPath(targets, raw = pathNodes(targets)) {
 function updateHeader(diagnosis, level) {
   const pill = document.getElementById('statusPill');
   setClass(pill, `status-pill st-${level}`);
-  setText(document.getElementById('statusPillText'), diagnosis.title);
-  if (pill && pill.title !== diagnosis.title) pill.title = diagnosis.title; // the pill cuts a long title with an ellipsis
-  setText(document.getElementById('statusPillWord'), WORD[diagnosis.status] || diagnosis.title); // the phone's pill: one word
+  const name = verdictTitle(diagnosis);
+  setText(document.getElementById('statusPillText'), name);
+  if (pill && pill.title !== name) pill.title = name; // the pill cuts a long title with an ellipsis
+  setText(document.getElementById('statusPillWord'), verdictWord(diagnosis) || name); // the phone's pill: one word
   setClass(document.getElementById('topbar'), `topbar st-${level}`);
   if (document.body.dataset.status !== level) document.body.dataset.status = level;
-  const title = level === 'good' ? 'pengumon' : `${WORD[diagnosis.status]} · pengumon`;
+  const title = level === 'good' ? 'pengumon' : `${verdictWord(diagnosis)} · pengumon`;
   if (document.title !== title) document.title = title;
 }
 
@@ -161,7 +179,7 @@ function frame(level) {
   const article = document.getElementById('diagnosisBanner');
   if (article.dataset.status === level && article.classList.contains(`st-${level}`)) return;
   article.dataset.status = level;
-  article.classList.remove('st-good', 'st-warn', 'st-crit', 'st-busy', 'st-unknown');
+  article.classList.remove('st-good', 'st-warn', 'st-crit', 'st-busy', 'st-minor', 'st-unknown');
   article.classList.add(`st-${level}`);
 }
 
@@ -179,7 +197,7 @@ function pillMetrics(targets, nodes) {
 
 // ---------- the card ----------
 let card = null;
-const vm = { verdict: CONNECTING, banner: null, path: null, busyLegend: false };
+const vm = { verdict: CONNECTING, day: null, banner: null, path: null, busyLegend: false };
 function push(change) {
   Object.assign(vm, change);
   if (card) card.update({ ...vm });
@@ -233,8 +251,17 @@ export function fixture() {
   ];
   const verdict = presentVerdict({ status: 'degraded', title: 'Loss at the gateway', description: 'Example modem lost 20% of recent probes.', active_incident: { id: 7 } });
   const banner = driftBanner({ discovery_id: 'fx', state: 'changed', changes: [{ text: 'Hop 2 is new.' }, { text: 'Hop 3 left.' }] }, true);
-  return { verdict, banner, path: presentPath(targets), busyLegend: true };
+  const now = Date.now() / 1000;
+  const day = presentDay([{ severity: 'critical', ongoing: false, places: ['line'], start_time: now - 3600, end_time: now - 3120, down_seconds: 480 }], 0, now);
+  return { verdict, day, banner, path: presentPath(targets), busyLegend: true };
 }
+
+// The longest sentence: several outages, one going on, and hours not watched.
+fixture.variants = [() => {
+  const now = Date.now() / 1000;
+  const o = (from, extra) => ({ severity: 'critical', ongoing: false, places: ['router', 'gateway'], start_time: now - from, end_time: now - from + 480, down_seconds: 480, ...extra });
+  return { ...fixture(), day: presentDay([o(360, { ongoing: true, end_time: null }), o(40000), o(50000)], 7 * 3600, now) };
+}];
 
 // ---------- mounting ----------
 export function mountDiagnosis(bus, ctx) {
@@ -243,6 +270,8 @@ export function mountDiagnosis(bus, ctx) {
   push({ busyLegend: !!(ctx && ctx.featureAvailable('line_load')) });
   bindNotices(push);
   bus.subscribe('targets', onTargets);
+  // (no link to a card the layout hides)
+  watchDay(bus, (day) => push({ day }), { hidden: () => document.querySelector('[data-panel=incidents]')?.dataset.layoutHidden === '1' });
   firstRun().then((first) => {
     if (first) return;
     driftNotice();

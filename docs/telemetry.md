@@ -128,6 +128,7 @@ Already there: `pengumon_db_flush_duration_seconds`, `pengumon_db_flush_rows_tot
 | `pengumon_api_answer_size_bytes` | h | `endpoint` | Body bytes of a history answer (not recorded for the bucketed device answer, which FastAPI encodes) |
 | `pengumon_api_answer_capped_total` | c | `endpoint`, `cap` rows, range | Answers that reached the 50 000-row cap, or whose unbucketed range was bucketed (`history`) or cut to 48 h (`device_history`), or a channel history cut to 7 days or widened to 1,000 buckets (`channel_history`) |
 | `pengumon_api_rate_limited_total` | c | `bucket` | Requests answered 429 by a rate limit |
+| `pengumon_http_connections_refused_total` | c | `reason` too_many, too_many_from_address, slow_headers, slow_body, large_headers, memory, unread_answer | Connections refused or closed by the connection limits ([security.md](security.md#what-pengumon-reads-and-how-much)) |
 | `pengumon_db_backups_total` | c | `outcome` ok, no_space, failed | Database backups asked for through `GET /api/backup` |
 | `pengumon_db_backup_size_bytes` | h | | Bytes of a backup made through `GET /api/backup` |
 | `pengumon_db_backup_duration_seconds` | h | | Time `VACUUM INTO` took to write one |
@@ -192,7 +193,7 @@ same names.
 | `pengumon_drift_route_changes_total` | c | `kind` new, gone, changed; `stage` found, confirmed | Changes the first run saw, and the ones the repeat run confirmed |
 | `pengumon_traceroute_duration_seconds` | h | `family` 4, 6 | Time of one in-process traceroute once it was its turn (the wait for another trace is not in it) |
 | `pengumon_traceroute_hops` | h | `family` | Hops a traceroute found |
-| `pengumon_alerts_total` | c | `event`, `channel`, `outcome` | What became of each alert. Before any channel (`channel="all"`): `held` (quiet hours), `delayed`, `dropped` (a rule), `suppressed` (repeat window); per channel (`ntfy` or the webhook's id): `sent`, `failed` |
+| `pengumon_alerts_total` | c | `event`, `channel`, `outcome` | What became of each alert. Before any channel (`channel="all"`): `held` (quiet hours), `delayed`, `dropped` (a rule), `suppressed` (repeat window); per channel (`ntfy` or the webhook's id): `suppressed` (the repeat window of that channel only), `sent`, `failed` (the first attempt; later ones are not counted, and one that succeeds is `sent` too), `expired` (waited too long for the channel, too many did, or it got no answer three times), `dropped` (a rule changed while it waited) |
 | `pengumon_alerts_held` | g | | Alerts waiting for their time |
 | `pengumon_alert_delivery_duration_seconds` | h | `channel` | Delivery time to one channel, retries included |
 
@@ -277,5 +278,6 @@ are collected every 30 s.
 Enter an [ntfy](https://ntfy.sh) topic URL (and a token for a protected server) on the Settings page, Alerts (or set
 `PENGUMON_NOTIFY_URL` and `PENGUMON_NOTIFY_TOKEN`, which win), to be told when an incident starts and when it resolves. Expected and `busy` conditions never notify,
 one cause is not repeated within the repeat window ([webhooks.md](webhooks.md#when-alerts-go-out)), and delivery runs in a background task so a slow ntfy
-server cannot delay the probes. Webhooks (Discord, Slack, Home Assistant, any URL) get the same alerts after the same
+server cannot delay the probes. An alert that cannot leave during an outage is sent when the line is back
+([webhooks.md](webhooks.md#when-a-channel-cannot-be-reached)). Webhooks (Discord, Slack, Home Assistant, any URL) get the same alerts after the same
 rules: [webhooks.md](webhooks.md).

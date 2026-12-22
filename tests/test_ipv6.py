@@ -261,10 +261,19 @@ async def test_ipv6_coming_back_clears_the_flag():
                            ipv6=Ipv6Availability(check=lambda: route[0], clock=lambda: now[0]))
     target = _v6_target()
     prober.register_target(target)
+    prober.stats["v6"].recent_latencies = [4.0, None, None]  # from before IPv6 went away
     assert await prober.probe_icmp(target) is None and prober.stats["v6"].ipv6_unavailable
     route[0], now[0] = None, netinfo.IPV6_RECHECK_SECONDS
     sample = await prober.probe_icmp(target)
     assert sample.success and not prober.stats["v6"].ipv6_unavailable
+    assert prober.stats["v6"].recent_latencies == [] or None not in prober.stats["v6"].recent_latencies  # a fresh window
+
+
+def test_a_targets_family_is_its_addresss_own_else_the_configured_one():
+    prober, _ = _prober(FakeBackend())
+    for tid, address, family in (("a", "192.0.2.1", 6), ("b", "2001:db8::1", 4), ("c", "host.example", 6), ("d", "host.example", 4)):
+        prober.register_target(TargetConfig(id=tid, name=tid, address=address, category="public", family=family))
+    assert [prober.stats[t].family for t in "abcd"] == [4, 6, 6, 4]
 
 
 @pytest.mark.parametrize("address", ["::1", "fe80::1%7"])

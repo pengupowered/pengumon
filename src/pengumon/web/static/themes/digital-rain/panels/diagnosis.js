@@ -8,10 +8,11 @@
 export default {
   mount(root, ctx) {
     const { el, mark, list, text } = ctx.kit;
-    const { notice, verdictLine, hopFields, extraChips, blockTrace } = ctx.std.parts;
+    const { notice, dayLine, verdictLine, hopFields, extraChips, blockTrace, labelFitter } = ctx.std.parts;
     const box = root.appendChild(el('div', 'dr-diag'));
     box.appendChild(el('p', 'dr-prompt', '$ trace --from this-host --every 1s')).setAttribute('aria-hidden', 'true');
     const verdict = verdictLine(box, 'dr'); // a status line, then the sentence as a comment
+    const day = dayLine(box);
 
     const banner = box.appendChild(el('div', 'path-banner dr-banner'));
     banner.setAttribute('role', 'status');
@@ -34,6 +35,7 @@ export default {
 
     // one hop: the branch with what its segment adds, then the two-line entry
     const hops = hopFields('dr');
+    const fit = labelFitter();
     const refs = new WeakMap();
     const build = () => {
       const li = el('li', 'dr-entry');
@@ -60,6 +62,7 @@ export default {
     return {
       update(vm, prev = {}) {
         if (vm.verdict !== prev.verdict) verdict.update(vm.verdict);
+        if (vm.day !== prev.day) day.update(vm.day);
         if (vm.banner !== prev.banner) bannerPart.update(vm.banner);
         if (vm.path) {
           const p = vm.path;
@@ -68,6 +71,7 @@ export default {
             if (none.isConnected) none.remove();
             list(tree, p.nodes, { key: (n) => n.key, render: build, sig: () => '' });
             p.nodes.forEach((n, i) => patch(tree.children[i], n, i));
+            fit(tree, p.nodes.map((n, i) => [tree.children[i].querySelector('.dr-kind'), n]));
           }
           if (p.extras !== (prev.path && prev.path.extras)) extra.update(p.extras);
         }

@@ -325,4 +325,24 @@ export const steps = [
       await atEveryRange("#stripsRanges", "#stripsBody", check("phone"));
     });
   }, { variants: ["longhistory"] }],
+
+  ["uptime: a refresh that fails keeps what is loaded and says it is out of date; the next good one clears it", async ({ eq, ok, page, stubFetch, text, until }) => {
+    await stubFetch(null); // a fresh page, the server's answers
+    await until((s) => document.querySelectorAll(s).length > 0, "#stripsBody .strip > *");
+    const drawn = await page.$$eval("#stripsBody .strip > *", (e) => e.length);
+    const words = await text("#stripsMeta");
+    // (the card refreshes on a timer and when the zone changes: the second is the way to ask now)
+    await page.evaluate(() => {
+      window.__real = window.fetch;
+      window.fetch = (u, ...a) => (String(u).includes("/api/uptime") ? Promise.resolve(new Response("{\"detail\":\"boom\"}", { status: 500 })) : window.__real(u, ...a));
+      document.dispatchEvent(new Event("zonechange"));
+    });
+    await until((s) => /out of date/.test(document.querySelector(s).textContent), "#stripsMeta");
+    eq("the card keeps its cells", await page.$$eval("#stripsBody .strip > *", (e) => e.length), drawn);
+    ok("and says why on hover", /Could not refresh .*HTTP 500/.test(await page.$eval("#stripsMeta", (e) => e.title)));
+    eq("no error in the card", await page.$$eval("[data-panel=strips] .panel-b .empty", (e) => e.length), 0);
+    await page.evaluate(() => { window.fetch = window.__real; document.dispatchEvent(new Event("zonechange")); });
+    await until((s, w) => document.querySelector(s).textContent === w, "#stripsMeta", words);
+    eq("the reason is gone", await page.$eval("#stripsMeta", (e) => e.title), "");
+  }],
 ];

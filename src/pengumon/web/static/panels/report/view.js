@@ -12,11 +12,17 @@ const SKELETON = '<div class="skel" style="height:44px;width:60%;margin-bottom:1
 const stat = (key, s) => `<div class="stat"><span class="lbl">${esc(s.label)}</span><span class="val num" data-v="${key}">${esc(s.value)}</span>`
   + (s.sub ? `<span class="sub" data-v="outages">${esc(s.sub)}</span>` : '') + '</div>';
 
-// The headline with the downtime and the incident count.
+// How much of the time the line was good for calls: the words first, the score and that it is an estimate under them.
+function callsLine(c) {
+  return c ? `<div class="rep-calls" title="${esc(c.title)}"><span data-v="calls">${esc(c.text)}</span><span class="sub" data-v="callsNote">${esc(c.sub)}</span></div>` : '';
+}
+
+// The headline with the downtime and the incident count, and how much of the time the line was good for calls.
 function hero(box, vm) {
   kit.html(box, `<div class="stat"><span class="lbl">${esc(vm.hero.label)}</span><span class="val hero-num num" data-v="availability">${esc(vm.hero.value)}<small>${esc(vm.hero.unit)}</small></span>`
     + `<span class="sub" title="${esc(vm.hero.subTitle)}" data-v="source">${esc(vm.hero.sub)}</span></div>`
-    + `<div class="rep-mini">${stat('downtime', vm.downtime)}${stat('incidents', vm.incidents)}</div>`);
+    + `<div class="rep-mini">${stat('downtime', vm.downtime)}${stat('incidents', vm.incidents)}</div>`
+    + callsLine(vm.calls));
 }
 
 // The bar per day.
@@ -25,14 +31,15 @@ function days(box, vm) {
   kit.html(box, `<h3 class="rb-t">${esc(l.title)}</h3>`
     + `<div class="days" style="${esc(l.style)}" role="img" aria-label="${esc(l.aria)}">${l.bars.map((b) => `<div class="day${b.nodata ? ' nodata' : ''}" data-item="day-${esc(b.id)}" data-v="tip" aria-label="${esc(b.tip)}" data-tip="${esc(b.tip)}"><i style="height:${b.height.toFixed(0)}%"></i><span>${esc(b.letter)}</span></div>`).join('')}</div>`
     + `<p class="rep-note" data-v="worstDay">${esc(l.note)}</p>`
-    + (vm.spikes ? spikesRow(vm.spikes) : ''));
+    + (vm.spikes ? spikesRow(vm.spikes) : '') + (vm.brief ? spikesRow(vm.brief) : ''));
 }
 
-// The row of latency spikes under the bars of what was lost: a bar per day (or week) in the same cells, and the average.
+// A row of latency spikes or brief losses under the bars of what was lost: a bar per day (or week) in the same cells, and
+// the average.
 function spikesRow(s) {
-  return `<div class="rep-sp"><span class="rep-sp-t" data-v="spikesTitle">${esc(s.title)}</span>`
-    + `<div class="sp-days" style="${esc(s.style)}" role="img" aria-label="${esc(s.aria)}">${s.bars.map((b) => `<div class="sp-day${b.partial ? ' partial' : ''}${b.count ? '' : ' none'}" data-item="spike-${esc(b.id)}" data-v="tip" aria-label="${esc(b.tip)}" data-tip="${esc(b.tip)}"><i style="height:${b.height.toFixed(0)}%"></i></div>`).join('')}</div>`
-    + `<span class="rep-sp-avg num" data-v="spikesAvg">${esc(s.avg)}</span></div>`;
+  return `<div class="rep-sp" data-kind="${s.key}"><span class="rep-sp-t" data-v="${s.key}Title">${esc(s.title)}</span>`
+    + `<div class="sp-days" style="${esc(s.style)}" role="img" aria-label="${esc(s.aria)}">${s.bars.map((b) => `<div class="sp-day${b.partial ? ' partial' : ''}${b.count ? '' : ' none'}" data-item="${s.item}-${esc(b.id)}" data-v="tip" aria-label="${esc(b.tip)}" data-tip="${esc(b.tip)}"><i style="height:${b.height.toFixed(0)}%"></i></div>`).join('')}</div>`
+    + `<span class="rep-sp-avg num" data-v="${s.key}Avg">${esc(s.avg)}</span></div>`;
 }
 
 // The downtime by cause.
@@ -51,7 +58,7 @@ function hops(body, vm) {
     || `<tr><td colspan="3" class="muted" data-v="none">${esc(h.empty)}</td></tr>`);
 }
 
-export const parts = { hero, days, causes, hops, spikesRow };
+export const parts = { hero, days, causes, hops, spikesRow, callsLine };
 
 export default {
   parts,

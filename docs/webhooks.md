@@ -7,12 +7,14 @@ does, after the same rules, so you can use either, both, or several webhooks:
   [When alerts go out](#when-alerts-go-out));
 - an announced incident resolves;
 - one of your [own apps](services.md) has failed for `notify_after_seconds`, and when it answers again;
+- the certificate of one of them is about to expire, or has ([`certificate_expiring`](#certificate_expiring-and-certificate_expired));
 - your network path changed ([discovery](discovery.md));
 - a device Pengumon has not seen before joins the network, or an unmarked one comes back ([`device_new`](#device_new)).
 
-Delivery runs in a background task with a timeout (5 s, `timeout_seconds`). A failed delivery is retried once after
-2 seconds when the cause looks temporary (timeout, connection error, HTTP 429 or 5xx) and then logged as
-`Webhook <name> not delivered: <reason>`; it never stops the monitor. Logs never contain the URL (a webhook id or token
+Delivery runs in a background task with a timeout (5 s, `timeout_seconds`). A webhook is tried again once after
+2 seconds when the cause looks temporary (timeout, connection error, HTTP 429 or 5xx); what still fails is logged as
+`Webhook <name> not delivered: <reason>` and then waits ([below](#when-a-channel-cannot-be-reached)). It never stops the
+monitor. Logs never contain the URL (a webhook id or token
 is often part of it) or a header value.
 
 ## Configuration
@@ -99,6 +101,9 @@ general:
   Messages about your own apps and route changes are not filtered by severity (an app has its own `notify` switch).
 - **Delay** counts from the start of the incident, which is dated to its first bad probe round, so "5 minutes" means
   an outage that lasted 5 minutes. An incident that ends first sends nothing, no start message and no "resolved".
+- **Brief losses** (`classifier.loss_incident_after_seconds`, 15 s by default). Loss that is over sooner is not an incident
+  and sends nothing, unless the line keeps dropping: after 3 drops within 30 minutes the next one is an incident at once
+  ([diagnosis.md](diagnosis.md)). For longer loss the start message comes up to that much later, and still names the true start.
 - **Outages** (`incidents.group_gap_minutes`, 10 by default, 0 turns it off). A line that drops, comes back for a few
   minutes and drops again is one outage: it sends one start message, when the first drop is announced, and no message for
   the drops that join it (a drop starts no later than the gap after the last one ended, at a neighboring place of the
@@ -124,6 +129,42 @@ The time zone is read from the system's zone data (`/usr/share/zoneinfo`, presen
 which has none, from the `tzdata` package that is installed with Pengumon there); `UTC` and
 fixed offsets such as `+01:00` always work.
 
+## When a channel cannot be reached
+
+An alert about the internet being down cannot leave while it is down. It is kept, for each channel on its own, and sent
+later:
+
+- **Tried again** after 30 seconds, 1, 2 and 5 minutes, then every 15 minutes, and at once when the public servers that
+  Pengumon probes answer again after an outage. A channel that works meanwhile, such as Home Assistant in your home, gets
+  every alert at once, as always.
+- **One message per outage.** A channel that did not get the start message gets no late start and end, but one message when
+  the outage is over: "Pengumon: your connection was down 08:35-08:43, line" ("had trouble" when it was never critical). As
+  any "resolved" message it comes once the [outage gap](#when-alerts-go-out) has passed with no new drop. Its `event` is
+  `incident_resolved`, with the usual fields, so a program can get an `incident_resolved` with no `incident_started` before
+  it. Is the channel reachable again while the outage still goes on, it gets the start message ("Ongoing since 08:35"): once
+  the line has held for about two minutes, or ten minutes after the first answer when it comes and goes.
+- **Nothing stale.** An app that came back sends only "is back"; a newer route change or slow speed test replaces the one that
+  waits; new devices are joined into one message, each with its own age. A message sent late says when it was written.
+- **Bounded.** At most 10 alerts that failed wait per channel, for at most 24 hours. A channel that works gets every alert,
+  however many come at once. The next message that arrives says how many older ones
+  were left out.
+- **A refusal is final.** When the server answers 4xx (a wrong topic, token or URL; not 408, 425 or 429), that alert is not
+  sent again to that channel.
+- **No answer is not "unreachable".** When a server took the whole request but closed the connection, answered too late, or a
+  gateway answered 504, the alert may have arrived. It is sent three times at most, so in the worst case you see it three
+  times, never all day.
+- **One after the other.** Alerts to one channel are sent in order, so a server that hangs delays the ones behind it by its timeout
+  each.
+- **An alert counts as sent only when a channel took it.** Only a start message that arrived begins the repeat window, for that channel
+  alone (an outage it kept quiet is judged again when it turns critical, and told once if the window has passed), and only then is a new device noted
+  as announced.
+- The rules below still hold: quiet hours are asked again before each attempt, and "Only critical" drops a waiting start; the
+  end of that incident is not sent either, but if it turns critical its start is. What
+  waits goes to the channel as it is set up at that time, with the token and header secrets entered for that address.
+- **A restart loses what waits,** and the log says how many alerts that were. The list is in memory: a stored start message
+  would be about an outage the restarted Pengumon no longer follows. New devices are the exception: they are announced after
+  the restart ([`device_new`](#device_new)).
+
 ## Formats
 
 ### `json`
@@ -146,20 +187,23 @@ people, `title` and `message`: its wording may change in any release (0.25.0's U
   "drops": 1,
   "cause": "internet_backbone_transit_loss",
   "service_id": null,
+  "service_ids": null,
   "started_at": "2026-11-02T18:04:11Z",
   "ended_at": null,
   "duration_seconds": null,
   "load_pct": 72.0,
   "devices": null,
+  "expires_at": null,
   "link": "http://pengumon.example:8000"
 }
 ```
 
-- `event`: `incident_started`, `incident_resolved`, `service_down`, `service_up`, `path_changed`, `speed_slow`, `device_new`, `test`
-- `severity`: `info`, `warning` or `critical` (the incident's; resolved, back and test are `info`, an app that is down `warning`)
+- `event`: `incident_started`, `incident_resolved`, `service_down`, `service_up`, `certificate_expiring`, `certificate_expired`, `path_changed`, `speed_slow`, `device_new`, `test`
+- `severity`: `info`, `warning` or `critical` (the incident's; resolved, back and test are `info`, an app that is down and a certificate `warning`)
 - `title`, `message`: The text ntfy shows. Written for people: the wording is not promised
 - `outage_id`, `drops`: The [outage](diagnosis.md#outages) a network incident message is about: the id of its first incident and how many drops it had when the message was written (one start message and one resolved message per outage; `null` for an incident that is never grouped, and for the other events). With `incidents.group_gap_minutes: 0` every incident is an outage of one.
 - `incident_id`, `cause`: The incident (network incidents only; `null` otherwise; for an outage, its first incident). The same id is in the dashboard.
+  The cause is [judged again](diagnosis.md#the-cause-is-judged-again-at-the-end) when an incident ends, so `incident_resolved` can carry another one than `incident_started`.
   `cause` is one of these codes (more may be added; none changes meaning, and from 1.0 none is renamed or removed without a deprecation):
   - `local_wifi_mesh_drop`, `local_switch_cable_fault`: the router or mesh, Wi-Fi or cabling at home
   - `gateway_unreachable`: the gateway (modem) stopped answering on its home-side address while the router answered;
@@ -169,16 +213,20 @@ people, `title` and `message`: its wording may change in any release (0.25.0's U
   - `access_line_drop`: loss from the provider's first hop on while the gateway answers: the line or the provider's
     first router; also latency across the provider's hops
   - `internet_backbone_transit_loss`: the provider's first hop answers, the internet does not: its network beyond
-  - `target_specific_outage`, `unknown_outage`: internet servers only, or a fault that cannot be placed
+  - `target_specific_outage`, `unknown_outage`: internet servers only, or a fault that cannot be placed (a [minor incident](diagnosis.md#part-of-the-internet-fails) has the
+    first and sends no alert)
   - `dns_resolver_failure`: name lookups fail while pings work
 
   These nine are all of them. The dashboard and the API know a few more cause codes (`nominal`, `load_induced_latency`,
   `speed_test`, `service_unavailable`), but they belong to things that are not incidents (a healthy line, a busy line, a
   speed test, an app check) and are never sent as `cause`.
-- `service_id`: The `service_checks` id, for `service_down` and `service_up`
+- `service_id`: The `service_checks` id, for `service_down`, `service_up`, `certificate_expiring` and `certificate_expired`
+- `service_ids`: `null` except for the certificate events: a list of every app that shows the certificate (`service_id` is the first)
 - `started_at`, `ended_at`: UTC, ISO 8601; `ended_at` is `null` until it has ended. For services, the start is when the checks began failing
 - `duration_seconds`, `load_pct`: When known, else `null`
 - `devices`: `null` except for `device_new`: a list with one item per device (see [`device_new`](#device_new))
+- `expires_at`: `null` except for the certificate events: when the certificate runs out (UTC, ISO 8601), `null` there too when
+  it is not known (it had expired before Pengumon first saw it, or the CA's has expired)
 - `link`: `notifications.public_url`, or `null`; may end in a page (`#live`, `#new-devices`)
 
 ### `slack`
@@ -189,6 +237,18 @@ people, `title` and `message`: its wording may change in any release (0.25.0's U
 
 `{"content": "**Title**\nmessage\nlink", "allowed_mentions": {"parse": []}}`. The content is cut to Discord's limit of
 2000 characters (the link is kept), and `allowed_mentions` stops anything in a message from pinging @everyone.
+
+### `certificate_expiring` and `certificate_expired`
+
+About the HTTPS certificate of one of your [own apps](services.md#certificates), a home CA's as well. `certificate_expiring` is
+sent once, 14 days before the end (a certificate made for less than 56 days: in the last quarter of its life), and
+`certificate_expired` once when it has expired. Both are about the certificate, not the app: several apps behind one get one
+message that names them (`service_ids`), and a server that shows an old and a new one in turn gets one per certificate. A new
+certificate starts afresh, and a restart repeats neither. When every channel refused a warning or could not take it for a day,
+it is sent again, at most daily; a channel that never answered it three times is left out of that. When the certificate of the CA has expired and not the app's own, the text says so; when the
+app was refused from the first check on, it says that it can be either. `severity` is
+`warning`, `service_id` names the first app, `expires_at` is the end, and `incident_id` and `cause` are `null`: no incident is
+opened. Quiet hours hold them, and `notify: false` on the app switches them off.
 
 ### `path_changed`
 
@@ -247,7 +307,7 @@ or guesses it can read the alerts, so use a long random topic or your own server
 last four characters of the address ("Example Corp device (…0001)"), and `name`, `mac`, `ip`, `band` and `node` are `null`.
 Without a password anyone on your network can add a webhook in Settings, which is why `token` masks until one is set.
 
-An alert that was held (quiet hours) when Pengumon restarted is sent at the next start from what is stored of the device: the maker and the last four characters of its address, whatever the privacy setting, with the line "(Details are not available after a restart.)"; a device seen again while it is held gets the live details. In Discord messages the characters of its markdown in a device's name are escaped.
+An alert that was held (quiet hours, or no channel could be reached) when Pengumon restarted is sent at the next start from what is stored of the device: the maker and the last four characters of its address, whatever the privacy setting, with the line "(Details are not available after a restart.)"; a device seen again while it is held gets the live details. In Discord messages the characters of its markdown in a device's name are escaped.
 
 ## The ntfy request
 
@@ -269,6 +329,7 @@ and these headers. Compatibility promises the header names and the `Priority` an
 | `incident_resolved` | `default` | `white_check_mark` |
 | `service_down` | `default` | `warning` |
 | `service_up` | `default` | `white_check_mark` |
+| `certificate_expiring`, `certificate_expired` | `default` | `lock` |
 | `path_changed` | `default` | `world_map` |
 | `speed_slow` | `default` | `turtle` |
 | `device_new` | `default` | `new` |

@@ -31,6 +31,16 @@ test("a service that is down: the reason instead of a time, and when it last ans
   assert.deepEqual(r.facts.map((f) => f.text), ["checked 12s ago", "failing since 2.0h ago", "last answered 11m ago"]);
 });
 
+test("a certificate: the days left, in color when they are few or none", () => {
+  const fact = (certificate) => { const f = row({ ...UP, certificate }).facts.find((x) => x.key === "certificate"); return f && [f.text, f.level]; };
+  assert.equal(fact(null), undefined);
+  assert.deepEqual(fact({ status: "ok", days_left: 80 }), ["certificate: 80 days left", null]);
+  assert.deepEqual(fact({ status: "expiring", days_left: 1 }), ["certificate: 1 day left", "warn"]);
+  assert.deepEqual(fact({ status: "expiring", days_left: 0 }), ["certificate: less than a day left", "warn"]);
+  assert.deepEqual(fact({ status: "expired", days_left: 0 }), ["certificate expired", "crit"]);
+  assert.deepEqual(fact({ status: "expired", days_left: null, authority: true }), ["CA certificate expired", "crit"]);
+});
+
 test("a service not checked yet claims nothing", () => {
   const r = row({ ...UP, status: "unknown", latency_ms: null, last_checked: null, last_ok: null });
   assert.deepEqual([r.status.word, r.ms], ["Checking", "–"]);

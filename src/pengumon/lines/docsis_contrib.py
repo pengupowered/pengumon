@@ -2,6 +2,7 @@
 modem's readings, a short section from the stored line readings, the coincidence events (the neutral `line.*` codes
 every line technology emits) and the redaction hints. See pengumon.capabilities.contrib for the interface."""
 
+import asyncio
 import dataclasses
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
@@ -323,8 +324,9 @@ class DocsisContribution:
                 if s.technology == TECHNOLOGY]
         facts: Dict[str, Any] = dict(identifiers=identifiers, poll_seconds=poll)
         in_window = [s for s in rows if ctx.start <= s.ts <= ctx.end]
-        scan = _scan_readings(rows, ctx, poll, levels)
-        degraded_rows, degraded_count, at_limit = _last_reading(scan.last_good, in_window, levels)
+        # plain work on every stored reading of the window: off the event loop
+        scan = await asyncio.to_thread(_scan_readings, rows, ctx, poll, levels)
+        degraded_rows, degraded_count, at_limit = await asyncio.to_thread(_last_reading, scan.last_good, in_window, levels)
         last_row = in_window[-1] if in_window else None
         snr, dsp, usp, last_good = scan.snr, scan.dsp, scan.usp, scan.last_good
         stat3 = (min(snr), median(snr), max(snr)) if snr else None

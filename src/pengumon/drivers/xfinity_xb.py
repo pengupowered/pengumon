@@ -17,7 +17,8 @@ from pengumon.capabilities import Capability, DriverError, LineReading, PollResu
 from pengumon.capabilities.contrib import DriverNotes
 from pengumon.drivers.common import clean_text
 from pengumon.drivers.http import DeviceHttp, Verify, device_verify, new_client
-from pengumon.capabilities.docsis import DocsisChannel
+from pengumon.capabilities.docsis import (CHANNEL_IDS, CODEWORDS, FREQUENCY_MHZ, POWER_DBMV, SNR_DB, DocsisChannel,
+                                       within)
 from pengumon.observability import get_logger
 
 if TYPE_CHECKING:
@@ -269,15 +270,16 @@ class XfinityXbDriver:
             mods = table.get("modulation", [])
             for i in range(min(len(ids), len(pwrs), MAX_CHANNELS)):
                 try:
-                    cid = cls._clean_int(ids[i])
+                    cid = within(cls._clean_int(ids[i]), CHANNEL_IDS)
                     if cid is None:
                         continue
                     freq_raw = cls._clean_float(freqs[i]) if i < len(freqs) else None
                     freq = (freq_raw / 1e6) if freq_raw and freq_raw > 10000 else (freq_raw or 0.0)
-                    pwr = cls._clean_float(pwrs[i])
+                    freq = within(freq, FREQUENCY_MHZ) or 0.0
+                    pwr = within(cls._clean_float(pwrs[i]), POWER_DBMV)
                     if pwr is None:
                         continue
-                    snr = cls._clean_float(snrs[i]) if i < len(snrs) else None
+                    snr = within(cls._clean_float(snrs[i]), SNR_DB) if i < len(snrs) else None
                     default = "QAM256" if direction == "downstream" else "ATDMA"
                     channels.append(DocsisChannel(
                         channel_id=cid,
@@ -317,11 +319,11 @@ class XfinityXbDriver:
                 c_ch = downstream.get(cid)
                 if c_ch:
                     if i < len(corr_vals):
-                        c_ch.correcteds = cls._clean_int(corr_vals[i]) or 0
+                        c_ch.correcteds = within(cls._clean_int(corr_vals[i]), CODEWORDS) or 0
                     if i < len(uncorr_vals):
-                        c_ch.uncorrectables = cls._clean_int(uncorr_vals[i]) or 0
+                        c_ch.uncorrectables = within(cls._clean_int(uncorr_vals[i]), CODEWORDS) or 0
                     if i < len(unerr_vals):
-                        c_ch.unerrored = cls._clean_int(unerr_vals[i])
+                        c_ch.unerrored = within(cls._clean_int(unerr_vals[i]), CODEWORDS)
             except (ValueError, ValidationError):
                 dropped += 1
                 continue
@@ -341,34 +343,41 @@ class XfinityXbDriver:
             try:
                 if ds is not None:
                     ch_id, _, modulation, freq, pwr, snr, corr, uncorr = ds
-                    freq_val = float(_number(freq))
-                    downstream.append(DocsisChannel(
-                        channel_id=int(ch_id),
-                        direction="downstream",
-                        frequency_mhz=round(freq_val / 1e6, 2) if freq_val > 10000 else freq_val,
-                        power_dbmv=float(_number(pwr)),
-                        snr_db=float(_number(snr)),
-                        modulation=_modulation(modulation),
-                        correcteds=int(corr),
-                        uncorrectables=int(uncorr)
-                    ))
+                    channel = cls._vertical_channel("downstream", ch_id, modulation, freq, pwr, snr, corr, uncorr)
                 elif us is not None:
                     ch_id, _, mod_type, freq, _, pwr = us
-                    freq_val = float(_number(freq))
-                    upstream.append(DocsisChannel(
-                        channel_id=int(ch_id),
-                        direction="upstream",
-                        frequency_mhz=round(freq_val / 1e6, 2) if freq_val > 10000 else freq_val,
-                        power_dbmv=float(_number(pwr)),
-                        snr_db=None,
-                        modulation=_modulation(mod_type),
-                        correcteds=0,
-                        uncorrectables=0
-                    ))
+                    channel = cls._vertical_channel("upstream", ch_id, mod_type, freq, pwr)
+                else:
+                    continue
             except (ValueError, ValidationError):
+                channel = None
+            if channel is None:
                 dropped += 1
-                continue
+            else:
+                (downstream if ds is not None else upstream).append(channel)
         return downstream + upstream, dropped
+
+    @staticmethod
+    def _vertical_channel(direction: str, ch_id: str, modulation: str, freq: str, pwr: str, snr: Optional[str] = None,
+                          corr: str = "0", uncorr: str = "0") -> Optional[DocsisChannel]:
+        """One row of the fallback layout; None when its id or power is a figure no channel can have. Raises
+        ValueError for a cell that is no number."""
+        cid = within(int(ch_id), CHANNEL_IDS)
+        power = within(float(_number(pwr)), POWER_DBMV)
+        if cid is None or power is None:
+            return None
+        freq_val = float(_number(freq))
+        freq_mhz = round(freq_val / 1e6, 2) if freq_val > 10000 else freq_val
+        return DocsisChannel(
+            channel_id=cid,
+            direction=direction,
+            frequency_mhz=within(freq_mhz, FREQUENCY_MHZ) or 0.0,
+            power_dbmv=power,
+            snr_db=None if snr is None else within(float(_number(snr)), SNR_DB),
+            modulation=_modulation(modulation),
+            correcteds=within(int(corr), CODEWORDS) or 0,
+            uncorrectables=within(int(uncorr), CODEWORDS) or 0
+        )
 
 
 MAX_CHANNELS = 128  # per direction: more is no DOCSIS modem (3.1 has at most 32 + 2 OFDM downstream)

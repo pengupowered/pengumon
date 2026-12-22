@@ -10,6 +10,7 @@ from pengumon.devices.summary import viewer_devices
 from pengumon.devices.preview import Preview, live_devices
 from pengumon.live.message import LiveStreamMessage
 from pengumon.observability import get_logger
+from pengumon.security import fair_share_key
 from pengumon.observability.telemetry import ws_clients_dropped, ws_message_size, ws_send_duration
 
 logger = get_logger("pengumon.ws")
@@ -24,6 +25,9 @@ RESYNC_MIN_SECONDS = 2.0
 # Live connections held at once. One more is refused (close code 1013, "try again later"): each delta connection costs a
 # JSON build a second, and nothing else bounds how many a client may open.
 MAX_CONNECTIONS = 64
+# Of those, for one client address (fair_share_key: an IPv6 /64 is one, a trusted reverse proxy is not held to it), so
+# that no single client can hold them all.
+MAX_PER_ADDRESS = 16
 
 
 # What a delta connection has been sent of one target: (probes sent so far, window length, newest value in the window)
@@ -34,7 +38,7 @@ _WINDOW = "recent_latencies"
 # labels) or when a hop starts to ignore ping: a `?delta=1&slim=1` connection is sent them in the first message, after a
 # resync and whenever one of them changed, and otherwise leaves them out (the page keeps the last it was sent).
 FIXED_FIELDS = ("name", "category", "address", "enabled", "color", "group", "short_label", "ignores_ping",
-                "ipv6_unavailable", "probing_unavailable", "probe", "probe_label", "probe_note")
+                "ipv6_unavailable", "probing_unavailable", "probe", "probe_label", "probe_note", "family")
 
 
 def latency_delta(target: dict, seen: Optional[_Seen], window: List[Optional[float]]) -> bool:
@@ -102,10 +106,16 @@ class ConnectionManager:
 
     async def connect(self, websocket: WebSocket, delta: bool = False, editor: bool = True,
                       preview: Optional["LivePreview"] = None, slim: bool = False) -> bool:
-        """Accepts the connection and adds it; False (closed with 1013, not added) when MAX_CONNECTIONS are held."""
+        """Accepts the connection and adds it; False (closed with 1013, not added) when MAX_CONNECTIONS are held,
+        or MAX_PER_ADDRESS from this client's address."""
         await websocket.accept()
         if len(self.active_connections) >= MAX_CONNECTIONS:
             logger.warning("Live connection refused: too many open", clients=len(self.active_connections))
+            await self._close(websocket, 1013)
+            return False
+        address = self._address(websocket)
+        if address is not None and sum(self._address(c) == address for c in self.active_connections) >= MAX_PER_ADDRESS:
+            logger.warning("Live connection refused: too many open from one address", clients=len(self.active_connections))
             await self._close(websocket, 1013)
             return False
         self.active_connections.append(websocket)
@@ -119,6 +129,11 @@ class ConnectionManager:
             self._previews[websocket] = preview
         logger.debug("Client connected", clients=len(self.active_connections))
         return True
+
+    @staticmethod
+    def _address(websocket: WebSocket) -> Optional[str]:
+        client = getattr(websocket, "client", None)
+        return fair_share_key(client.host if client else None)
 
     def disconnect(self, websocket: WebSocket):
         self._seen.pop(websocket, None)

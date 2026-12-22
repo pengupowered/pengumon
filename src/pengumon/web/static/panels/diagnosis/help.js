@@ -11,5 +11,7 @@ registerHelp({
     + 'weighs which categories are failing: for example, if your router and gateway answer but the provider\'s first '
     + 'router does not, the problem is your line or that router; if the gateway itself stops answering, it is the '
     + 'gateway, not the line. Healthy means every hop is within '
-    + 'its loss and latency limits. A fault that lasts long enough is saved to the incident log below.'
+    + 'its loss and latency limits. A fault that lasts long enough is saved to the incident log below; shorter loss is '
+    + 'only counted. The internet is blamed when most of the internet servers fail: one that stops answering, or IPv6 '
+    + 'failing while IPv4 works, is Minor.'
 });

@@ -137,6 +137,7 @@ class NetworkProber:
                 probe=target.probe,
                 probe_label=probe_label(target),
                 probe_note=self._probe_note(target),
+                family=_literal_version(target.address) or target.family,
                 recent_latencies=[],
             )
             self._label_hops()
@@ -369,9 +370,12 @@ class NetworkProber:
 
     def _flag_ipv6(self, target: TargetConfig, unavailable: bool) -> None:
         """Marks the target's stats as an IPv6 target this host cannot probe now (or no longer). Returns None: no
-        sample."""
+        sample. When it can be probed again its window starts empty: the probes from before the break say nothing about
+        now, and lost ones among them would be judged as a new loss."""
         stat = self.stats.get(target.id)
         if stat is not None:
+            if stat.ipv6_unavailable and not unavailable:
+                stat.recent_latencies = []
             stat.ipv6_unavailable = unavailable
         return None
 

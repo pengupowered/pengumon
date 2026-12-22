@@ -27,4 +27,16 @@ export const EXTREMES = {
     "millions of errors that are a small share": (load) => errors(load, { uncorrectables_recent: 1268769, uncorrectables_total: 1272170, grades: { uncorrectables: "warn" },
       errors_affected_channels: 32, errors_span_mhz: [405, 861], errors_note: "1,268,769 uncorrectable codewords in 30 min, 1.2e-05 of all codewords" }),
   },
+  speed: {
+    // 2026-12-19: four digits on the speed axis leave less room for the days, and "Dec 12" stood against "Dec 13" on a phone
+    "a week of a gigabit line": async (load) => {
+      const { present } = await load("panels/speed/model.js");
+      const now = Date.UTC(2026, 11, 19, 21) / 1000;
+      const tests = Array.from({ length: 7 }, (_, k) => ({ id: 7 - k, ts: now - 86400 * k - 50400, duration_s: 24, trigger: "scheduled", provider: "cloudflare", server: "EXA", status: "ok", reason: null,
+        down_mbps: 845, up_mbps: 41.3, idle_ms: 11, loaded_down_ms: 39, loaded_up_ms: 20, bytes_down: 1e9, bytes_up: 5e7, bufferbloat: "A", wan_down_mbps: 1005, wan_up_mbps: 45.4,
+        headline_down_mbps: 1005 - 12 * k, headline_up_mbps: 45.4, down_measured_by: "router", up_measured_by: "router", measured_by: "router", traffic_note: null }));
+      return present({ enabled: true, provider: "cloudflare", next_run: now + 36000, running: false, month_used_mb: 15762, monthly_cap_mb: 100000, plan: { down_mbps: 1000, up_mbps: 40 }, tests },
+        { confirming: false, starting: false, note: null }, now);
+    },
+  },
 };

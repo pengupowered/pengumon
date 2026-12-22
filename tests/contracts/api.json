@@ -34,6 +34,15 @@
       }
     }
   },
+  "DELETE /api/repeats/{repeat}/hidden": {
+    "dashboard_only": true,
+    "parameters": {
+      "path:repeat": {
+        "required": true,
+        "type": "string"
+      }
+    }
+  },
   "DELETE /api/settings/preview/{preview_id}": {
     "dashboard_only": true,
     "parameters": {
@@ -104,6 +113,27 @@
   },
   "GET /api/backup": {
     "parameters": {}
+  },
+  "GET /api/brief-losses": {
+    "dashboard_only": true,
+    "parameters": {
+      "query:days": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:hours": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:tz": {
+        "required": false,
+        "type": "string"
+      },
+      "query:tz_offset_minutes": {
+        "required": false,
+        "type": "integer"
+      }
+    }
   },
   "GET /api/devices": {
     "parameters": {
@@ -385,6 +415,22 @@
       }
     }
   },
+  "GET /api/incidents/dossier.csv": {
+    "parameters": {
+      "query:hours": {
+        "required": false,
+        "type": "integer"
+      },
+      "query:tz": {
+        "required": false,
+        "type": "string"
+      },
+      "query:tz_offset_minutes": {
+        "required": false,
+        "type": "integer"
+      }
+    }
+  },
   "GET /api/incidents/{incident_id}/inspect": {
     "parameters": {
       "path:incident_id": {
@@ -470,6 +516,19 @@
     "parameters": {
       "path:revision": {
         "required": true,
+        "type": "integer"
+      }
+    }
+  },
+  "GET /api/repeats": {
+    "dashboard_only": true,
+    "parameters": {
+      "query:tz": {
+        "required": false,
+        "type": "string"
+      },
+      "query:tz_offset_minutes": {
+        "required": false,
         "type": "integer"
       }
     }
@@ -683,6 +742,15 @@
   },
   "PUT /api/path": {
     "parameters": {}
+  },
+  "PUT /api/repeats/{repeat}/hidden": {
+    "dashboard_only": true,
+    "parameters": {
+      "path:repeat": {
+        "required": true,
+        "type": "string"
+      }
+    }
   },
   "PUT /api/settings": {
     "parameters": {

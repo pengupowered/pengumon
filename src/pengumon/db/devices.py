@@ -197,6 +197,18 @@ class DeviceQueries:
             ) as cursor:
                 return [LineSample(*r) for r in await cursor.fetchall()]
 
+    async def get_line_error_rows(self, device_id: str, since: float,
+                                  padding_seconds: float = 6 * 3600) -> List[tuple]:
+        """(ts, errors_recent, ts of the reading before) of each reading since `since` that counted new errors, newest
+        first. The reading before is looked for up to `padding_seconds` earlier; None when there is none there."""
+        async with self._db.read() as db:
+            async with db.execute(
+                "SELECT ts, errors_recent, before FROM (SELECT ts, errors_recent, LAG(ts) OVER (ORDER BY ts) AS before "
+                "FROM line_samples WHERE device_id = ? AND ts >= ? AND errors_total IS NOT NULL) "
+                "WHERE errors_recent > 0 AND ts >= ? ORDER BY ts DESC", (device_id, since - padding_seconds, since),
+            ) as cursor:
+                return [tuple(r) for r in await cursor.fetchall()]
+
     async def get_latest_line_sample(self, device_id: str) -> Optional[LineSample]:
         async with self._db.read() as db:
             async with db.execute(

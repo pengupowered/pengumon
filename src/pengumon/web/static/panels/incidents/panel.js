@@ -3,6 +3,7 @@
 
 import { renderedRevision } from '../../js/settings-values.js';
 import { initIncidentsCard, loadStart, reloadSpikes, updateIncidentsTable } from './model.js';
+import { loadRepeats } from './repeats.js';
 import { bindIncidents, loadSince, reload } from './list.js';
 import './inspector.js';
 import './help.js';
@@ -21,7 +22,7 @@ export default {
     // (list.js). The latency chart gets the list too, for its incident windows.
     bindIncidents((list) => { updateIncidentsTable(list); ctx.bus.publish('incidents:list', list); });
     // the list reaches back as far as the timeline shows, in one request (and one for the outages); a chart range asked for from the inspector may be older
-    const load = () => { reload(loadStart()); reloadSpikes(); }; // (the spikes: GET /api/latency-spikes, a new one bumps incidents_version)
+    const load = () => { reload(loadStart()); reloadSpikes(); loadRepeats(); }; // (the spikes: GET /api/latency-spikes, a new one bumps incidents_version)
     let version = null;
     ctx.bus.subscribe('incidents_version', (v) => {
       if (v === version) return;

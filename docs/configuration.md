@@ -228,6 +228,7 @@ line:                            # internet line capacity; unset = learned from 
 classifier:
   busy_load_pct: 60              # WAN load (% of capacity) from which latency / ISP-hop loss counts as "busy"
   window_probes: 10              # each target's last N probes (3-60): loss, median latency and jitter judged over them
+  loss_incident_after_seconds: 15  # 0-600: loss that ends sooner is a brief loss, not an incident (0: at once)
   latency_incident_after_seconds: 120  # 0-3600: shorter latency-only problems are latency spikes, not incidents
 ```
 

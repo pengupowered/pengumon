@@ -5,6 +5,121 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+### Added
+- **The last 24 hours, under the headline:** "Last 24 h: 1 outage, 8 min, at 04:52, on the line or provider" (or "No outages"),
+  with a button that shows it in the Incidents card. A page that is green now no longer hides this morning's outage.
+- **Good for calls:** the Reliability card, `GET /api/report` (`calls`) and the MCP `report` say how much of the time the line
+  was good enough for a voice call, with a score. An estimate from delay, jitter and loss (the E-model, docs/diagnosis.md).
+- **ISP dossier: Download CSV and Print.** The CSV has one row per outage of the dialog's window (no device names or
+  addresses; `GET /api/incidents/dossier.csv`). Print gives the document alone on light paper, also for "Save as PDF".
+- **Brief losses.** Loss that is over within 15 seconds is counted per day and by stage, with how many came during an upload or
+  download burst, in the Reliability report's data, the dossier, the AI pack and the MCP `incidents` tool (new fields, and
+  `GET /api/brief-losses`), instead of filling the incident list (schema v27). The Incidents and Reliability cards show them
+  beside the latency spikes, and the rules preview in Settings counts them.
+- **Alerts survive the outage.** An alert that cannot leave because the internet is down is kept and sent when the line is back,
+  as one message per outage ("your connection was down 08:35-08:43, line"), not a late start and end. Each channel has its
+  own list (10 alerts, 24 hours); one in the home still hears at once. A server that never answers gets an alert three times
+  at most. The repeat window now counts for each channel on its own. An alert counts as sent only when a channel took it
+  ([webhooks.md](docs/webhooks.md#when-a-channel-cannot-be-reached)). A restart loses what waits, except new devices.
+- **Certificates of your own apps.** The Host services card shows how many days an HTTPS app's certificate is still valid, and an
+  alert goes out once 14 days before the end and once when it has expired (new events `certificate_expiring` and
+  `certificate_expired`, new fields `expires_at` and `service_ids`; `certificate` in `GET /api/services`). Works with a home CA, and
+  says when it is the CA's that expired; several apps with one certificate get one alert; opens no incident.
+- **Times that repeat.** When loss keeps coming back at the same time of day (daily, every few days or weekly), the Incidents card
+  says so above the list, with the device at home whose traffic fits, when one clearly does: "04:52, every second day: a short
+  loss while a device at home (Speaker) uploads and downloads heavily; probably not your provider". Its incidents get a
+  "repeats" tag; "Show" lists them, "Hide this" puts the note away until the pattern changes. Also in the AI pack (never with a
+  name), the MCP `incidents` tool and `GET /api/repeats`.
+- **Minor incidents look minor:** gray, named plainly ("One internet server is not answering", "IPv6 is not working; IPv4
+  is"), with no red or amber hop in Path health; the Reliability card and the dossier say how many they leave out.
+
+### Changed
+- **Hop details starts folded.** Its header says in one line whether every target answers, or names the one in trouble; Show opens
+  the table, and each browser remembers the choice.
+- **Settings > Advanced is split into nine groups** (Hop colors, Line signal levels, Router levels, ...), each with its own entry in the
+  menu. No setting was removed or renamed. The parts you opened stay open after a Save.
+- The banner on an install without a router or modem says what one is good for: telling a busy line from a provider fault.
+- A shorter README; the list of all documentation is now [docs/README.md](docs/README.md).
+- **Loss becomes an incident only after 15 seconds,** and then starts where it began. Alerts about a real outage come at most
+  15 seconds later. A line that keeps dropping is not let off: after 3 drops within 30 minutes the next one is an incident at
+  once, however short. Set `classifier.loss_incident_after_seconds` (Settings > Outage rules) to 0 for an incident at once, as
+  before. Incidents already stored stay as they are.
+
+### Fixed
+- **Hop details' options menu** (move, hide, colors) was missing on a wide screen.
+- **ISP dossier:** it leads with the outages and shows each hop's loss during them, instead of saying no failing hop was
+  isolated because a week's average hides short outages. The support ticket lists only outages at the line or in the
+  provider's network; short ones at a time that repeats while your home loads the line (the CSV's `repeats_at`), those that
+  started at the router or modem, or were short and came right after a restart of your own router or modem,
+  are counted and left out.
+- **Webhook header secrets from the environment:** when two names read the same variable (`my-token` and `my_token`), typing the
+  secret for one webhook no longer stops it for the webhooks that use the other name.
+- **Cable modem card:** a burst of uncorrectable errors no longer disappears with the next reading: for a day the card says
+  when it was and on how many channels. A channel or two outside the good range are named (number, frequency and why), not
+  only counted. `GET /api/devices/{id}` has `last_error_burst` for this.
+- **Client lists:** a DHCP client string ("android-dhcp-14", "MSFT 5.0") is no longer shown as a device's maker, and an
+  Android device whose own name says it is a TV or a watch is no longer called a phone.
+- **Internet use:** app names that say nothing about the app (SSL/TLS, General, QUIC) are one "Other / encrypted" row, which
+  opens to its parts. A device's line names its biggest named app. The API keeps the router's own figures.
+- **Dossier and AI pack:** building them no longer holds up the live feed for up to half a second; the heavy part runs
+  beside it.
+- **Path health with many stages:** names no longer get cut to "ISP ho…". Where there is no room, every card takes a short one
+  ("ISP 1", "IPv6"); the full name is in the tooltip and read to screen readers.
+- **When it breaks:** its sentence no longer blames the provider for loss that began at your own router or gateway, counts a day
+  only with a real share of the loss, and says "worth naming" only for 3 days or more. The loss grid has a new `lost_past_home`.
+- **Settings import:** a large file no longer stops the probes and the dashboard while it is read. One import (settings or path)
+  is read at a time; a second one is told to try again.
+- **Router history:** the route is rate limited (120 a minute).
+- **Device replies:** only the usual charsets (UTF-8, ASCII, Latin-1, Windows-125x) are taken from a reply's Content-Type; anything
+  else is read as UTF-8. A reply naming a slow codec (punycode) could stop the whole app for minutes.
+- **Bad figures from a modem or router:** infinite or impossible numbers are now missing readings. Before, they could make the
+  modem, clients and dossier pages fail, or one client could fail the router's whole poll. Ones already stored are skipped.
+- **Network discovery:** one malformed UPnP answer no longer stops the UPnP step for every device.
+- **A card that fails to start** no longer takes the cards after it, the menus and the tabs with it: only that card says it
+  failed.
+- **Uptime and When it breaks:** a refresh that fails keeps what is shown and says it is out of date, instead of replacing
+  the card with an error.
+- **Starship theme:** the device chips in the card headers ("+ ASUS router") can be read.
+- **Every chart on a phone:** the times and dates under a chart no longer run into each other in a monospaced theme (Amber CRT,
+  Digital Rain); when there is no room for all of them, every second or third is named. It showed most on the Speed card's week.
+- **Speed card:** "All" names the days while the stored tests cover less than 90 days, as the other charts do, not one lone month.
+- **One silent server is not an internet outage.** Public servers are judged one by one: the line or the provider is blamed only
+  when most of the IPv4 servers fail. One silent server, or IPv6 failing while IPv4 works, is recorded as a minor incident of its
+  own: no alert, no down time, no outage, and it never hides a real one. With a single public server nothing changes.
+- **A setup without a public server** (provider hops only) no longer misses a total outage: the hop's loss counts when nothing beyond
+  it is probed. The metric `pengumon_incidents_total` leaves minor incidents out.
+- **The cause of an incident is judged again when it ends:** what failed first is the cause, what failed later is not. A
+  modem or router restart that began by looking like a line outage is now recorded as what it was, and the "resolved" alert says so.
+- **Latency chart:** the router's download behind it was missing for everything older than 48 hours on the 7, 30 and 90 day
+  views and "All". It now comes as averages of the same width as the chart's points, in a much smaller answer.
+- **AI pack, Anonymized and Vague:** figures in a table were read as an address (`0.11 % | 11.3 ms` as 1.1.1.1), which
+  removed a number and a column. An address is now looked for only as addresses are written.
+
+### Security
+- **Guesses of a saved webhook header secret or ntfy token are counted.** With a password set, a browser left signed in could try
+  values in Settings and see from the answer whether one was right. After 5 wrong ones within an hour, a Save that types that
+  secret needs the current password, as for secrets from the environment.
+- **Set up** never shows the salted fingerprint of a saved password as the address it was last used at. It could after a
+  downgrade and an upgrade.
+- **The log:** the address of a refused request is written as one short, escaped line. Before, anyone who could reach the port
+  could put line breaks in it to forge log lines, or fill the log with very long ones (homeguard 29c8d68).
+- **`pengumon restore`** creates the copy of `secrets.json` readable by its owner only from the first byte. Before, another
+  account on the same computer could open it for a moment. On a new computer the data folder is private too.
+- **Unfinished requests and unread answers can no longer fill the memory.** Any device that could reach the port, signed in
+  or not, could open connections, never finish its requests or never read the answers, and so stop Pengumon. There are now
+  limits on open connections (256, and 64 from one address), on the time to send a request, on its headers (100, and 32 KB),
+  and on the memory held for unfinished requests and unread answers; an answer of which nothing is read for a minute is cut.
+  Answers that can be megabytes (histories, incidents, outages) are built four at a time while the others wait, and are not
+  kept uncompressed while they are sent. A backup being downloaded waits when there is no room; it is not dropped.
+  One address can hold 16 of the 64 live connections. Normal use does not come near them. If you use Pengumon through a
+  reverse proxy, name it in `PENGUMON_TRUSTED_PROXIES`, or all who use it share one address's limits
+  ([security.md](docs/security.md#what-pengumon-reads-and-how-much)).
+  New metric: `pengumon_http_connections_refused_total`.
+- The systemd and launchd services allow 65,536 open files instead of the system's default (often 1,024). An installed
+  service gets this when you run the install script again.
+- **HTTPS:** a stop no longer hangs on a connection whose client left at the wrong moment.
+
 ## [1.0.1] - 2026-12-19
 ### Fixed
 - **Reliability card:** the downtime no longer runs over the number of incidents in the Amber CRT and Digital Rain themes, and in
@@ -1250,7 +1365,8 @@ or the internet beyond. It runs as one container with one SQLite file.
 - Install from the published container image (`ghcr.io/pengupowered/pengumon`, amd64 and arm64) with
   `compose.release.yaml`, or build from source.
 
-[Unreleased]: https://github.com/pengupowered/pengumon/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/pengupowered/pengumon/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/pengupowered/pengumon/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/pengupowered/pengumon/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/pengupowered/pengumon/compare/v0.30.0...v1.0.0
 [0.30.0]: https://github.com/pengupowered/pengumon/compare/v0.29.0...v0.30.0

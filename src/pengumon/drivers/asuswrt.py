@@ -24,12 +24,12 @@ from pengumon.capabilities import (
 from pengumon.drivers import asuswrt_traffic as stats
 from pengumon.capabilities.contrib import DriverNotes
 from pengumon.drivers.asuswrt_parse import (
-    _NodeInfo, _cfg_nodes, _decode, _has_status_data, _json_object, _online_count, _parse_client_list, _parse_cpu,
+    _NodeInfo, _cfg_nodes, _has_status_data, _json_object, _online_count, _parse_client_list, _parse_cpu,
     _parse_mem, _parse_mesh_names, _parse_mesh_nodes, _parse_netdev, _parse_update_netdev, _token_refused, build_mesh,
     node_id,
 )
 from pengumon.drivers.common import TEXT_MAX, CpuCounters, CpuMeter, clean_text
-from pengumon.drivers.http import DeviceHttp, Verify, device_verify, new_client
+from pengumon.drivers.http import DeviceHttp, Verify, decode_text, device_verify, new_client
 from pengumon.observability import get_logger
 
 if TYPE_CHECKING:
@@ -286,7 +286,7 @@ class AsusWrtDriver:
         it was longer. The status pages, the traffic pages, appGet.cgi and update.cgi are read this way."""
         self._allow(method, path)
         status, headers, body, truncated = await self.http.request_capped(method, path, limit, **kwargs)
-        return stats.Page(status, _decode(headers, body), truncated)
+        return stats.Page(status, decode_text(headers, body), truncated)
 
     async def _page_get(self, page: str, params: Optional[dict] = None) -> stats.Page:
         """GET of one of the router's .asp pages on the session, as its own web page would ask for it, read up to

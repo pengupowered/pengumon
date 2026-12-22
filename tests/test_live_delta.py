@@ -379,10 +379,36 @@ async def test_a_connection_over_the_cap_is_refused_with_1013_and_not_added(monk
     assert await manager.connect(_CodedSocket()) is True
 
 
+async def test_one_address_gets_only_its_share_of_the_live_connections(monkeypatch):
+    from types import SimpleNamespace
+
+    from pengumon.live import ws as live_ws
+
+    monkeypatch.setattr(live_ws, "MAX_PER_ADDRESS", 2)
+    monkeypatch.setenv("PENGUMON_TRUSTED_PROXIES", "192.0.2.9")
+
+    def client(host):
+        sock = _CodedSocket()
+        sock.client = SimpleNamespace(host=host)
+        return sock
+
+    manager = ConnectionManager()
+    first = client("192.0.2.1")
+    assert await manager.connect(first) and await manager.connect(client("192.0.2.1"))
+    extra = client("192.0.2.1")
+    assert await manager.connect(extra) is False and extra.closed == 1013
+    assert extra not in manager.active_connections
+    assert await manager.connect(client("192.0.2.2"))  # another address is not held to it
+    for _ in range(4):  # nor is a trusted proxy that does not say who its client is
+        assert await manager.connect(client("192.0.2.9"))
+    manager.disconnect(first)
+    assert await manager.connect(client("192.0.2.1"))
+
+
 # --- slim connections (?delta=1&slim=1): a target's fixed fields only when they changed -------------------------------
 
 FIXED = ("name", "category", "address", "enabled", "color", "group", "short_label", "ignores_ping", "ipv6_unavailable",
-         "probing_unavailable", "probe", "probe_label", "probe_note")
+         "probing_unavailable", "probe", "probe_label", "probe_note", "family")
 
 
 async def test_a_slim_connection_gets_the_fixed_fields_once_and_the_receiver_ends_with_the_full_message():

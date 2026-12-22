@@ -410,7 +410,9 @@ export const steps = [
     ok(`it asks by time (${first[0]})`, /^\/api\/incidents\?since=\d+&limit=5000&fields=list$/.test(first[0]));
     const week = Number(first[0].match(/since=(\d+)/)[1]);
     ok("the week it asks for starts 7 days back", Math.abs(Date.now() / 1000 - 7 * 86400 - week) < 120);
-    eq("and one request for the outages", await page.evaluate(() => performance.getEntriesByType("resource").filter((r) => /\/api\/outages/.test(r.name)).length), 1);
+    const outageReads = await page.evaluate(() => performance.getEntriesByType("resource").filter((r) => /\/api\/outages\?/.test(r.name)).map((r) => Number(new URL(r.name).searchParams.get("hours"))));
+    eq("and one request for the outages", outageReads.filter((h) => h >= 168).length, 1);
+    eq("and one for the line about the last 24 hours in Path health", outageReads.filter((h) => h === 24).length, 1);
     // a server with 130 incidents, one every 2 h (84 of them in the 7 days), newest first, honoring limit and offset
     await page.evaluate(() => {
       const now = Date.now() / 1000;
@@ -636,16 +638,16 @@ export const steps = [
     await showCard("incidents");
     await until(() => !document.getElementById("incidentSpikes").hidden);
     eq("the title says what a spike is, with the setting's wait", await text("#incidentSpikes [data-v=spikesTitle]"), "Latency spikes (no loss, < 2 min):");
-    const sums = async () => page.$$eval("#incidentSpikes .sp-day", (bars) => bars.map((b) => Number(/ · (\d+) spikes?/.exec(b.dataset.tip)[1])));
+    const sums = async () => page.$$eval("#incidentSpikes [data-kind=spikes] .sp-day", (bars) => bars.map((b) => Number(/ · (\d+) spikes?/.exec(b.dataset.tip)[1])));
     const week = await sums();
     eq("a bar per local day of the 7 days (the first and last cut by the window)", week.length >= 7 && week.length <= 8, true);
     eq("the bars add up to the count (the busy-line spell is left out)", week.reduce((a, b) => a + b, 0), 5);
     eq("the line: the count over the range and today's, the last bar's", await text("#incidentSpikes [data-v=spikes]"), `5 in 7 days · ${week[week.length - 1]} today`);
     eq("where most were", await text("#incidentSpikes [data-v=spikesWhere]"), "mostly at the ISP hops");
-    const widths = await page.$$eval("#incidentSpikes .sp-day", (bars) => bars.map((b) => b.getBoundingClientRect().width));
+    const widths = await page.$$eval("#incidentSpikes [data-kind=spikes] .sp-day", (bars) => bars.map((b) => b.getBoundingClientRect().width));
     ok(`the cut last day is narrower than a whole one (${widths.map((w) => w.toFixed(1))})`, widths[widths.length - 1] < widths[widths.length - 2] - 0.5 || widths[widths.length - 1] < widths[1] - 0.5);
-    ok("the cut days say so in their tooltip", (await page.$eval("#incidentSpikes .sp-day:last-child", (b) => b.dataset.tip)).includes("of this day are in the range"));
-    ok("a tooltip names the day and the count (Tue Nov 11 · 6 spikes)", /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} · \d+ spikes?/.test(await page.$eval("#incidentSpikes .sp-day:nth-child(3)", (b) => b.dataset.tip)));
+    ok("the cut days say so in their tooltip", (await page.$eval("#incidentSpikes [data-kind=spikes] .sp-day:last-child", (b) => b.dataset.tip)).includes("of this day are in the range"));
+    ok("a tooltip names the day and the count (Tue Nov 11 · 6 spikes)", /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} · \d+ spikes?/.test(await page.$eval("#incidentSpikes [data-kind=spikes] .sp-day:nth-child(3)", (b) => b.dataset.tip)));
     eq("the block is not a button and opens nothing", await count("#incidentSpikes button, #incidentSpikes [data-action], #incidentSpikes a"), 0);
     // one request per range change
     forgetRequests();
@@ -670,10 +672,12 @@ export const steps = [
     await page.evaluate(() => {
       window.__realFetch = window.__realFetch || window.fetch.bind(window);
       window.__spikeAnswer = (body) => body;
+      window.__briefAnswer = (body) => body;
       window.fetch = async (u, ...a) => {
         const res = await window.__realFetch(u, ...a);
-        if (new URL(String(u), location.href).pathname !== "/api/latency-spikes" || !res.ok) return res;
-        return new Response(JSON.stringify(window.__spikeAnswer(await res.json())), { status: 200, headers: { "content-type": "application/json" } });
+        const answer = { "/api/latency-spikes": window.__spikeAnswer, "/api/brief-losses": window.__briefAnswer }[new URL(String(u), location.href).pathname];
+        if (!answer || !res.ok) return res;
+        return new Response(JSON.stringify(answer(await res.json())), { status: 200, headers: { "content-type": "application/json" } });
       };
     });
     const again = async () => { await chooseRange("#incidentRanges", "30d"); await settled(); await chooseRange("#incidentRanges", "7d"); await settled(); };
@@ -685,16 +689,53 @@ export const steps = [
     await until(() => /< 5 min\)/.test(document.querySelector("#incidentSpikes [data-v=spikesTitle]")?.textContent ?? ""));
     await page.evaluate(() => { window.__spikeAnswer = (b) => ({ ...b, count: 0, expected: 0, by_stage: [], days: b.days.map((d) => ({ ...d, count: 0 })) }); });
     await again();
-    await until(() => document.querySelector("#incidentSpikes [data-v=spikes]")?.textContent === "No latency spikes in this range");
-    eq("a range without spikes: one quiet line, no bars", await page.$$eval("#incidentSpikes .sp-day", (b) => b.length), 0);
+    await until(() => document.querySelector("#incidentSpikes [data-v=spikes]")?.textContent === "No latency spikes or brief losses in this range");
+    eq("a range without spikes or brief losses: one quiet line for both, no bars", await page.$$eval("#incidentSpikes [data-kind=spikes] .sp-day", (b) => b.length), 0);
     ok("the quiet line is shown", await page.$eval("#incidentSpikes", (e) => !e.hidden && e.classList.contains("quiet")));
-    await page.evaluate(() => { window.__spikeAnswer = (b) => ({ ...b, incident_after_seconds: 0, count: 0, by_stage: [] }); });
+    // brief losses have their own line in the same block, asked for with the range as the spikes are
+    await page.evaluate(() => { window.__briefAnswer = (b) => ({ ...b, count: 3, during_burst: 1, by_stage: [{ stage: "line", count: 3 }], days: b.days.map((d, i) => ({ ...d, count: i === b.days.length - 1 ? 3 : 0, during_burst: 0 })) }); });
+    await again();
+    await until(() => document.querySelector("#incidentSpikes [data-v=brief]")?.textContent === "3 in 7 days · 3 today");
+    eq("its title and where", `${await text("#incidentSpikes [data-v=briefTitle]")} ${await text("#incidentSpikes [data-v=briefWhere]")}`, "Brief losses (< 15 s): all on the line · 1 while your traffic was high");
+    eq("with the spikes' line kept quiet above it", await text("#incidentSpikes [data-v=spikes]"), "No latency spikes in this range");
+    await page.evaluate(() => { window.__spikeAnswer = (b) => ({ ...b, incident_after_seconds: 0, count: 0, by_stage: [] }); window.__briefAnswer = (b) => ({ ...b, incident_after_seconds: 0, count: 0, by_stage: [] }); });
     await again();
     await until(() => document.getElementById("incidentSpikes").hidden);
-    ok("with the wait at 0 (an incident at once) there is no block", await page.$eval("#incidentSpikes", (e) => e.hidden));
+    ok("with both waits at 0 (an incident at once) there is no block", await page.$eval("#incidentSpikes", (e) => e.hidden));
     await page.evaluate(() => { window.fetch = window.__realFetch; });
     await again();
     await until(() => !document.getElementById("incidentSpikes").hidden && /^5 in 7 days/.test(document.querySelector("#incidentSpikes [data-v=spikes]")?.textContent ?? ""));
+  }],
+
+  ["times that repeat: Show lists its incidents, Hide leaves one line and asks the server, Show brings the note back, and the focus follows", async ({ count, eq, ok, page, requestsTo, settled, showCard, text, until }) => {
+    await showCard("incidents");
+    const ids = await page.evaluate(async () => { // (two of the seed's incidents stand for the finding's)
+      const list = (await (await fetch("/api/incidents?limit=20")).json()).filter((i) => !i.expected && !/^Night event/.test(i.title)).slice(0, 2);
+      const real = window.fetch.bind(window);
+      window.__unstub = () => { window.fetch = real; };
+      window.fetch = (u, o) => (new URL(String(u), location.href).pathname === "/api/repeats" ? Promise.resolve(new Response(JSON.stringify({ repeats: [{ id: "292-2", time: "04:52", rhythm: "every second day",
+        text: "a short loss while a device at home (Speaker) uploads and downloads heavily; probably not your provider.", seen_text: "Seen 9 of the last 9 expected days", first_at: list[1].start_time, last_at: list[0].start_time,
+        incident_ids: list.map((i) => i.id), brief_losses: 7, hidden: false }] }), { headers: { "content-type": "application/json" } })) : real(u, o));
+      document.dispatchEvent(new CustomEvent("zonechange")); // (read again at once)
+      return list.map((i) => String(i.id));
+    });
+    await until(() => !document.getElementById("incidentRepeats").hidden);
+    eq("the note", `${await text("#incidentRepeats [data-v=repeat]")} ${await text("#incidentRepeats [data-v=repeatShow]")} ${await text("#incidentRepeats [data-v=repeatHide]")}`, "04:52, every second day: Show the 2 Hide this");
+    await page.click("#incidentRepeats [data-v=repeatShow]");
+    await settled();
+    await until(() => !document.getElementById("incidentWindow").hidden);
+    eq("Show lists them, each with the tag", (await page.$$eval("#incidentsBody tr", (r) => r.filter((x) => x.querySelector("[data-v=repeats]")).map((x) => x.dataset.arg))).sort().join(), ids.sort().join());
+    eq("and nothing else", await count("#incidentsBody tr"), 2);
+    eq("the bar that says so has the focus", await page.evaluate(() => document.activeElement.id), "incidentWindow");
+    await page.click("#incidentRepeats [data-v=repeatHide]");
+    await until(() => document.querySelector("#incidentRepeats [data-v=repeatsHidden]"));
+    eq("Hide: one line, no tags, the whole list, the focus on Show", await page.evaluate(() => [document.querySelector("#incidentRepeats [data-v=repeatsHidden]").textContent, document.querySelectorAll("#incidentRepeats .rep, #incidentsBody [data-v=repeats]").length, document.getElementById("incidentWindow").hidden, document.activeElement.dataset.action].join("|")), "1 repeating time hidden.|0|true|unhideRepeats");
+    ok("the server keeps it", requestsTo(/\/api\/repeats\/292-2\/hidden/).length === 1);
+    await page.keyboard.press("Enter");
+    await until(() => document.querySelector("#incidentRepeats .rep"));
+    eq("Show brings it back", await page.evaluate(() => document.activeElement.dataset.action), "hideRepeat");
+    await page.evaluate(() => { window.__unstub(); document.dispatchEvent(new CustomEvent("zonechange")); });
+    await until(() => document.getElementById("incidentRepeats").hidden);
   }],
 
   ["latency spikes: 7 d, 30 d, 90 d and All hold each other, bars add up to the count at every range, one request per range", async ({ chooseRange, eq, forgetRequests, ok, page, requestsTo, settled, showCard, until }) => {
@@ -702,7 +743,7 @@ export const steps = [
     const read = () => page.evaluate(() => {
       const m = /^(\d+) in (\d+) days/.exec(document.querySelector("#incidentSpikes [data-v=spikes]")?.textContent ?? "");
       return { count: m ? Number(m[1]) : null, days: m ? Number(m[2]) : null,
-        sum: [...document.querySelectorAll("#incidentSpikes .sp-day")].reduce((a, b) => a + Number(/ · (\d+) spikes?/.exec(b.dataset.tip)[1]), 0), bars: document.querySelectorAll("#incidentSpikes .sp-day").length };
+        sum: [...document.querySelectorAll("#incidentSpikes [data-kind=spikes] .sp-day")].reduce((a, b) => a + Number(/ · (\d+) spikes?/.exec(b.dataset.tip)[1]), 0), bars: document.querySelectorAll("#incidentSpikes [data-kind=spikes] .sp-day").length };
     });
     const seen = {};
     for (const [id, days] of [["7d", 7], ["30d", 30], ["90d", 90], ["all", 180]]) {

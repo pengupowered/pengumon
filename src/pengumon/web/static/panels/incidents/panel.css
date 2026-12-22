@@ -51,10 +51,27 @@
 .inc-list tr.drop-row td.lead { padding-left: 28px; }
 .inc-list tr.drop-row { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 
-/* Latency spikes: the count for the range and a bar per day, between the timeline and the list (not a button). */
-.inc-spikes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 42%); align-items: end; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-4); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--surface-2); }
+/* The times that repeat: a note each above the list (what, how often, Show and Hide), one line for the hidden ones, and the tag
+   of the incidents they explain. */
+.inc-repeats { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-4); }
+.inc-repeats[hidden] { display: none; }
+.inc-repeats .rep { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-sm); color: var(--ink-2); }
+.inc-repeats .rep > svg.i { flex: none; margin-top: 2px; color: var(--accent); }
+.inc-repeats .rep-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.inc-repeats .rep-txt b { color: var(--ink-1); }
+.inc-repeats .rep-sub { font-size: var(--fs-xs); color: var(--ink-3); }
+.inc-repeats .rep-act { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: 4px; }
+.inc-repeats .rep-hidden { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-sm); color: var(--ink-3); }
+.inc-list .inc-lead { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.inc-list .inc-lead .primary { min-width: 0; }
+.inc-list .inc-lead .chip { flex: none; }
+
+/* Latency spikes and brief losses: a line each with the count for the range and a bar per day, between the timeline and the
+   list (not a button). */
+.inc-spikes { display: flex; flex-direction: column; gap: var(--sp-3); margin-bottom: var(--sp-4); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--surface-2); }
 .inc-spikes[hidden] { display: none; }
-.inc-spikes.quiet { display: block; }
+.inc-spikes .sp-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 42%); align-items: end; gap: var(--sp-2) var(--sp-4); }
+.inc-spikes .sp-row + .sp-row, .inc-spikes .sp-row + .sp-line, .inc-spikes .sp-line + .sp-row { border-top: 1px solid var(--line); padding-top: var(--sp-2); }
 .inc-spikes .sp-line { margin: 0; font-size: var(--fs-sm); color: var(--ink-3); }
 .inc-spikes .sp-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .inc-spikes .sp-t { font-size: var(--fs-xs); color: var(--ink-3); }
@@ -64,4 +81,4 @@
 .sp-day { height: 100%; display: flex; align-items: flex-end; min-width: 0; }
 .sp-day i { display: block; width: 100%; max-width: 14px; margin-inline: auto; min-height: 0; border-radius: 2px 2px 0 0; background: var(--accent); opacity: .85; }
 .sp-day.partial i { opacity: .55; }
-@media (max-width: 720px) { .inc-spikes { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) { .inc-spikes .sp-row { grid-template-columns: minmax(0, 1fr) minmax(80px, 32%); gap: var(--sp-2); } }

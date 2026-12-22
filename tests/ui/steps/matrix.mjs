@@ -5,6 +5,37 @@ export const subject = "panel:matrix";
 export const variants = ["full"];
 
 export const steps = [
+  ["Hop details starts folded with a line that sums it up and names a hop in trouble; Show opens it and the browser remembers", async ({ click, eq, nextMessages, ok, page, text, until, waitCount, waitText }) => {
+    const shown = () => page.$eval("#hopsBody", (e) => e.getClientRects().length > 0);
+    const reload = async () => { await page.reload({ waitUntil: "load" }); await waitText("#hopsSummary", /^5 targets · /); };
+    await page.evaluate(() => { localStorage.removeItem("pengumon.hops"); sessionStorage.setItem("smoke.hopsAsNew", "1"); });
+    await reload();
+    eq("folded at first", await shown(), false);
+    ok("the card's own menu is in sight beside Show", await page.$eval("[data-panel=matrix] .panel-menu-btn", (b) => b.getClientRects().length > 0));
+    eq("the button says so", await page.$eval("#hopsToggle", (b) => `${b.textContent.trim()} ${b.getAttribute("aria-expanded")}`), "Show false");
+    await page.$eval("#hopsToggle", (b) => b.scrollIntoView({ block: "center" }));
+    await nextMessages(1); // (the first message may draw it once, before the page knows that it is folded)
+    const rows = () => page.$eval("#hopMatrixBody", (e) => e.textContent);
+    const before = await rows();
+    await nextMessages(3);
+    eq("a folded table is not redrawn by the live messages", await rows(), before);
+    await page.evaluate(() => { window.__smokeMutate = (d) => d.targets.forEach((t) => { t.status = t.target_id === "isp_gateway" ? "down" : "up"; t.loss_recent_pct = t.target_id === "isp_gateway" ? 100 : 0; }); });
+    await waitText("#hopsSummary", /^5 targets · 1 down: Gateway$/);
+    ok("in the color of trouble", await page.$eval("#hopsSummary", (e) => e.classList.contains("hops-crit")));
+    await page.evaluate(() => { window.__smokeMutate = null; });
+    await until(() => !/down/.test(document.getElementById("hopsSummary").textContent));
+    await click("#hopsToggle");
+    await waitCount("#hopMatrixBody tr[data-item]", 5);
+    eq("open", `${await shown()} ${await text("#hopsToggle")}`, "true Hide");
+    await reload();
+    eq("still open after a reload", await shown(), true);
+    await click("#hopsToggle");
+    await reload();
+    eq("and folded again once it was closed", await shown(), false);
+    await click("#hopsToggle"); // the next steps read the table
+    await waitCount("#hopMatrixBody tr[data-item]", 5);
+  }],
+
   ["hop details has one row per target (3 ICMP + the 2 default DNS probes) and updates live", async ({ showCard, text, until, waitCount, waitText }) => {
     await showCard("matrix"); // not drawn while it is off screen; the next steps keep it in view
     await waitCount("#hopMatrixBody tr", 5);

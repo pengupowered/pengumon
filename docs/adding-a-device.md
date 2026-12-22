@@ -267,7 +267,7 @@ Points that matter when you adapt it:
   `engine/discovery/devices.py`; discovery then suggests your driver for that hop. Skip it if you cannot do this
   without being sure.
 - **Document it.** Add a section to [devices.md](devices.md) (what it reads, what it needs on the device, such as a
-  read-only user, and what it cannot do) and a row to the supported-devices table there and in the README.
+  read-only user, and what it cannot do) and a row to the supported-devices table there.
 
 ## Recording answers by hand, and redacting them
 
@@ -537,7 +537,7 @@ and no password, token or cookie. A new metric needs an entry in [telemetry.md](
 - [ ] `pack_notes` (if any) state only what the code establishes; the anonymized text names no vendor; the contract
       tests in `tests/test_contributions.py` pass and list your driver.
 - [ ] [devices.md](devices.md) has a section for the driver (what it reads, what it needs on the device, its limits) and
-      a row in the supported-devices table, and the README's table has the row too. The Settings "Add a device" picker has a
+      a row in the supported-devices table. The Settings "Add a device" picker has a
       card for the driver (the `picker` attribute: what it gives and how it was tested, in the words of that row); a test fails
       until it is there.
 - [ ] You tried it on your own device, and say in the pull request which model and firmware, and what you saw in the

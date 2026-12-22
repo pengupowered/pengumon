@@ -54,12 +54,13 @@ from pengumon.engine.classifier_settings import ClassifierConfig
 from pengumon.engine.load import LineLoad, LoadReading, Rate
 from pengumon.engine.load_settings import LineConfig
 from pengumon.engine.prober import NetworkProber
-from pengumon.engine.prober_settings import DEFAULT_WINDOW_PROBES, DnsProbeConfig, HopStatusConfig
+from pengumon.engine.prober_settings import DEFAULT_WINDOW_PROBES, HISTORY_PROBES, DnsProbeConfig, HopStatusConfig
 from pengumon.incidents.model import Incident
+from pengumon.incidents.brief_losses import BriefLoss
 from pengumon.incidents.spikes import LatencySpike
 from pengumon.incidents.outages import GROUPABLE_PLACES, Drop, OutageBuilder, place_of
 from pengumon.incidents.settings import IncidentsConfig
-from pengumon.incidents.taxonomy import kinds_in_scope
+from pengumon.incidents.taxonomy import is_minor_kind, kinds_in_scope
 from pengumon.lines import wording
 from pengumon.engine.path_rules import ignoring_ping
 from pengumon.models.probes import TargetConfig
@@ -73,6 +74,7 @@ CHUNK_SECONDS = 3600.0  # the samples are read one hour at a time
 MAX_CHANGES = 30  # incidents that differ, listed in the result
 MISSING_LOAD_NOTE_FRACTION = 0.05  # say so when more than this share of the rounds had no load reading
 RULE_SETS = ("current", "draft")
+NOT_PROBED_ROUNDS = 3  # rounds in a row without a probe of a hop that is probed every round: it is not probed any more
 
 
 class _Sample(NamedTuple):
@@ -90,14 +92,15 @@ class _Target:
     sets the status over a rule set's window: "down" when more than `down_fraction` of its last probes is lost, else
     "up" (the prober's "degraded" is not "down" either, which is all `ignoring_ping` asks)."""
 
-    __slots__ = ("target_id", "name", "category", "address", "enabled", "recent_latencies", "status", "ignores_ping",
+    __slots__ = ("target_id", "name", "category", "address", "family", "enabled", "missed", "recent_latencies", "status", "ignores_ping",
                  "ipv6_unavailable", "hot", "calm_below", "keep", "probe")
 
     def __init__(self, stat, calm_below: float = 0.0, keep: int = DEFAULT_WINDOW_PROBES):
         self.calm_below = calm_below
         self.keep = keep  # the longest window a rule set judges
         self.target_id, self.name, self.category = stat.target_id, stat.name, stat.category
-        self.address, self.enabled = stat.address, stat.enabled
+        self.address, self.enabled, self.family = stat.address, stat.enabled, stat.family
+        self.missed = 0  # rounds in a row without a probe of it
         self.probe = stat.probe  # round_metrics leaves a slow HTTP answer out of the affected targets
         self.recent_latencies: List[Optional[float]] = []
         self.status = "up"
@@ -107,14 +110,24 @@ class _Target:
 
     def add(self, latency: Optional[float]) -> None:
         """Adds a probe. A latency under `calm_below` (and answered) is calm; see `_calm_below`."""
+        self.missed, self.ipv6_unavailable = 0, False
         window = self.recent_latencies
         window.append(latency)
-        if len(window) > self.keep:
+        if len(window) > max(self.keep, HISTORY_PROBES):  # (metrics._public_loss reads all that the prober keeps)
             del window[0]
         if latency is None or latency >= self.calm_below or latency < 0:
             self.hot = self.keep
         elif self.hot:
             self.hot -= 1
+
+    def miss(self) -> None:
+        """A round went by without a probe of it. After NOT_PROBED_ROUNDS it is not probed any more (IPv6 gone from the
+        host, a hop taken off the path): as in the live prober its last window is no evidence, and it starts empty when
+        the probes come back."""
+        self.missed += 1
+        if self.missed == NOT_PROBED_ROUNDS:
+            self.recent_latencies, self.hot, self.status = [], 0, "up"
+            self.ipv6_unavailable = True
 
     def judge(self, window: int, down_fraction: float) -> None:
         """The status over the last `window` probes (the prober's, with a rule set's `window_probes`)."""
@@ -164,6 +177,10 @@ class StoredLoad:
             self._last = (start, end)
         return self._reading
 
+    def peak_between(self, start: float, end: float) -> Optional[LoadReading]:
+        """LineLoad.peak_between, from the stored rates."""
+        return self._line.reading_from(self._rates[bisect_left(self._ts, start):bisect_right(self._ts, end)])
+
 
 @dataclass
 class _RuleSet:
@@ -175,6 +192,7 @@ class _RuleSet:
     core: Any = None
     incidents: List[Incident] = field(default_factory=list)
     spikes: List[LatencySpike] = field(default_factory=list)  # brief latency-only episodes, not incidents
+    brief_losses: List[BriefLoss] = field(default_factory=list)  # loss that was over before it became an incident
     first_severity: Dict[int, str] = field(default_factory=dict)  # id(incident) -> its severity when it started
     escalated_at: Dict[int, float] = field(default_factory=dict)  # id(incident) -> when it rose to critical
     busy_runs: int = 0
@@ -184,25 +202,21 @@ class _RuleSet:
 
     def reset(self) -> None:
         from pengumon.engine.classifier import ClassifierCore
-        self.core = ClassifierCore(self.config, None, wording(self.technology))
+        self.core = ClassifierCore(self.config, None, wording(self.technology), self.load.peak_between)
         self.in_busy = False
 
-    def close_open(self) -> None:
-        """The incident still open when the app stopped: ended at its last bad round. A latency episode still waiting
-        to become an incident ends as a latency spike there, as a shutdown stores it."""
-        tracker = self.core.tracker
-        spike = tracker.pending_spike()
-        if spike is not None:
-            self.spikes.append(spike)
-            tracker.pending = None
-        incident = tracker.active_incident
-        if incident is None:
-            return
-        end = tracker.last_failure_ts if tracker.last_failure_ts > 0 else incident.start_time
-        incident.end_time = end
-        incident.duration_seconds = round(max(1.0, end - incident.start_time), 1)
-        incident.resolved = True
-        tracker.active_incident = None
+    async def close_open(self) -> None:
+        """The incident still open when the app stopped ends at its last bad round, and an episode still waiting to become
+        an incident as the brief one it was so far, as a shutdown stores them."""
+        for tracker in self.core.trackers:
+            self.keep(await tracker.end())
+
+    def keep(self, outcome) -> None:
+        """What ended or was opened without being an incident goes to its list."""
+        if outcome.spike is not None:
+            self.spikes.append(outcome.spike)
+        if outcome.brief_loss is not None:
+            self.brief_losses.append(outcome.brief_loss)
 
 
 def _day(ts: float, tz) -> str:
@@ -218,7 +232,7 @@ def _announce_time(rule_set: _RuleSet, incident: Incident, policy: AlertPolicy) 
     """When the notifier would have announced this incident (Notifier.on_incident_started / _escalated): at its start
     plus the delay, moved out of quiet hours unless exempt; with `min_severity: critical` a warning is considered when
     it rises to critical, as if it started then. None: never (filtered out, or resolved before its time came)."""
-    if incident.expected:
+    if not policy.announces(incident):
         return None
     first = rule_set.first_severity.get(id(incident), incident.severity)
     escalated = rule_set.escalated_at.get(id(incident))
@@ -246,7 +260,7 @@ def _outages(incidents: List[Incident], policy: AlertPolicy, last_ts: float) -> 
     current: Optional[Tuple[OutageBuilder, List[Incident]]] = None
     for number, incident in enumerate(sorted(incidents, key=lambda i: i.start_time)):
         place = place_of(incident)
-        if incident.expected or not rules.grouping or place not in GROUPABLE_PLACES:
+        if incident.expected or is_minor_kind(incident.kind) or not rules.grouping or place not in GROUPABLE_PLACES:
             groups.append([incident])
             continue
         drop = Drop(number, incident.start_time, incident.end_time, incident.severity, place, incident.title, incident.cause_code)
@@ -288,7 +302,8 @@ def _counts(rule_set: _RuleSet, last_ts: float, timezone_name: Optional[str] = N
     seconds = sum(((i.end_time if i.end_time is not None else last_ts) - i.start_time) for i in rule_set.incidents)
     return {"incidents": len(rule_set.incidents), "critical": critical, "warning": warning,
             "busy_hidden": rule_set.busy_runs, "total_seconds": round(seconds, 1),
-            "alerts": _alerts(rule_set, timezone_name, last_ts, incidents), "latency_spikes": len(rule_set.spikes)}
+            "alerts": _alerts(rule_set, timezone_name, last_ts, incidents), "latency_spikes": len(rule_set.spikes),
+            "brief_losses": len(rule_set.brief_losses)}
 
 
 def _overlap(a: Tuple[float, Optional[float]], b: Tuple[float, Optional[float]]) -> bool:
@@ -481,12 +496,12 @@ class _RoundRunner:
         return {tid: _Target(stat, self.calm_below.get(stat.category, float('inf')), self.keep)
                 for tid, stat in prober.stats.items()}
 
-    def _restart_after_gap(self, prev: float, ts: float) -> None:
+    async def _restart_after_gap(self, prev: float, ts: float) -> None:
         """More than GAP_SECONDS between two rounds: the app was down. An open incident ends at its last bad round and
         the windows start empty, as after a restart."""
         self.gaps.append({"start": prev, "end": ts})
         for rule_set in self.rule_sets:
-            rule_set.close_open()
+            await rule_set.close_open()
             rule_set.reset()
         self.stats, self.flagged = self.new_stats(), set()
 
@@ -511,8 +526,9 @@ class _RoundRunner:
         reading = rule_set.load.current(ts)
         if reading is None:
             rule_set.rounds_without_load += 1
-        if calm and rule_set.core.tracker.idle:
+        if calm and rule_set.core.idle:
             rule_set.in_busy = False
+            rule_set.core.skip_round()
             return
         window = rule_set.config.window_probes
         if window not in metrics:
@@ -526,25 +542,31 @@ class _RoundRunner:
             rule_set.in_busy = True
         else:
             rule_set.in_busy = False
-        if result.outcome.started is not None:
-            rule_set.incidents.append(result.outcome.started)
-            rule_set.first_severity[id(result.outcome.started)] = result.outcome.started.severity
-        if result.outcome.escalated is not None:
-            rule_set.escalated_at.setdefault(id(result.outcome.escalated), ts)
-        if result.outcome.spike is not None:
-            rule_set.spikes.append(result.outcome.spike)
+        for outcome in (result.minor, result.outcome):
+            if outcome.started is not None:
+                rule_set.incidents.append(outcome.started)
+                rule_set.first_severity[id(outcome.started)] = outcome.started.severity
+            if outcome.escalated is not None:
+                rule_set.escalated_at.setdefault(id(outcome.escalated), ts)
+            rule_set.keep(outcome)
 
     async def run_round(self, samples: List[_Sample]) -> None:
         ts = max(s.timestamp for s in samples)
         prev = self.prev_ts
         if prev is not None and ts - prev > GAP_SECONDS:
-            self._restart_after_gap(prev, ts)
+            await self._restart_after_gap(prev, ts)
         self.prev_ts = self.last_ts = ts
         self.rounds += 1
+        seen = set()
         for sample in samples:
             target = self.stats.get(sample.target_id)
             if target is not None:
                 target.add(sample.latency_ms if sample.success else None)
+                seen.add(sample.target_id)
+        if len(seen) < len(self.stats):
+            for tid, target in self.stats.items():
+                if tid not in seen and target.recent_latencies and target.category != "dns":  # (lookups may run less often)
+                    target.miss()
         # A target is hot while one of its last `keep` probes was lost or slow. With none hot, a round cannot be a fault
         # (_calm_below), nobody is down, and `observe` of a healthy round changes nothing in a tracker that has no
         # incident open and no failures counted, which is then the whole step.

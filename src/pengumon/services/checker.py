@@ -8,7 +8,8 @@ never in the probe loop, and keeps its incidents apart from the network classifi
 Beyond the incident each service has a live status (`up`, `degraded` after 1 or 2 failures, `down`, `unknown` before
 the first check), the latency of the last answer and a classified error, which /api/services shows. A push message
 is a separate matter: it goes out only once the service has failed for `notify_after_seconds`, so a restart during
-a deploy stays quiet (see `on_service_down` / `on_service_up`).
+a deploy stays quiet (see `on_service_down` / `on_service_up`). Over HTTPS a check also reads when the certificate runs out
+(services/certificates.py): shown on the page, warned about once 14 days before and once when it has expired.
 """
 
 import asyncio
@@ -17,13 +18,14 @@ import socket
 import ssl
 import time
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 import httpx
 
 from pengumon.drivers.http import CappedBody
 from pengumon.services.settings import ServiceCheckConfig, ServiceChecksConfig
+from pengumon.services.certificates import Announce, Certificate, CertificateWatch, certificate_of
 from pengumon.services.repository_views import CheckerRepository
 from pengumon.incidents.taxonomy import Kind, register_kind
 from pengumon.incidents.model import Incident
@@ -38,6 +40,7 @@ register_kind(Kind(SERVICE_KIND, "service", scope="service"))  # an app on this 
 ErrorKind = str  # timeout, refused, tls, dns, unreachable, http, config
 
 MAX_BODY_BYTES = 64 * 1024  # a health answer is read this far and no further (a stream or a download must not fill memory)
+CERTIFICATE_EXPIRED = "certificate expired"
 DEADLINE_FACTOR = 2  # a whole check (connect, headers, body) gets this many times timeout_seconds
 
 
@@ -74,7 +77,7 @@ def _chain_has(exc: BaseException, types) -> bool:
 def _tls_message(err: ssl.SSLError) -> str:
     reason = (getattr(err, "verify_message", None) or getattr(err, "reason", None) or str(err) or "").lower()
     if "expired" in reason:
-        return "certificate expired"
+        return CERTIFICATE_EXPIRED
     if getattr(err, "verify_code", None) is not None or "certificate" in reason or "verify" in reason:
         return "certificate not trusted"
     return f"TLS handshake failed: {err.reason or str(err) or type(err).__name__}"
@@ -143,12 +146,16 @@ class ServiceChecker:
         on_service_down: Optional[Callable[[ServiceCheckConfig, ServiceError, float], None]] = None,
         on_service_up: Optional[Callable[[ServiceCheckConfig, float], None]] = None,
         timer: Callable[[], float] = time.perf_counter,
+        on_certificate: Optional[Announce] = None,
+        on_certificate_pointless: Optional[Callable[[str], None]] = None,
     ):
         """`on_service_down(service, error, seconds_down)` fires once per outage, when a service with notify=True
         has failed for notify_after_seconds; `on_service_up(service, seconds_down)` fires on recovery only if that
-        happened. The incident callbacks fire when the incident opens and closes (not tied to notifications)."""
+        happened. The incident callbacks fire when the incident opens and closes (not tied to notifications).
+        `on_certificate` and `on_certificate_pointless`: services/certificates.py."""
         self.config = config
         self.repository = repository
+        self.certificates = CertificateWatch(repository, on_certificate, on_certificate_pointless)
         self.on_incident_started = on_incident_started
         self.on_incident_resolved = on_incident_resolved
         self.on_service_down = on_service_down
@@ -180,6 +187,8 @@ class ServiceChecker:
         reset = [sid for sid, old in previous.items()
                  if sid not in current or any(old[f] != current[sid][f] for f in self._CHECK_FIELDS)]
         for sid in reset:
+            if sid not in current or any(previous[sid][f] != current[sid][f] for f in ("url", "ca_file")):
+                await self.certificates.forget(sid, now)
             self._setup_logged.discard(sid)
             client = self._clients.pop(sid, None)
             if client is not None:
@@ -211,10 +220,14 @@ class ServiceChecker:
         for service, result in zip(services, results):  # one failing service must not stop the others
             if isinstance(result, BaseException):
                 logger.error(f"Service {service.id}: the check failed unexpectedly: {type(result).__name__}: {result}")
+        try:
+            await self.certificates.review(self.services, self.clock())
+        except Exception as e:  # the warning is an extra: the checks go on without it
+            logger.error(f"The warnings about certificates could not be noted: {type(e).__name__}: {e}")
 
     async def _check(self, service: ServiceCheckConfig) -> tuple:
-        """(error, status code, latency in ms): error is None when the service answered 2xx. Latency is None
-        when nothing answered."""
+        """(error, status code, latency in ms, certificate): error is None when the service answered 2xx. Latency is None
+        when nothing answered, the certificate also over plain HTTP."""
         client = self._clients.get(service.id)
         if client is None:
             try:
@@ -229,31 +242,32 @@ class ServiceChecker:
                                "Check the path in Settings > Devices and services.")
                 else:
                     message = "The check could not be set up. See the log for the reason."
-                return ServiceError("config", message), None, None
+                return ServiceError("config", message), None, None, None
         started = self._timer()
         try:
-            status_code = await asyncio.wait_for(self._fetch(client, service.url),
+            status_code, certificate = await asyncio.wait_for(self._fetch(client, service.url),
                                                  timeout=service.timeout_seconds * DEADLINE_FACTOR)
         except asyncio.TimeoutError:
-            return ServiceError("timeout", "no complete answer in time (the whole check ran over its deadline)"), None, None
+            return ServiceError("timeout", "no complete answer in time (the whole check ran over its deadline)"), None, None, None
         except Exception as e:
-            return classify_error(e), None, None
+            return classify_error(e), None, None, None
         latency_ms = (self._timer() - started) * 1000.0
         if not 200 <= status_code < 300:
-            return ServiceError("http", f"HTTP {status_code}"), status_code, latency_ms
-        return None, status_code, latency_ms
+            return ServiceError("http", f"HTTP {status_code}"), status_code, latency_ms, certificate
+        return None, status_code, latency_ms, certificate
 
     @staticmethod
-    async def _fetch(client: httpx.AsyncClient, url: str) -> int:
-        """The status code, reading at most MAX_BODY_BYTES of the body, counted after decoding and decoded only that far
+    async def _fetch(client: httpx.AsyncClient, url: str) -> Tuple[int, Optional[Certificate]]:
+        """The status code and the certificate shown (HTTPS), reading at most MAX_BODY_BYTES of the body, counted after decoding and decoded only that far
         (drivers.http.CappedBody; the request asks for no compression, but the host may send some anyway); the rest
         is dropped with the connection."""
         async with client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as response:
+            certificate = certificate_of(response)  # (before the body: the connection may be closed after it)
             await CappedBody(response, MAX_BODY_BYTES).read()
-            return response.status_code
+            return response.status_code, certificate
 
     async def _check_and_track(self, service: ServiceCheckConfig) -> None:
-        error, code, latency_ms = await self._check(service)
+        error, code, latency_ms, certificate = await self._check(service)
         if not any(s.id == service.id for s in self.services):  # removed or disabled while in flight: drop it
             return
         st = self.status.setdefault(service.id, ServiceStatus())
@@ -266,6 +280,11 @@ class ServiceChecker:
         service_up.set(1 if ok else 0, {"service": service.id})
         if latency_ms is not None:
             service_check_duration.record(latency_ms / 1000.0, {"service": service.id})
+        try:
+            await self.certificates.seen(service, certificate, error is not None and error.kind == "tls"
+                                         and error.message == CERTIFICATE_EXPIRED, now)
+        except Exception as e:  # the warning is an extra: the check goes on without it
+            logger.error(f"Service {service.id}: the certificate's end could not be noted: {type(e).__name__}: {e}")
         if ok:
             st.last_ok = now
             st.consecutive_failures = 0
@@ -320,6 +339,7 @@ class ServiceChecker:
                 st.incident_id = None
 
     async def aclose(self) -> None:
+        await self.certificates.close()
         clients, self._clients = list(self._clients.values()), {}
         for client in clients:
             await client.aclose()

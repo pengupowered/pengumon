@@ -55,6 +55,10 @@ api_answer_capped = meter.create_counter(
                 "range: an unbucketed range was bucketed or shortened)")
 api_rate_limited = meter.create_counter(
     "pengumon.api.rate_limited", unit="{request}", description="Requests refused with 429 by a rate limit, by bucket")
+http_connections_refused = meter.create_counter(
+    "pengumon.http.connections.refused", unit="{connection}",
+    description="Connections refused or closed by the connection limits, by reason (too_many, too_many_from_address, "
+                "slow_headers, slow_body, large_headers, memory, unread_answer)")
 ai_pack_exports = meter.create_counter(
     "pengumon.ai_pack.exports", unit="{pack}",
     description="AI troubleshooting packs built through the API, by detail level and scope")

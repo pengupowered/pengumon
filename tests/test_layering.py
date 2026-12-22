@@ -24,8 +24,8 @@ FEATURES = {"access", "analysis", "backup", "clients", "devices", "drivers", "en
 # The vocabularies that storage (db) may import: types and rules, no behaviour that reads the database or a device.
 DB_VOCABULARY = {"_vendor", "capabilities", "models", "observability", "paths", "probe_interval", "timeofday", "pengumon",
                  "db"}
-DB_VOCABULARY_MODULES = {"incidents.model", "incidents.taxonomy", "incidents.loss", "incidents.spikes", "incidents.window",
-                         "settings.document"}
+DB_VOCABULARY_MODULES = {"incidents.model", "incidents.taxonomy", "incidents.loss", "incidents.brief_losses",
+                         "incidents.spikes", "incidents.window", "settings.document"}
 SETTINGS_BASE = {"settings.plain", "settings.document", "settings.env", "settings.general", "settings.lenient"}
 OBSERVABILITY_ASSEMBLY = {"observability.gauges", "observability.module_gauges", "observability.component"}
 

@@ -89,6 +89,7 @@ schema change is therefore a new migration with its own SQL, plus a new snapshot
 | v24 | Latency spikes (`latency_spikes`); the stored latency incidents under 2 minutes without lost probes become spikes ([below](#latency-spikes-schema-v24)) |
 | v25 | Slimmer raw probe rows: `samples` keeps latency and jitter as integer hundredths of a millisecond (`latency_cms`, `jitter_cms`), a one-time copy ([below](#slimmer-raw-probe-rows-schema-v25)) |
 | v26 | The devices seen on the network (`seen_devices`), for the new-device alerts ([below](#devices-seen-on-the-network-schema-v26)) |
+| v27 | Brief losses (`brief_losses`); stored incidents are left as they are ([below](#brief-losses-schema-v27)) |
 
 ## Rollups and retention (schema v18)
 
@@ -258,6 +259,19 @@ default) is a latency spike, not an incident ([api.md](api.md#latency-spikes), [
 - **Kept** like the incidents: `database.incident_retention_days` prunes spikes that ended before it (0 keeps them
   forever), and `/api/storage` counts the table under the incidents' kind.
 
+## Brief losses (schema v27)
+
+Loss or an outage that ends within `classifier.loss_incident_after_seconds` (15 s by default) is a brief loss, not an
+incident ([api.md](api.md#brief-losses), [diagnosis.md](diagnosis.md)).
+
+- **Table** `brief_losses`: one row each, `id`, `start_time` and `end_time` (its first and last faulty round), `kind` (the
+  incident kind it would have had), `stage` (that kind's cause category), `load_pct` (the line's highest load from 20 s
+  before it to its end, % of capacity; NULL when not known) and `burst` (1: that load was 20 % or more; NULL when not known).
+  Indexed by `start_time`. Written by the classifier's incident tracker (`db/brief_losses.py`).
+- **The upgrade** only adds the empty table. Stored short incidents stay incidents: history is kept as it was recorded.
+- **Kept** like the incidents: `database.incident_retention_days` prunes them too, and `/api/storage` counts the table
+  under the incidents' kind.
+
 ## Slimmer raw probe rows (schema v25)
 
 The raw probes are most of the database, so v25 stores them in fewer bytes, still one row per probe (plain SQL keeps
@@ -390,7 +404,7 @@ under Settings > Advanced for people who know why, and nowhere else. Past 30 day
 | `database.line_retention_days` | the cable line's readings, as they were read (about 0.1 MB a day) | `line_samples` | 180 |
 | `database.traffic_retention_days` | Internet use per hour and the daily app lists | `traffic_hourly`, `traffic_apps` | 180 |
 | `database.speedtest_retention_days` | speed tests (never under 32 days) and the router's events | `speed_tests`, `device_events` | 180 |
-| `database.incident_retention_days` | resolved incidents and their evidence, and the latency spikes; 0 keeps them forever, else at least 30 | `incidents`, `incident_evidence*`, `latency_spikes` | 180 |
+| `database.incident_retention_days` | resolved incidents and their evidence, the latency spikes and the brief losses; 0 keeps them forever, else at least 30 | `incidents`, `incident_evidence*`, `latency_spikes`, `brief_losses` | 180 |
 
 Full detail is `samples`, `rollup_10s`, `rollup_1m`, `device_samples`, `device_rollup_1m`, `mesh_samples` and
 `traffic_app_hours` (31 days, `TRAFFIC_APP_HOURS_DAYS`). The only ordering rule is raw <= 10 s <= per-minute: a kind's

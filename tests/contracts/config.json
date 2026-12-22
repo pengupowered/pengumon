@@ -89,6 +89,9 @@
   "classifier.local_latency_spike_threshold_ms": {
     "type": "float"
   },
+  "classifier.loss_incident_after_seconds": {
+    "type": "float"
+  },
   "classifier.path_trace_target": {
     "type": "str"
   },

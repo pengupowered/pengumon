@@ -75,7 +75,11 @@ def make(now, tz="UTC", **alerts):
     policy = AlertPolicy(AlertsConfig(quiet_hours=quiet, **alerts), tz)
     notifier = Notifier("http://ntfy.test/t", wall=time_, clock=time_, policy=policy, schedule=time_.schedule)
     sent = []
-    notifier._dispatch = sent.append
+
+    def dispatch(alert):  # a channel that takes everything at once
+        sent.append(alert)
+        notifier.taken("ntfy", alert)
+    notifier._dispatch = dispatch
     return notifier, time_, sent
 
 

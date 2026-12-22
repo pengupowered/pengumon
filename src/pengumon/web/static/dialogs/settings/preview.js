@@ -31,7 +31,7 @@ const when = (ts) => localFormat(ts * 1000, { day: '2-digit', month: 'short', ho
 const span = (seconds) => (seconds >= 3600 ? `${Math.round(seconds / 360) / 10} h` : seconds >= 60 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds)} s`);
 
 // "1 incident instead of 3", or "1 incident, the same as now" when the draft rules change nothing.
-const phrase = (noun, d, c) => `<b class="num">${Number(d)}</b> ${noun}${d === 1 ? '' : 's'} ${d === c ? '(unchanged)' : `instead of <b class="num">${Number(c)}</b>`}`;
+const phrase = (noun, d, c, many = `${noun}s`) => `<b class="num">${Number(d)}</b> ${d === 1 ? noun : many} ${d === c ? '(unchanged)' : `instead of <b class="num">${Number(c)}</b>`}`;
 
 // An alert channel is set up (ntfy, or a webhook with its URL): without one there is nobody to alert, so the counts are left out.
 const hasChannel = () => Object.entries((S.server && S.server.secrets) || {}).some(([slot, st]) => st.set && /^(ntfy\.url|webhook\..*\.url)$/.test(slot));
@@ -43,6 +43,7 @@ function counts(job) {
   const c = job.current;
   const line = [phrase('incident', d.incidents, c.incidents)];
   if (hasAlerts(job)) line.push(phrase('alert', d.alerts, c.alerts));
+  if ([d.brief_losses, c.brief_losses].every((n) => n !== null && n !== undefined)) line.push(phrase('brief loss', d.brief_losses, c.brief_losses, 'brief losses'));
   return line.join('; ');
 }
 
@@ -55,12 +56,16 @@ function recordedNote(job) {
   return `<p class="fine" data-recorded>Pengumon recorded ${Number(job.recorded)} incident${job.recorded === 1 ? '' : 's'} in that time. That number is not comparable with the two above: it was counted with the rules and the path of the time, the replay uses today's for both.</p>`;
 }
 
+// A kind in words; the minor ones plainly.
+const KIND_WORDS = { server_outage: 'one internet server not answering (minor)', ipv6_outage: 'IPv6 failing while IPv4 works (minor)' };
+const kindText = (kind) => KIND_WORDS[kind] || kind.replace(/_/g, ' ');
+
 function changeList(job) {
   const gone = job.changes.filter((c) => c.in === 'current');
   const added = job.changes.filter((c) => c.in === 'draft');
   const moved = job.changes.filter((c) => c.in === 'changed');
   const length = (c) => (c.end ? escapeHtml(span(c.end - c.start)) : 'ongoing');
-  const item = (c) => `<li>${escapeHtml(when(c.start))}, ${escapeHtml(c.kind.replace(/_/g, ' '))}, ${escapeHtml(c.severity)}, ${length(c)}.</li>`;
+  const item = (c) => `<li>${escapeHtml(when(c.start))}, ${escapeHtml(kindText(c.kind))}, ${escapeHtml(c.severity)}, ${length(c)}.</li>`;
   const lengthNow = (c) => (c.was_end ? escapeHtml(span(c.was_end - c.was_start)) : 'ongoing');
   // only what differs. An outage still going on opens a few seconds apart under two rule sets: say that, not the same minute twice.
   const change = (c) => {
@@ -70,7 +75,7 @@ function changeList(job) {
     else if (Math.abs(offset) >= 1) diffs.push(`opens ${escapeHtml(span(Math.abs(offset)))} ${offset < 0 ? 'earlier' : 'later'} with the draft`);
     if (c.was_severity !== c.severity) diffs.push(`${escapeHtml(c.was_severity)} now, ${escapeHtml(c.severity)} with the draft`);
     if (lengthNow(c) !== length(c)) diffs.push(`${lengthNow(c)} now, ${length(c)} with the draft`);
-    const kind = escapeHtml(c.kind.replace(/_/g, ' '));
+    const kind = escapeHtml(kindText(c.kind));
     return `<li>${kind}: ${diffs.length ? diffs.join('; ') : 'the same start and end'}${c.end ? '' : '; still going on'}.</li>`;
   };
   const block = (title, list, fn = item) => (list.length ? `<p class="fine top">${title}</p><ul class="set-changes">${list.map(fn).join('')}</ul>` : '');

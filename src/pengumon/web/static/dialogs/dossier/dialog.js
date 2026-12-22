@@ -1,5 +1,5 @@
-// The ISP outage dossier: the evidence report for the provider (GET /api/incidents/dossier), copied as Markdown or
-// downloaded. Opened from the header, the incident log and the reliability summary.
+// The ISP outage dossier: the evidence report for the provider (GET /api/incidents/dossier), copied as Markdown,
+// downloaded (Markdown, or its outages as CSV) or printed. Opened from the header, the incident log and the reliability summary.
 
 import { registerActions } from '../../js/dispatch.js';
 import { copyText } from '../../js/clipboard.js';
@@ -45,7 +45,7 @@ function busy(on) {
   if (doc) doc.setAttribute('aria-busy', String(on));
   const status = document.getElementById('dossierStatus');
   if (status) status.textContent = on ? '' : 'Dossier ready';
-  document.querySelectorAll('#btnCopyDossier, #btnDownloadDossier').forEach((b) => { b.disabled = on; });
+  document.querySelectorAll('#btnCopyDossier, #btnDownloadDossier, #btnCsvDossier, #btnPrintDossier').forEach((b) => { b.disabled = on; });
 }
 
 const hoursText = (h) => (h % 24 === 0 && h >= 48 ? `${h / 24} days` : `${h} hours`);
@@ -56,16 +56,27 @@ const stat = (label, value, sub = '', text = false) => `<div class="stat"><span 
 // loss starts as the hops in order (the first hop with elevated loss and everything after it marked).
 function summaryMarkup(data) {
   const stats = data.hop_stats || [];
-  const first = stats.find((h) => h.target_id === data.primary_failing_hop);
-  const firstIndex = first ? stats.indexOf(first) : -1;
+  // With outages at the line or in the provider's network, loss is shown for their minutes: a long window's average
+  // hides a short outage.
+  const during = data.outage_hop_stats || [];
+  const shown = during.length ? during : stats;
+  const first = shown.find((h) => h.target_id === data.primary_failing_hop);
+  const firstIndex = first ? shown.indexOf(first) : -1;
+  const expected = data.excluded_expected ?? 0;
+  const minor = data.excluded_minor ?? 0; // one internet server or IPv6 only, while the rest answered
+  const home = data.home_outages ?? 0;
+  const restart = data.restart_outages ?? 0; // short, right after a restart of the home's own router or modem
+  const repeat = data.repeat_outages ?? 0; // part of a time that repeats while the home loads the line
+  const out = [home && `${home} at home`, restart && `${restart} near a restart`, repeat && `${repeat} at a repeating time`, expected && `${expected} busy-line`, minor && `${minor} minor`].filter(Boolean);
   const tiles = [
-    stat('Incidents (not expected)', String(data.total_incidents ?? 0)),
-    stat('Total downtime', duration(data.total_duration_seconds || 0)),
-    stat('Expected, left out', String(data.excluded_expected ?? 0), 'busy-line events'),
-    stat('First hop with loss', first ? getTargetInfo(first.target_id).name : 'none isolated', first ? `${String(first.loss_pct)}% lost` : '', true)
+    stat('Outages (line or provider)', String(data.provider_outages ?? 0)),
+    stat('Fully down in them', duration(data.provider_down_seconds || 0)),
+    stat('Left out', String(home + restart + repeat + expected + minor), out.join(', ') || 'nothing'),
+    stat('First hop with loss', first ? getTargetInfo(first.target_id).name : 'none isolated',
+      first ? `${String(first.loss_pct)}% lost${during.length ? ' during outages' : ''}` : '', true)
   ].join('');
-  const path = stats.length
-    ? `<h4>Where loss starts</h4><div class="doc-path" role="list">${stats.map((h, i) => `<span class="dp${firstIndex >= 0 && i >= firstIndex ? ' bad' : ''}" role="listitem">${escapeHtml(getTargetInfo(h.target_id).name)}<small>${escapeHtml(String(h.loss_pct))}%</small></span>${i < stats.length - 1 ? '<i></i>' : ''}`).join('')}</div>` : '';
+  const path = shown.length
+    ? `<h4>${during.length ? 'Where loss starts during the outages' : 'Where loss starts'}</h4><div class="doc-path" role="list">${shown.map((h, i) => `<span class="dp${firstIndex >= 0 && i >= firstIndex ? ' bad' : ''}" role="listitem">${escapeHtml(getTargetInfo(h.target_id).name)}<small>${escapeHtml(String(h.loss_pct))}%</small></span>${i < shown.length - 1 ? '<i></i>' : ''}`).join('')}</div>` : '';
   return `<div class="doc-stats">${tiles}</div>${path}`;
 }
 
@@ -155,15 +166,35 @@ function copyDossierToClipboard() {
 
 export function downloadDossierMarkdown() {
   if (!latestDossierMarkdown) return;
-  const blob = new Blob([latestDossierMarkdown], { type: 'text/markdown' });
-  const url = URL.createObjectURL(blob);
+  save(latestDossierMarkdown, 'text/markdown', `${ispSlug()}_outage_dossier_${loadedHours}h.md`);
+}
+
+function save(text, type, name) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${ispSlug()}_outage_dossier_${loadedHours}h.md`;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+// The outages of the window the dialog shows, as CSV (GET /api/incidents/dossier.csv).
+async function downloadDossierCsv() {
+  if (!latestDossierMarkdown) return;
+  const hours = loadedHours;
+  const label = document.querySelector('#btnCsvDossier span');
+  try {
+    const res = await request(`/api/incidents/dossier.csv?hours=${hours}&${zoneParams()}`, { parse: 'text' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    save(res.data, 'text/csv', `${ispSlug()}_outages_${hours}h.csv`);
+  } catch {
+    if (label) {
+      label.textContent = 'Failed, try again';
+      setTimeout(() => { label.textContent = 'Download CSV'; }, 3000);
+    }
+  }
 }
 
 // Escape and Tab (the dossier may sit on top of the incident inspector, which stays open beneath it).
@@ -173,7 +204,9 @@ registerActions('click', {
   openDossierModal: () => openDossierModal(),
   copyDossierToClipboard: () => copyDossierToClipboard(),
   downloadDossierMarkdown: () => downloadDossierMarkdown(),
-  setDossierView: (el) => setDossierView(el.dataset.arg)
+  setDossierView: (el) => setDossierView(el.dataset.arg),
+  downloadDossierCsv: () => downloadDossierCsv(),
+  printDossier: () => window.print() // the print styles (dialog.css) keep the document alone
 });
 registerActions('change', {
   fetchDossier: () => fetchDossier()

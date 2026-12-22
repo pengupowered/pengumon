@@ -168,6 +168,33 @@ export const steps = [
     await page.setViewport({ width: 1400, height: 1000 });
   }, { variants: ["longpath"] }],
 
+  ["path health with eight stages: where a full label would be cut every node takes its brief one (ISP 1, IPv6), the full name stays in the tooltip and for a screen reader", async ({ eq, layoutSettled, ok, page, showCard, waitCount }) => {
+    await showCard("diagnosis");
+    await waitCount("#pathChain .node[data-node]", 6);
+    await page.evaluate(() => {
+      window.__smokeMutate = (d) => {
+        const hop = d.targets.find((t) => t.target_id === "lp_isp3");
+        d.targets.splice(d.targets.indexOf(hop) + 1, 0, { ...hop, target_id: "x_isp4", name: "Hop 6: Example provider router" });
+        Object.assign(d.targets.find((t) => t.target_id === "lp_public3"), { group: "internet_v6" });
+      };
+    });
+    await waitCount("#pathChain .node[data-node]", 8);
+    const labels = () => page.$$eval("#pathChain .node[data-node]", (els) => els.map((e) => { const k = e.querySelector(".node-kind"); return { text: k.textContent, title: k.title, aria: e.getAttribute("aria-label"), cut: k.scrollWidth > k.clientWidth }; }));
+    await page.setViewport({ width: 1440, height: 1000 });
+    await layoutSettled();
+    let now = await labels();
+    eq("1440: brief labels", now.map((l) => l.text).join(">"), "Router>Gateway>ISP 1>ISP 2>ISP 3>ISP 4>Internet>IPv6");
+    ok(`1440: a label is cut: ${JSON.stringify(now)}`, now.every((l) => !l.cut));
+    eq("1440: full names in the tooltips", now.map((l) => l.title).join("|"), "||ISP hop 1|ISP hop 2|ISP hop 3|ISP hop 4|Internet · 2|Internet (IPv6)");
+    ok("1440: a screen reader hears the full names", now[2].aria.startsWith("ISP hop 1:") && now[7].aria.startsWith("Internet (IPv6):"));
+    await page.setViewport({ width: 390, height: 1000 });
+    await layoutSettled();
+    now = await labels();
+    eq("390: full labels, there is room", now.map((l) => l.text).join(">"), "Router>Gateway>ISP hop 1>ISP hop 2>ISP hop 3>ISP hop 4>Internet · 2>Internet (IPv6)");
+    await page.evaluate(() => { window.__smokeMutate = null; });
+    await page.setViewport({ width: 1400, height: 1000 });
+  }, { variants: ["longpath"] }],
+
   ["screenshots of the page with three public servers a few ms apart (PENGUMON_SMOKE_SHOTS=1)", async ({ outDir, page, path, SHOTS, showCard, until, waitCount }) => {
     if (!SHOTS) return;
     await showCard("diagnosis"); // Path health is not drawn while it is off screen

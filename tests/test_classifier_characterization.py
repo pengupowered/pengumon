@@ -141,7 +141,7 @@ PHASES = [
     P("isp loss 17% with public loss", 12, isp_a=L(3), pub=L(3), ghost=C(None)),
     P("isp and public loss 50%", 14, isp=L(2), pub=L(2)),
     P("recover", 16),
-    P("isp loss 20% public 10%", 14, isp_a=L(5, 2), pub_a=L(5)),
+    P("isp loss 20% public 10%", 14, isp_a=L(5, 2), pub=L(10)),
     P("recover", 14),
     P("isp loss 20% with dns loss", 12, isp_a=L(5, 2), dns=L(10, 3)),
     P("recover", 14),
@@ -304,9 +304,10 @@ CUSTOM_PHASES = [
 ]
 
 # These four were recorded before latency waited (0.29): latency_incident_after_seconds 0 opens a latency incident at
-# once, so they still pin the classifier byte for byte. "latency_waits" runs the default scenario's phases with the
-# default wait (120 s): its latency episodes, all shorter, are latency spikes (repo.spike), not incidents.
-NO_WAIT = {"latency_incident_after_seconds": 0}
+# once, so they still pin the classifier byte for byte (and loss_incident_after_seconds 0 a loss one). "latency_waits" runs
+# the default scenario's phases with the default waits: its latency episodes, all shorter than 120 s, are latency spikes
+# (repo.spike) and its loss episodes shorter than 15 s brief losses (repo.brief), not incidents.
+NO_WAIT = {"latency_incident_after_seconds": 0, "loss_incident_after_seconds": 0}
 CUSTOM_LEVELS = CUSTOM_LEVELS.model_copy(update=NO_WAIT)
 CONFIGS = [
     ("default", ClassifierConfig(**NO_WAIT), TARGETS, ORDER, BASE, PHASES),
@@ -398,6 +399,11 @@ class FakeRepository:
 
     async def update_incident_classification(self, *args):
         pass  # deliberately unrecorded: the golden predates it, and the incident's own state is snapshotted anyway
+
+    async def create_brief_loss(self, loss):
+        self.log("repo.brief", f"start={_offset(loss.start_time)!r} end={_offset(loss.end_time)!r} kind={loss.kind} "
+                               f"stage={loss.stage} load={loss.load_pct!r} burst={loss.burst}")
+        return 1
 
     async def create_latency_spike(self, spike):
         self.log("repo.spike", f"start={_offset(spike.start_time)!r} end={_offset(spike.end_time)!r} kind={spike.kind} "
@@ -562,14 +568,14 @@ async def test_scenario_reaches_every_verdict_and_state_path(monkeypatch):
     assert golden["default"]["summary"].split()[2] == "background=0"
     assert " pend=" in "\n".join(golden["latency_waits"]["rounds"])
     # with the wait, every episode is still recorded once, with the same start and end: as an incident, or (the
-    # latency-only ones, all shorter than 2 minutes here) as a latency spike
+    # latency-only ones, all shorter than 2 minutes here) as a latency spike, or (loss that was over sooner) a brief loss
     assert _episodes(golden["latency_waits"]) == _episodes(golden["default"])
     spikes = [e for e in golden["latency_waits"]["events"] if " repo.spike " in e]
     assert len(spikes) == 6 and all("kind=" in e and "_latency" in e for e in spikes)
 
 
 def _episodes(run):
-    """(start, end) of every incident (created, then resolved) and every spike of a recorded run."""
+    """(start, end) of every incident (created, then resolved), spike and brief loss of a recorded run."""
     starts, out = {}, []
     for e in run["events"]:
         if " repo.create " in e:
@@ -577,7 +583,7 @@ def _episodes(run):
         elif " repo.resolve " in e:
             m = re.search(r"id=(\d+) end=([-\d.]+)", e)
             out.append((starts[int(m.group(1))], m.group(2)))
-        elif " repo.spike " in e:
+        elif " repo.spike " in e or " repo.brief " in e:
             out.append(tuple(re.search(r"start=([-\d.]+) end=([-\d.]+)", e).groups()))
     return sorted(out)
 

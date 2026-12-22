@@ -204,6 +204,9 @@ class TargetStats(BaseModel):
     jitter_ms: Optional[float] = None
     recent_latencies: List[Optional[float]] = Field(default_factory=list)  # Last N samples
     status: Literal["up", "degraded", "down"] = "up"
+    # The address family it is probed over (an IP literal's own, else the target's setting): the outage rules judge IPv4 and
+    # IPv6 apart (engine.classifier.metrics)
+    family: Literal[4, 6] = 4
     # No reply while a later stage of the path answers: up, only ignoring ping (engine.path_rules). Set every round.
     ignores_ping: bool = False
     # An IPv6 target while this host has no IPv6 (no route, or none in the OS): not probed, no samples, no verdict

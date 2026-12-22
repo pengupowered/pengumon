@@ -879,7 +879,7 @@ def d06_classes_alerts():
                "Class diagram: Notifier decides which incident or outage alerts, AlertPolicy says when, AlertScheduler holds the timers, "
                "and the channels deliver.")
     c.title_bar("Alerts: Notifier, AlertPolicy, AlertScheduler and the channels",
-                "notify/notifier.py, policy.py, scheduler.py, messages.py, delivery.py, webhook.py, channels.py")
+                "notify/notifier.py, policy.py, scheduler.py, outbox.py, messages.py, delivery.py, webhook.py, channels.py")
     pol = c.cls(30, 90, "AlertPolicy", [
         "min_severity: str", "delay_seconds: float", "repeat_window_seconds: float", "quiet: QuietHours", "new_devices: NewDeviceAlerts",
         "outage_rules: Rules"],
@@ -888,10 +888,10 @@ def d06_classes_alerts():
     tim = c.cls(30, 360, "Timing", ["at: float", "held: bool", "moved_from: float | None"], [], stereo="«frozen dataclass»", w=330)
     nt = c.cls(430, 90, "Notifier", [
         "url, token  (ntfy)", "webhooks: List[WebhookSender]", "policy: AlertPolicy", "_timers: AlertScheduler",
-        "_last_sent: Dict[str, float]", "_announced: Set[int]", "_current: _Live | None", "_member: Dict[int, _Live]"],
+        "_outbox: Outbox  (outbox.py)", "_started: Dict[(channel, cause), float]", "_handed: Dict[int, str]", "_current: _Live | None", "_member: Dict[int, _Live]"],
         ["build(settings, store, ...) -> Notifier", "reconfigure(ntfy_url, ntfy_token, senders, public_url, rules)",
          "on_incident_started(incident)", "on_incident_escalated(incident)", "on_incident_resolved(incident)",
-         "notify_service_down(...) / notify_service_up(...)", "notify_path_changed(changes)", "notify_speed_slow(...)",
+         "notify_service_down(...) / notify_service_up(...)", "notify_path_changed(changes)", "notify_speed_slow(...) / notify_certificate(...)",
          "schedule_devices_new(queue) / cancel_devices_new()", "send_test()", "aclose()"], w=440)
     sch = c.cls(930, 90, "AlertScheduler", ["_pending: Dict[str, _Pending]"],
                 ["schedule(key, due, emit)", "reschedule(key) / reschedule_all()", "drop(key)", "cancel_all()"], w=430)
@@ -902,7 +902,7 @@ def d06_classes_alerts():
     chn = c.cls(30, 520, "Channels", ["url: str | None", "token: str | None", "senders: List[WebhookSender]"], [],
                 stereo="«build_channels(settings, ...)»", w=330)
     msgs = c.cls(430, 520, "messages", [], ["incident_started(policy, incident, timing) -> Alert", "outage_started(policy, first, ...) -> Alert",
-                                            "incident_resolved(incident) -> Alert", "devices_new(policy, sightings, ...) -> Alert"],
+                                            "incident_resolved(policy, incident) -> Alert", "devices_new(policy, sightings, ...) -> Alert"],
                  kind="external", stereo="«module»", w=440)
     alert = c.cls(430, msgs.y + msgs.h + 70, "Alert", ["event: str", "severity: str", "title: str", "message: str", "priority, tags",
                                                          "incident_id, cause, outage_id, drops", "devices: List[dict] | None"], [],
@@ -926,7 +926,7 @@ def d06_classes_alerts():
     c.edge([(nt.x, nt.y + nt.h - 50), (395, nt.y + nt.h - 50), (395, 480), (chn.x + chn.w * 0.8, 480), (chn.x + chn.w * 0.8, chn.y)], "depend",
            "build, reconfigure", at=(chn.x + chn.w * 0.8 + 8, 474), anchor="start", dy=-4)
     c.note(30, 880, ["Quiet hours and the repeat window live in AlertPolicy (pure: no clock, told the time);",
-                     "AlertScheduler calls due() again when its timer fires and when the rules change; _dispatch() runs each channel in its own task."], w=1330)
+                     "AlertScheduler calls due() again when its timer fires and when the rules change; the Outbox runs each channel in its own task and keeps what it could not send."], w=1330)
     return c
 
 
@@ -1123,10 +1123,10 @@ def d11_seq_alert_path():
     sq.msg("pol", "sch", ["Timing(at, held, moved_from):", "quiet hours move `at` to their end"], kind="ret")
     sq.frame_begin("alt", "nt", "ext", "Timing.at is now, or the timer has fired")
     sq.msg("sch", "nt", "emit(timing) -> _announce_incident / _announce_outage")
-    sq.msg("nt", "pol", "repeat_allowed(_last_sent[cause], now)")
+    sq.msg("nt", "pol", "repeat_allowed(_started[channel, cause], now)")
     sq.msg("pol", "nt", "yes / suppressed", kind="ret")
     sq.msg("nt", "msg", ["incident_started(policy, incident, timing)", "-> Alert"])
-    sq.msg("nt", "nt", ["_dispatch(alert): one task per channel,", "so a slow channel delays no other"])
+    sq.msg("nt", "nt", ["Outbox.add(alert): one task per channel;", "a channel that fails is tried again later"])
     sq.msg("nt", "ntfy", "deliver('ntfy', alert, send_ntfy(...))")
     sq.msg("ntfy", "ext", "POST to the ntfy topic (headers, priority, tags)")
     sq.msg("nt", "wh", "deliver(id, alert, send(client, alert))")

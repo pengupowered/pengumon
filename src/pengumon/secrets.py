@@ -21,7 +21,6 @@ secret file's only at the places on record for it (where it was first used, and 
 Otherwise the device has no password and says why (`Credentials.hold`).
 """
 
-import hmac
 import json
 import os
 import re
@@ -34,6 +33,7 @@ from typing import TYPE_CHECKING, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pengumon import paths
 from pengumon import secret_binding as binding
+from pengumon.secret_rules import may_go, same_value
 from pengumon.observability import get_logger
 
 if TYPE_CHECKING:  # (annotations only: the credentials do not import the devices package)
@@ -400,7 +400,7 @@ class CredentialSources:
             if found is None or typed is None:
                 continue
             key = binding.source_key(found[1], RECORD_KIND[kind])
-            if key is not None and hmac.compare_digest(found[0].encode("utf-8"), typed.encode("utf-8")):
+            if key is not None and same_value(typed, found[0]):
                 self.pins.confirm(key, found[0], [place])
                 confirmed[kind] = found[1]
         return confirmed
@@ -459,7 +459,7 @@ class CredentialSources:
         stored = binding.stored_device_place(self.store.data(), device_id)
         if stored is None and not self._started:
             stored = self._stored_pins.setdefault(device_id, place)
-        return stored == place
+        return may_go(place, (stored,))
 
     def has_any(self, device_id: str) -> bool:
         """Whether any source has a password or privacy password for the device (wherever it may go)."""

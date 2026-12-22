@@ -199,3 +199,75 @@ def test_the_scan_stays_linear_on_long_hostile_input(level):
     for text in inputs:
         Redactor(level).scan(text)
     assert time.monotonic() - started < 10.0
+
+
+# --- an address is not found in figures (the sweep read "0.11 % | 11.3 ms" as 1.1.1.1) ----------------
+
+SHORT_ADDRESSES = ("1.1.1.1", "8.8.8.8", "9.9.9.9")
+FIGURES = ["| 0.11 % | 11.3 ms |", "| 8.4 ms | 0.11 % | 11.3 ms | 1.1 |", "| 8 | 8.8 % | 8.8 ms |", "8.8 | 8.8",
+           "| 9.9 % | 9 | 9 ms |", "1 | 1 | 1 | 1", "loss 1.1 %, 1.1 ms", "1, 1, 1, 1", "1111 codewords, port 8888",
+           "9,999 probes at 99.99 %", "1:1:1:1"]
+
+
+def public_hops(*addresses):
+    return [HopFact(f"p{n}", "public", a, a) for n, a in enumerate(addresses)]
+
+
+@pytest.mark.parametrize("text", FIGURES)
+def test_figures_are_no_address(text):
+    rx = Redactor(ANONYMIZED, hops=public_hops(*SHORT_ADDRESSES))
+    assert rx.text(text) == text and rx.scan(text) == text and rx.hits == {}
+
+
+@pytest.mark.parametrize("address", SHORT_ADDRESSES + ("192.168.88.1",))
+@pytest.mark.parametrize("separator", [".", "-", "_"])
+def test_a_swept_address_is_found_in_every_spelling_it_is_written_in(address, separator):
+    rx = Redactor(ANONYMIZED, hops=public_hops(address))
+    spelled = address.replace(".", separator)
+    assert rx.text(f"lost at {spelled}, then ({address}): 0.11 %") == "lost at Internet, then (Internet): 0.11 %"
+
+
+@pytest.mark.parametrize("written", ["02:00:00:AA:BB:01", "02-00-00-aa-bb-01", "02_00_00_aa_bb_01", "020000aabb01",
+                                     "0200.00aa.bb01"])
+def test_a_swept_mac_is_found_in_every_form_and_not_across_cells(written):
+    rx = Redactor(FULL, module_identifiers={"02:00:00:aa:bb:01": "never"})
+    assert rx._sweep.apply(f"client {written} left", lambda repl: None) == f"client {REMOVED} left"
+    cells = "| 02 | 00 | 00 | aa | bb | 01 |"
+    assert rx._sweep.apply(cells, lambda repl: None) == cells
+
+
+@pytest.mark.parametrize("written", ["2001:db8:88::1", "2001:DB8:88:0:0::1", "2001-db8-88--1", "2001_db8_88__1"])
+def test_a_swept_ipv6_address_is_found_in_every_form(written):
+    rx = Redactor(ANONYMIZED, hops=public_hops("2001:db8:88::1"))
+    assert rx._sweep.apply(f"at {written} now", lambda repl: None) == "at Internet now"
+    cells = "| 2001 | db8 | 88 | 1 |"
+    assert rx.text(cells) == cells
+
+
+def table_rows(md):
+    """[(header's column count, row)] for every row of every table in the document."""
+    found, width = [], None
+    for line in md.split("\n"):
+        if not line.startswith("|"):
+            width = None
+            continue
+        cells = len(re.findall(r"(?<!\\)\|", line)) - 1
+        width = width or cells
+        found.append((width, cells, line))
+    return found
+
+
+async def test_anonymized_tables_keep_every_column(tmp_path, monkeypatch):
+    """With default targets such as 1.1.1.1 on the path, no figure of a table is read as their address."""
+    facts = canary_facts()
+    hops = list(facts.hops)
+    hops[3] = dataclasses.replace(hops[3], address="1.1.1.1", normal_ms=11.3, p90_ms=1.1, jitter_ms=1.1,
+                                  loss7_pct=0.11, window_ms=11.3, window_loss_pct=0.11)
+    hand = render_pack(dataclasses.replace(facts, hops=tuple(hops)), "anonymized")
+    assert "1.1.1.1" not in hand.markdown and hand.hits == {}
+    assert "| 11.3 | 1.1 | 1.1 | 0.11 | 11.3 | 0.11 |" in hand.markdown
+    built = await built_pack(tmp_path, monkeypatch, "anonymized")
+    for md in (hand.markdown, built["markdown"]):
+        rows = table_rows(md)
+        assert len(rows) > 10
+        assert [line for width, cells, line in rows if cells != width] == []

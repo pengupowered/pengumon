@@ -7,6 +7,11 @@
 .verdict h3 { font-size: var(--fs-xl); font-weight: var(--fw-bold); letter-spacing: -.02em; line-height: 1.2; text-wrap: balance; }
 .verdict p { color: var(--ink-2); margin-top: 5px; max-width: 92ch; overflow-wrap: anywhere; } /* a long host name in the sentence wraps */
 .verdict-act { flex: none; margin-top: 2px; }
+.day24 { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0 var(--sp-4);
+  padding: var(--sp-2) var(--sp-3); border-left: 3px solid var(--st, var(--line)); background: var(--surface-2); border-radius: var(--r-md); }
+.verdict + .day24 { margin-top: calc(-1 * var(--sp-3)); } /* (the verdict has its own space under it) */
+.day24[hidden] { display: none; }
+.day24 > span { flex: 1 1 220px; min-width: 0; }
 .chain { list-style: none; display: flex; align-items: stretch; }
 .node-wrap { flex: 1 1 0; min-width: 0; display: flex; }
 .node {

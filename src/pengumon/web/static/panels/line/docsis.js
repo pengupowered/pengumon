@@ -9,8 +9,10 @@ import { icon, setText, STATUS } from '../../js/dom.js';
 import { gradeOf, levelOfGrade, rangeOf, worstGrade } from '../../js/grades.js';
 import { barMarkup, gaugeText, goodText, segments } from './gauge.js';
 import { has } from '../../js/values.js';
+import { formatClock, localFormat } from '../../js/clock.js';
 
 export const DEFAULT_TITLE = 'Cable modem';
+const MONTH_DAY = { month: 'short', day: 'numeric' };
 const HISTORY = 60; // readings kept for the error bars (since the page opened)
 
 export { goodText };
@@ -68,6 +70,29 @@ export function errorsText(snap, device) {
     : snap.errors_probe_loss === false ? ', no measurable loss' : '';
   const what = grade === 'critical' ? 'Heavy error burst' : snap.errors_recurring ? 'Recurring errors' : 'Brief error burst';
   return { level: grade ? levelOfGrade(grade) : 'unknown', text: `${what}${where} ${interval(snap, device)}${loss}.`, detail: snap.errors_note || '' };
+}
+
+// "Last burst: today 15:13, one channel", for a burst of errors that is over (the server's last_error_burst: at most a
+// day old). '' while the reading shown is the burst itself, which the line above already tells.
+export function burstText(snap, now = Date.now()) {
+  const b = snap.last_error_burst;
+  if (!b || Math.abs(b.at - snap.timestamp) < 1) return '';
+  const at = b.at * 1000;
+  const day = (ms) => localFormat(ms, MONTH_DAY);
+  const when = day(at) === day(now) ? 'today' : 'yesterday';
+  const where = !b.channels ? '' : b.channels === 1 ? ', one channel' : `, ${b.channels} channels`;
+  return `Last burst: ${when} ${formatClock(at)}${where}.`;
+}
+
+// What the channel summary says of the channels the server grades outside their good range: up to two by name (a lone
+// amber cell under a "Healthy" headline has to be findable), else how many.
+export function offText(channels, range) {
+  const off = channels.filter((c) => offGrade(c).length);
+  if (!off.length) return null;
+  if (off.length > 2) return { count: String(off.length), words: ' outside the good range' };
+  const line = range && has(range.good_low) ? `the ${range.good_low} dB warning line` : 'its good range';
+  const words = (c) => `channel ${c.channel_id} (${Math.round(c.frequency_mhz)} MHz) ${offGrade(c).map((w) => (w === 'SNR' ? `SNR below ${line}` : 'power outside its good range')).join(', ')}`;
+  return { count: null, words: off.map(words).join(' · ') };
 }
 
 const GAUGES = [
@@ -142,7 +167,7 @@ export default {
         status: { level: e.level, icon: STATUS[e.level].icon }, serious: e.level === 'crit',
         value: (snap.uncorrectables_recent || 0).toLocaleString(),
         per: `new · ${(snap.uncorrectables_total || 0).toLocaleString()}\u00a0since\u00a0boot`, // (the total and its words wrap as one)
-        note: e.text, detail: e.detail,
+        note: e.text, detail: e.detail, burst: burstText(snap),
         bars: counts.some((n) => n > 0)
           ? { values: counts, level: e.level, aria: `New errors in each of the last ${counts.length} readings, up to ${Math.max(...counts).toLocaleString()}`, since: 'since this page opened', now: 'now' }
           : null
@@ -151,14 +176,14 @@ export default {
       const down = ch.filter((c) => c.direction === 'downstream');
       const up = ch.filter((c) => c.direction === 'upstream');
       const errored = down.filter((c) => (c.uncorrectables_recent || 0) > 0);
-      // a colored cell is a channel the server grades outside its good range; say how many, so a lone amber cell
-      // beside "no new errors" is not a riddle
-      const graded = down.filter((c) => offGrade(c).length).length;
+      // a colored cell is a channel the server grades outside its good range; say which or how many, so a lone amber
+      // cell beside "no new errors" is not a riddle
+      const off = offText(down, rangeOf(device, 'ds_snr'));
       const summary = ch.length
-        ? [{ b: String(down.length) }, ' downstream · ', { b: String(up.length) }, ` upstream channels locked · ${errored.length ? '' : 'no new errors'}`]
+        ? [{ b: String(down.length) }, ' downstream · ', { b: String(up.length) }, ` upstream channels locked${errored.length ? '' : ' · no new errors'}`]
         : (snap.channel_count ? [{ b: String(snap.channel_count) }, ' channels'] : []);
-      if (ch.length && errored.length) summary.push({ b: String(errored.length) }, ' with new errors');
-      if (ch.length && graded) summary.push(' · ', { b: String(graded) }, ' outside the good range');
+      if (ch.length && errored.length) summary.push(' · ', { b: String(errored.length) }, ' with new errors');
+      if (ch.length && off) summary.push(' · ', ...(off.count ? [{ b: off.count }] : []), off.words);
       const channels = {
         parts: summary,
         strip: {

@@ -4,7 +4,11 @@ Every sentence in the dossier follows from the data in the window: loss figures 
 rollups, RF wording appears only when DOCSIS evidence exists, and the failing hop is named only when its loss
 stands out from the hops before it. Where loss starts is said in the provider's terms: the gateway is probed on its
 home-side address, which does not use the line, so loss starting there is the gateway's, never called a line fault;
-loss starting at the provider's first router while the gateway answers is the line or that router."""
+loss starting at the provider's first router while the gateway answers is the line or that router.
+
+The text leads with the outages at the line or in the provider's network, with each hop's loss in the minutes of those
+outages: an average over days hides short outages. Outages that started at home (router, modem) and minor incidents are
+counted but not put to the provider."""
 
 import re
 import time
@@ -21,11 +25,14 @@ from pengumon.devices.traffic import NOT_YET, hours_explained
 from pengumon.incidents.taxonomy import is_service_kind
 from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
 from pengumon.lines.levels import LineSignalConfig
+from pengumon.reports.brief_losses import brief_loss_summary, brief_loss_words
 from pengumon.reports.common import (
     canonical_order, hop_label, split_incidents, config_targets, cause_totals, find_primary_failing_hop, lasted,
-    material_loss_points, ReportWindow,
+    material_loss_points, minor_count, ReportWindow,
 )
-from pengumon.reports.outages import outage_line, outage_totals, outages_of
+from pengumon.reports.outages import (home_repeat, outage_side, own_restarts, repeat_findings, restart_note,
+                                      window_outages)
+from pengumon.incidents.outages import OutageBuilder, Rules
 from pengumon.reports.speed import (SpeedSummary, counts_text, direction_text, latency_text, method_text, summarize,
                                     under_text)
 from pengumon.reports.spikes import after_words, spike_summary, stage_words
@@ -67,7 +74,18 @@ class DossierFacts:
     line_levels: Optional[LineSignalConfig] = None  # the config's line levels, "typical" in the text (None: defaults)
     zone: tzinfo = timezone.utc                # the clock "Generated" is shown on (timeofday.viewer_zone)
     speed: Optional[SpeedSummary] = None       # the window's speed tests (None: there were none)
-    outages: List[Dict[str, Any]] = field(default_factory=list)  # the window's outages, oldest first (incidents.outages)
+    # the window's outages, oldest first (incidents.outages summaries), each with "side" (reports.outages.outage_side)
+    outages: List[Dict[str, Any]] = field(default_factory=list)
+    # Loss in the minutes of the outages at the line or in the provider's network (empty: there are none, or no figures
+    # for their minutes, or it was not asked for): per hop in path order, and the same findings as for the window
+    outage_hop_stats: List[Dict[str, Any]] = field(default_factory=list)
+    # where loss starts is judged outage by outage: (place, hop id, outages) with the most common place first, the hop
+    # being the one most of that place's outages start at. outage_primary is the first entry's hop.
+    outage_starts: List[Tuple[Optional[str], str, int]] = field(default_factory=list)
+    outage_primary: Optional[Dict[str, Any]] = None
+    outage_primary_place: Optional[str] = None
+    outage_later_lossy: List[Dict[str, Any]] = field(default_factory=list)
+    outage_max_router_loss: Optional[float] = None
     device_events: List[DeviceEvent] = field(default_factory=list)  # restarts and WAN link changes, oldest first
     # The clock hours of the busy-line incidents (expected, or at busy_pct load or more) with the router's traffic in them
     # (devices/traffic.py hours_explained, clients by kind only), the busiest first; empty without traffic figures.
@@ -76,6 +94,8 @@ class DossierFacts:
     probes: Dict[str, str] = field(default_factory=dict)
     # the window's brief latency spikes (reports/spikes.py summarize_spikes; None: none are kept)
     spikes: Optional[Dict[str, Any]] = None
+    brief_losses: Optional[Dict[str, Any]] = None
+    minor: int = 0  # incidents at one internet server or only over IPv6 while the rest answered: not counted
 
 
 # The incidents' cause categories (incidents.taxonomy) in the provider's terms.
@@ -106,18 +126,19 @@ def place_of(primary: Optional[Dict[str, Any]], categories: Dict[str, Optional[s
 
 
 def hop_note(h: Dict[str, Any], primary: Optional[Dict[str, Any]], ignoring=frozenset(),
-             material: float = material_loss_points(None), probe: str = "") -> str:
-    """The table's note for a hop; `probe` (how a hop not probed by ping is probed) is named in it."""
+             material: float = material_loss_points(None), probe: str = "", during: str = "") -> str:
+    """The table's note for a hop; `probe` (how a hop not probed by ping is probed) is named in it. `during`: what the
+    loss figures of `h` and `primary` cover when that is not the whole window (" during the outages")."""
     if h["target_id"] in ignoring:
         if probe:
             return "Ignores its probe (later hops answer, so traffic passes); not counted"
         return "Ignores ping (later hops answer, so traffic passes); not counted"
     if primary and h["target_id"] == primary["target_id"]:
-        note = "First hop with elevated loss"
+        note = "Loss during outages starts here most often" if during else "First hop with elevated loss"
     elif h["loss_pct"] >= material:
-        note = "Elevated loss"
+        note = f"Elevated loss{during}"
     else:
-        note = "No material loss"
+        note = f"No material loss{during}"
     return f"{note}; probed by {probe}" if probe else note
 
 
@@ -133,17 +154,78 @@ async def _hop_findings(repository: "DossierRepository", cfg_targets, categories
     hop_stats = await (repository.get_hop_stats(start_time) if open_ended
                        else repository.get_hop_stats(start_time, now))
     hop_stats.sort(key=lambda h: order.index(h["target_id"]) if h["target_id"] in order else 999)
+    primary, later_lossy, max_lan_loss = _lossy_hops(hop_stats, categories, ignoring, material)
+    labels = {h["target_id"]: hop_label(h["target_id"], names, addresses) for h in hop_stats}
+    return hop_stats, primary, later_lossy, labels, max_lan_loss
+
+
+def _lossy_hops(hop_stats, categories: Dict[str, Optional[str]], ignoring: frozenset, material: float):
+    """The first hop with elevated loss, the later hops that also lose, and the worst loss on the local and gateway hops."""
     primary = find_primary_failing_hop(hop_stats, ignoring, material)
     later_lossy = []
     if primary:
         later_lossy = [h for h in hop_stats[hop_stats.index(primary) + 1:]
                        if h["sent"] and h["loss_pct"] >= material and h["target_id"] not in ignoring]
-    labels = {h["target_id"]: hop_label(h["target_id"], names, addresses) for h in hop_stats}
-
     local_hops = [h for h in hop_stats if categories.get(h["target_id"]) in ("local", "gateway") and h["sent"]
                   and h["target_id"] not in ignoring]
-    max_lan_loss = max((h["loss_pct"] for h in local_hops), default=None)
-    return hop_stats, primary, later_lossy, labels, max_lan_loss
+    return primary, later_lossy, max((h["loss_pct"] for h in local_hops), default=None)
+
+
+def _minute_ranges(spans: Iterable[Tuple[float, float]]) -> List[Tuple[int, int]]:
+    """The whole minutes the spans touch, as merged (first, last) ranges, so no minute is counted twice."""
+    ranges: List[Tuple[int, int]] = []
+    for start, end in sorted(spans):
+        first, last = int(start // 60), int(max(start, end - 0.001) // 60)
+        if ranges and first <= ranges[-1][1] + 1:
+            ranges[-1] = (ranges[-1][0], max(ranges[-1][1], last))
+        else:
+            ranges.append((first, last))
+    return ranges
+
+
+async def _outage_hop_stats(repository: "DossierRepository", order: List[str], outages: List[OutageBuilder],
+                            now: float) -> List[Dict[str, Any]]:
+    """Each hop's probes in the minutes of the drops of `outages` (the per-minute rollups), in path order; empty when
+    there are no figures for those minutes."""
+    totals: Dict[str, List[int]] = {}
+    spans = [(m.start, now if m.end is None else m.end) for o in outages for m in o.members]
+    for first, last in _minute_ranges(spans):
+        for h in await repository.get_hop_stats(first * 60.0, last * 60.0):
+            total = totals.setdefault(h["target_id"], [0, 0])
+            total[0] += h["sent"]
+            total[1] += h["lost"]
+    stats = [{"target_id": tid, "sent": sent, "lost": lost, "loss_pct": round(lost / sent * 100.0, 2) if sent else 0.0}
+             for tid, (sent, lost) in totals.items()]
+    stats.sort(key=lambda h: order.index(h["target_id"]) if h["target_id"] in order else 999)
+    return stats if any(h["sent"] for h in stats) else []
+
+
+async def _outage_loss(repository: "DossierRepository", order: List[str], outages: List[OutageBuilder], now: float,
+                       categories: Dict[str, Optional[str]], ignoring: frozenset, material: float) -> Dict[str, Any]:
+    """The DossierFacts fields about the loss in the minutes of the provider's `outages`. Where loss starts is judged
+    outage by outage, so one outage that also took the modem down does not move the start of all the others there."""
+    stats = await _outage_hop_stats(repository, order, outages, now)
+    if not stats:
+        return {}
+    found: Dict[Optional[str], List[str]] = {}  # place -> the hop each outage that starts there starts at
+    for outage in outages:
+        one = await _outage_hop_stats(repository, order, [outage], now)
+        first = find_primary_failing_hop(one, ignoring, material)
+        if first:
+            found.setdefault(place_of(first, categories, one), []).append(first["target_id"])
+    # by the most outages; level ones by the place nearest the premises
+    nearest = {h["target_id"]: n for n, h in enumerate(stats)}
+    starts = [(place, max(sorted(set(ids), key=nearest.__getitem__), key=ids.count), len(ids))
+              for place, ids in found.items()]
+    starts.sort(key=lambda s: (-s[2], nearest[s[1]]))
+    primary = next((h for h in stats if starts and h["target_id"] == starts[0][1]), None)
+    later = [] if primary is None else [h for h in stats[stats.index(primary) + 1:]
+                                        if h["sent"] and h["loss_pct"] >= material and h["target_id"] not in ignoring]
+    router = [h["loss_pct"] for h in stats if categories.get(h["target_id"]) == "local" and h["sent"]
+              and h["target_id"] not in ignoring]
+    return {"outage_hop_stats": stats, "outage_starts": starts, "outage_primary": primary,
+            "outage_primary_place": starts[0][0] if starts else None,
+            "outage_later_lossy": later, "outage_max_router_loss": max(router, default=None)}
 
 
 async def _modem_evidence(line, config, start_time: float, now: float):
@@ -172,13 +254,19 @@ async def _modem_evidence(line, config, start_time: float, now: float):
 
 async def collect_dossier_facts(repository: "DossierRepository", config, window: ReportWindow, line=None, *, hours: int,
                                 zone: Optional[tzinfo] = None, traffic=None,
-                                event_devices: Optional[Collection[str]] = None) -> DossierFacts:
+                                event_devices: Optional[Collection[str]] = None,
+                                outage_loss: bool = False, modems: Collection[str] = (),
+                                wan_device: Optional[str] = None) -> DossierFacts:
     """`window` (reports.common.ReportWindow): the dossier covers [start, now]; `rolling` for "the last `hours`" (the
     dossier's own), else a window with a start of its own and hop totals that stop at `now` (the AI pack's windows end at
     their own end time). `window.ignoring`: the hops that ignore ping now (engine.path_rules); their loss counts in no
     finding. `zone`: the clock "Generated" and the busy hours are shown on (default: the window's). `line` is the line
     device's DocsisHistory (pengumon.lines.docsis); without one the dossier has no modem readings. `traffic`: (device id, devices.traffic.Namer in "generic" mode) of the router
     that reports traffic per client: the busy-line incidents' hours name the top downloader by its kind.
+    `outage_loss`: also each hop's loss in the minutes of the provider's outages (the dossier's text needs it).
+    `modems`: the ids of the modem devices, to name them in a restart's note (reports.outages.restart_note).
+    With `outage_loss`, the times that repeat are read too (`wan_device`: the device whose WAN rates say when the line was
+    busy): a short outage that is one of them, on a day the line had the burst, is not put to the provider.
     `event_devices`: only these devices' stored events are listed (a browser previewing without a device,
     pengumon.devices.preview.event_devices); None: every device's."""
     ignoring, now, start_time = window.ignoring, window.now, window.start
@@ -187,7 +275,21 @@ async def collect_dossier_facts(repository: "DossierRepository", config, window:
     rows = await repository.get_incidents_since(start_time)
     incidents, excluded = split_incidents(rows)
     total_incidents = len(incidents)
-    outages = outages_of(incidents, config, now)
+    builders = await window_outages(repository, config, start_time, now)
+    rules = Rules.from_config(config)
+    restarts = await own_restarts(repository, min([start_time, *(o.start for o in builders)]), now, modems,
+                                  event_devices)
+    findings = await repeat_findings(repository, window.tz, now, traffic, wan_device) if outage_loss else []
+    outages = []
+    for o in builders:
+        summary = {**o.summary(now, rules), "side": outage_side(o)}
+        note = restart_note(o.start, now if summary["end_time"] is None else summary["end_time"], restarts)
+        if note and summary["side"] == "provider":  # not put to the provider
+            summary.update(side="restart", restart=note)
+        repeat = home_repeat(summary, findings, window.tz)
+        if repeat and summary["side"] == "provider":
+            summary.update(side="repeat", repeat=repeat)
+        outages.append(summary)
     total_dur_sec = sum(lasted(r, now) for r in incidents)
     total_dur_min = round(total_dur_sec / 60.0, 1)
     busy_pct = getattr(getattr(config, "classifier", None), "busy_load_pct", 60.0)
@@ -201,6 +303,14 @@ async def collect_dossier_facts(repository: "DossierRepository", config, window:
     material = material_loss_points(config)
     hop_stats, primary, later_lossy, labels, max_lan_loss = await _hop_findings(
         repository, cfg_targets, categories, start_time, now, window.rolling, ignoring, material)
+
+    during: Dict[str, Any] = {}
+    if outage_loss:
+        provider = [b for b, o in zip(builders, outages) if o["side"] == "provider"]
+        during = await _outage_loss(repository, canonical_order(cfg_targets), provider, now, categories, ignoring,
+                                    material)
+    for h in during.get("outage_hop_stats", []):
+        labels.setdefault(h["target_id"], hop_label(h["target_id"], names, {}))
 
     (docsis_snapshot, window_snaps, unc_increase, snap_ok, line_levels, degraded_channels,
      rf_evidence) = await _modem_evidence(line, config, start_time, now)
@@ -248,9 +358,12 @@ async def collect_dossier_facts(repository: "DossierRepository", config, window:
         zone=zone,
         speed=speed,
         outages=outages,
+        **during,
         device_events=device_events,
         busy_traffic=busy_traffic,
         spikes=spikes,
+        brief_losses=await brief_loss_summary(repository, config, start_time, now, zone),
+        minor=minor_count(rows),
     )
 
 
@@ -287,8 +400,6 @@ async def _speed_summary(repository: "DossierRepository", config, start_time: fl
 
 # The ticket's sentence after "Loss is first elevated at <hop>: <n>%.", by where that hop sits.
 _TICKET_PLACE = {
-    "gateway": " That is the gateway's home-side address, which does not use the line: the gateway stopped answering "
-               "while the router answered.",
     "first_isp": " That is the provider's first router; the gateway answered, so the loss starts on the line or at "
                  "that router.",
 }
@@ -318,9 +429,8 @@ def _hop_name(name: str) -> str:
     return re.sub(r"^\s*Hop\s+\d+\s*[:\-–]\s*", "", name) or name
 
 
-def _place_text(f: DossierFacts) -> str:
+def _place_text(f: DossierFacts, place: Optional[str]) -> str:
     """The rest of "- Loss first appears at <hop>": what that place means, without claiming more than it shows."""
-    place = f.primary_place
     if place == "gateway":
         return (f", the gateway probed on its home-side address, while {f.local_name} answers. These probes do not "
                 "use the line, so the gateway itself stopped answering (restarting, overloaded, or the link from the "
@@ -377,22 +487,118 @@ def _header_lines(f: DossierFacts) -> List[str]:
     return L
 
 
+OUTAGES_LISTED = 20  # in the summary
+OUTAGES_IN_TICKET = 10
+_PLACE_NAMES = {"router": "router", "gateway": "modem", "line": "line", "isp": "provider network",
+                "internet": "public servers", "dns": "DNS"}
+
+
+def _sides(f: DossierFacts) -> Dict[str, List[Dict[str, Any]]]:
+    """The window's outages by where they started, newest first."""
+    sides: Dict[str, List[Dict[str, Any]]] = {"provider": [], "restart": [], "repeat": [], "home": [], "other": []}
+    for o in reversed(f.outages):
+        sides[o.get("side", "provider")].append(o)
+    return sides
+
+
+def _down(outages: List[Dict[str, Any]]) -> str:
+    seconds = sum(o["down_seconds"] for o in outages)
+    return f"fully down {_span(seconds)} in total" if round(seconds) else "never fully down"
+
+
+def _outage_item(o: Dict[str, Any], zone: tzinfo) -> str:
+    """"Nov 8 03:12:05 to 03:37:05 (25 minutes): down 14 minutes, 7 drops, line, likely maintenance"."""
+    start = datetime.fromtimestamp(o["start_time"], zone)
+    text = f"{start.strftime('%b')} {start.day} {start.strftime('%H:%M:%S')}"
+    if o["end_time"] is None:
+        text += " and still going"
+    else:
+        end = datetime.fromtimestamp(o["end_time"], zone)
+        text += " to " + ("" if end.date() == start.date() else f"{end.strftime('%b')} {end.day} ") + end.strftime("%H:%M:%S")
+    text += f" ({_span(o['duration_seconds'])}): "
+    parts = [f"down {_span(o['down_seconds'])}" if round(o["down_seconds"]) else "degraded, not fully down"]
+    if o["drops"] > 1:
+        parts.append(f"{o['drops']} drops")
+    parts.append(" and ".join(_PLACE_NAMES.get(p, p) for p in o["places"]))
+    if o["likely_maintenance"]:
+        parts.append("likely maintenance")
+    return text + ", ".join(parts)
+
+
+def _primary_of(f: DossierFacts) -> Tuple[Optional[Dict[str, Any]], Optional[str], List[Dict[str, Any]]]:
+    """(first hop with elevated loss, where it sits, later lossy hops) as the text states them: from the minutes of the
+    provider's outages when there are figures for them, else from the whole window."""
+    if f.outage_hop_stats:
+        return f.outage_primary, f.outage_primary_place, f.outage_later_lossy
+    return f.primary, f.primary_place, f.later_lossy
+
+
+_START_WORDS = {"home": "at the router ({})", "gateway": "at the modem ({})", "first_isp": "at the provider's first router ({})",
+                "isp": "inside the provider's network ({})", "internet": "past the provider's routers ({})", None: "at {}"}
+
+
+def _starts_text(f: DossierFacts, count: int) -> str:
+    """"at the provider's first router (X) in 2 of 9, at the modem (Y) in 1; 6 show no packet loss to place"."""
+    parts = [f"{_START_WORDS[place].format(f.labels[hop])} in {n}" + (f" of {count}" if i == 0 else "")
+             for i, (place, hop, n) in enumerate(f.outage_starts)]
+    rest = count - sum(n for _, _, n in f.outage_starts)
+    text = ", ".join(parts)
+    if not parts:
+        return f"none of the {count} shows packet loss that starts at one hop"
+    return text + (f"; {rest} {'shows' if rest == 1 else 'show'} no packet loss to place" if rest else "")
+
+
+def _outage_summary_lines(f: DossierFacts) -> List[str]:
+    """The head of the summary: the provider's outages, the loss during them, and what was left out."""
+    if not f.outages:
+        return []
+    sides = _sides(f)
+    provider, home, other = sides["provider"], sides["home"], sides["other"]
+    L: List[str] = []
+    if provider:
+        L.append(f"- **Outages at the line or in the provider's network:** {len(provider)}, {_down(provider)} (drops that "
+                 f"followed each other at neighboring places of the path are one outage).")
+        L += [f"  - {_outage_item(o, f.zone)}" for o in provider[:OUTAGES_LISTED]]
+        if len(provider) > OUTAGES_LISTED:
+            L.append(f"  - {len(provider) - OUTAGES_LISTED} older ones are not listed here (Download CSV has all).")
+        if f.outage_hop_stats:
+            L.append(f"- **Where loss starts, outage by outage:** {_starts_text(f, len(provider))}. Section 2 lists "
+                     "each hop's loss in the minutes of these outages.")
+    else:
+        L.append("- **Outages at the line or in the provider's network:** none in this window.")
+    near = sides["restart"]
+    if near:
+        L.append(f"- **Short outages right after a restart of your own router or modem, not part of this request:** {len(near)}, "
+                 f"{_down(near)}.")
+        L += [f"  - {_outage_item(o, f.zone)}; {o['restart']}" for o in near[:OUTAGES_LISTED]]
+        if len(near) > OUTAGES_LISTED:
+            L.append(f"  - {len(near) - OUTAGES_LISTED} older ones are not listed here (Download CSV has all).")
+    repeat = sides["repeat"]
+    if repeat:
+        L.append(f"- **Part of a time that repeats while your home uses the line heavily, not part of this request:** "
+                 f"{len(repeat)}, {_down(repeat)}. Probably a device or job at home; the timing fits, which is no proof.")
+        L += [f"  - {_outage_item(o, f.zone)}; repeats at {o['repeat']}" for o in repeat[:OUTAGES_LISTED]]
+        if len(repeat) > OUTAGES_LISTED:
+            L.append(f"  - {len(repeat) - OUTAGES_LISTED} older ones are not listed here (Download CSV has all).")
+    if home:
+        L.append(f"- **Outages that started at home (router or modem), not part of this request:** {len(home)}, "
+                 f"{_down(home)}.")
+    if other:
+        L.append(f"- **Outages of DNS lookups or public servers only (no place shown):** {len(other)}, {_down(other)}.")
+    return L
+
+
 def _summary_lines(f: DossierFacts) -> List[str]:
-    """Section 1: the incident totals, outages, busy hours and the first failing hop."""
-    hours = f.hours
+    """Section 1: the provider's outages first, then the incident totals, busy hours and the first failing hop."""
     primary = f.primary
 
-    L: List[str] = ["", "## 1. Summary",
-          f"- **Recorded incidents:** {f.total_incidents}",
+    L: List[str] = ["", "## 1. Summary"]
+    L += _outage_summary_lines(f)
+    L += [f"- **Recorded incidents:** {f.total_incidents}",
           f"- **Cumulative duration:** {_span(f.total_dur_sec)}"]
     if f.by_cause:
         parts = ", ".join(f"{CAUSE_WORDS.get(c, c)}: {n} ({_span(m * 60)})" for c, n, m in f.by_cause)
         L.append(f"- **By cause:** {parts}")
-    if f.outages:
-        totals = outage_totals(f.outages)
-        L.append(f"- **Outages:** {totals['count']} (drops that followed each other at neighboring places of the path "
-                 f"are one outage), {totals['down_minutes']:g} min down in total")
-        L += [f"  - {outage_line(o, f.zone, f.now)}" for o in reversed(f.outages) if o["drops"] > 1]
     if f.under_load:
         L.append(f"- {f.under_load} of these occurred while the line was at {f.busy_pct:g}% load or more.")
     if f.busy_traffic:
@@ -400,14 +606,29 @@ def _summary_lines(f: DossierFacts) -> List[str]:
                  + "; ".join(h["text"] for h in f.busy_traffic) + ".")
     if f.excluded:
         L.append(f"- {_plural(f.excluded, 'event')} during heavy line load {'was' if f.excluded == 1 else 'were'} excluded (expected).")
+    if f.minor:
+        L.append(f"- {_plural(f.minor, 'event')} at a single internet server, or over IPv6 only, while the rest of the internet "
+                 f"answered {'was' if f.minor == 1 else 'were'} left out (not the line).")
+    L += _brief_loss_lines(f.brief_losses)
     L += _spike_lines(f.spikes)
+    if _sides(f)["provider"] and f.outage_hop_stats:
+        return L  # said above, from the outages' own minutes
+    over = " over the whole window" if f.outages else ""
     if primary:
-        L.append(f"- **First hop with elevated loss:** {f.labels[primary['target_id']]} "
+        L.append(f"- **First hop with elevated loss{over}:** {f.labels[primary['target_id']]} "
                  f"({primary['loss_pct']}% loss).")
     else:
-        L.append("- No single failing hop was isolated: no hop's loss exceeds that of the hops before it by "
+        L.append(f"- No single failing hop was isolated{over}: no hop's loss exceeds that of the hops before it by "
                  f"{f.material} points or more.")
     return L
+
+
+def _brief_loss_lines(losses: Optional[Dict[str, Any]]) -> List[str]:
+    """The summary's line about the brief losses (none without any): how many, by stage, and per day."""
+    if not losses or not losses["count"]:
+        return []
+    days = ", ".join(f"{d['day']}{' (part)' if d['partial'] else ''}: {d['count']}" for d in losses["days"])
+    return [f"- **Brief losses:** {losses['count']} ({brief_loss_words(losses)} Per day: {days}."]
 
 
 def _spike_lines(spikes: Optional[Dict[str, Any]]) -> List[str]:
@@ -421,23 +642,38 @@ def _spike_lines(spikes: Optional[Dict[str, Any]]) -> List[str]:
 
 
 def _hop_table_lines(f: DossierFacts) -> List[str]:
-    """Section 2: the loss per hop table and the note on later hops."""
-    primary = f.primary
+    """Section 2: the loss per hop table (with the loss during the provider's outages) and the note on later hops."""
+    primary, _, later_lossy = _primary_of(f)
+    during = {h["target_id"]: h for h in f.outage_hop_stats}
 
     L: List[str] = ["", "## 2. Loss per hop",
           f"Probes are {'ICMP echo requests (TCP connections or HTTP requests for the hops noted) and DNS requests' if f.probes else 'ICMP/DNS requests'} sent about once per second per target; the table counts every probe "
-          f"in the window, including those during heavy line load. Hops are listed from the premises outward.",
-          "",
-          "| Hop | Target | Sent | Lost | Loss % | Avg RTT | Max RTT | Note |",
-          "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |"]
+          f"in the window, including those during heavy line load. Hops are listed from the premises outward."]
+    if during:
+        L.append(f"Loss % averages the whole window of {_plural(f.hours, 'hour')}, so short outages barely show in it. "
+                 f"\"During outages\" counts only the minutes of the outages at the line or in the provider's network, "
+                 f"and the notes go by it.")
+    extra = " During outages |" if during else ""
+    L += ["",
+          f"| Hop | Target | Sent | Lost | Loss % |{extra} Avg RTT | Max RTT | Note |",
+          "| :--- | :--- | :--- | :--- | :--- |" + (" :--- |" if during else "") + " :--- | :--- | :--- |"]
     for n, h in enumerate(f.hop_stats, 1):  # the position from the premises outward, not the internal target id
         tid = h["target_id"]
-        L.append(f"| Hop {n} | {_hop_name(f.names.get(tid, tid))} | {h['sent']} | {h['lost']} | {h['loss_pct']}% | "
-                 f"{h['avg_ms']} ms | {h['max_ms']} ms | {hop_note(h, primary, f.ignoring, f.material, f.probes.get(tid, ''))} |")
+        probe = f.probes.get(tid, '')
+        cell = ""
+        if during:
+            d = during.get(tid)
+            cell = f" {d['loss_pct']}% |" if d and d["sent"] else " - |"
+            note = hop_note(d or h, primary, f.ignoring, f.material, probe, " during outages") if d and d["sent"] \
+                else "No figures for the outages"
+        else:
+            note = hop_note(h, primary, f.ignoring, f.material, probe)
+        L.append(f"| Hop {n} | {_hop_name(f.names.get(tid, tid))} | {h['sent']} | {h['lost']} | {h['loss_pct']}% |{cell} "
+                 f"{h['avg_ms']} ms | {h['max_ms']} ms | {note} |")
     if primary:
-        if f.later_lossy:
+        if later_lossy:
             L += ["", f"Loss of {f.material} points or more is also present at later hops "
-                      f"({', '.join(f.names.get(h['target_id'], h['target_id']) for h in f.later_lossy)}), so it continues past that point."]
+                      f"({', '.join(f.names.get(h['target_id'], h['target_id']) for h in later_lossy)}), so it continues past that point."]
         else:
             L += ["", f"Later hops show no comparable loss. Loss at a single intermediate hop can also be "
                       f"that router rate-limiting or deprioritizing ping, rather than traffic being dropped."]
@@ -497,7 +733,7 @@ def _modem_lines(f: DossierFacts) -> List[str]:
 
 def _findings_lines(f: DossierFacts) -> List[str]:
     """Section 4: what the data shows, in wording that claims no more than it does."""
-    primary = f.primary
+    primary, place, _ = _primary_of(f)
     degraded_channels = [c for c, _ in f.degraded]
     rf_evidence = f.rf_evidence
     snap_ok = f.snap_ok
@@ -517,32 +753,50 @@ def _findings_lines(f: DossierFacts) -> List[str]:
                  "uncorrectable codewords. Any loss seen above is not explained by the modem's RF data.")
     else:
         L.append("- No modem data is available, so nothing can be said about the RF side.")
+    during = bool(f.outage_hop_stats)
     if primary:
-        L.append(f"- Loss first appears at {f.labels[primary['target_id']]}{_place_text(f)}")
+        head = "During the outages loss most often starts at" if during else "Loss first appears at"
+        L.append(f"- {head} {f.labels[primary['target_id']]}{_place_text(f, place)}")
+    elif during:
+        L.append("- During the outages no single hop's loss stands out from the hops before it.")
+    elif _sides(f)["provider"]:
+        L.append("- There are no per-minute figures for the outages' minutes, and the whole window does not isolate a "
+                 "single failing hop.")
     else:
         L.append("- The probes did not isolate a single failing hop.")
     return L
 
 
 def _ticket_lines(f: DossierFacts) -> List[str]:
-    """Section 5: the summary for a support ticket."""
+    """Section 5: the summary for a support ticket. Only the line and the provider's network are put to the provider:
+    no outage that started at home, and no minor or expected incident."""
     hours = f.hours
-    primary = f.primary
+    primary, place, _ = _primary_of(f)
+    provider = _sides(f)["provider"]
     degraded_channels = [c for c, _ in f.degraded]
     rf_evidence = f.rf_evidence
     unc_increase = f.unc_increase
-    max_lan_loss = f.max_lan_loss
 
-    L: List[str] = ["", "## 5. Summary for a support ticket", "```text",
-          f"Over the past {_plural(hours, 'hour')} Pengumon recorded {_plural(f.total_incidents, 'incident')} totaling {_span(f.total_dur_sec)}"
-          + (f" ({_plural(f.excluded, 'further event')} during heavy line load {'was' if f.excluded == 1 else 'were'} excluded as expected)." if f.excluded else "."),
-          ]
-    if max_lan_loss is not None:
-        L.append(f"Loss to {f.local_name} and {f.gw_name}: at most {max_lan_loss}%.")
-    if primary:
-        L.append(f"Loss is first elevated at {f.labels[primary['target_id']]}: {primary['loss_pct']}%."
-                 + _TICKET_PLACE.get(f.primary_place, ""))
+    L: List[str] = ["", "## 5. Summary for a support ticket", "```text"]
+    head = f"Over the past {_plural(hours, 'hour')} Pengumon recorded"
+    if provider:
+        L.append(f"{head} {_plural(len(provider), 'outage')} at the line or in the provider's network, {_down(provider)}:")
+        L += [f"  {_outage_item(o, f.zone)}" for o in provider[:OUTAGES_IN_TICKET]]
+        if len(provider) > OUTAGES_IN_TICKET:
+            L.append(f"  and {len(provider) - OUTAGES_IN_TICKET} earlier ones.")
     else:
+        L.append(f"{head} no outage at the line or in the provider's network.")
+    if f.outage_hop_stats:
+        if f.outage_max_router_loss is not None:
+            L.append(f"Loss to {f.local_name} during them: {f.outage_max_router_loss}%.")
+    elif f.max_lan_loss is not None:
+        L.append(f"Loss to {f.local_name} and {f.gw_name}: at most {f.max_lan_loss}%.")
+    if f.outage_hop_stats:
+        L.append(f"Where loss starts, outage by outage: {_starts_text(f, len(provider))}.")
+    elif primary and place not in ("home", "gateway"):
+        L.append(f"Loss is first elevated at {f.labels[primary['target_id']]}: {primary['loss_pct']}%."
+                 + _TICKET_PLACE.get(place, ""))
+    elif not primary and not f.outages:
         L.append("No single failing hop could be isolated from the probe data.")
     if f.speed is not None and f.speed.measured:
         L.append(_speed_ticket(f.speed))
@@ -554,13 +808,9 @@ def _ticket_lines(f: DossierFacts) -> List[str]:
                      f"({len(degraded_channels)} channel(s) in total).")
         if unc_increase > 0:
             L.append(f"Modem: {unc_increase:,} new uncorrectable codewords in the window.")
-        if f.primary_place == "gateway":
-            L.append("Request: please check the gateway, which stopped answering on its home side; the modem's RF "
-                     "readings also justify a line check (tap, drop, connectors).")
-        else:
-            L.append("Request: please check the line (tap, drop, connectors) for RF impairment.")
-    elif f.primary_place == "gateway":
-        L.append("Request: if you supplied this gateway, please check it; it stopped answering on its home side.")
+        L.append("Request: please check the line (tap, drop, connectors) for RF impairment.")
+    elif provider:
+        L.append("Request: please check your side (line, local node, network) for these times.")
     L += ["```"]
     return L
 
@@ -579,21 +829,33 @@ def render_dossier_markdown(f: DossierFacts) -> str:
 async def build_dossier(repository: "DossierRepository", config, hours: int, now: Optional[float] = None, line=None,
                         ignoring: Iterable[str] = (), tz_name: Optional[str] = None,
                         tz_offset_minutes: int = 0, traffic=None,
-                        event_devices: Optional[Collection[str]] = None) -> Dict[str, Any]:
+                        event_devices: Optional[Collection[str]] = None,
+                        modems: Collection[str] = (), wan_device: Optional[str] = None) -> Dict[str, Any]:
     """`tz_name` / `tz_offset_minutes`: the viewer's zone, the fallbacks of timeofday.viewer_zone (Settings wins)."""
     now = now or time.time()
     window = ReportWindow.for_viewer(config, now - hours * 3600, now, now, tz_name=tz_name,
                                      tz_offset_minutes=tz_offset_minutes, ignoring=ignoring, rolling=True)
     facts = await collect_dossier_facts(repository, config, window, line, hours=hours, traffic=traffic,
-                                        event_devices=event_devices)
+                                        event_devices=event_devices, outage_loss=True,
+                                        modems=modems, wan_device=wan_device)
+    sides = _sides(facts)
+    primary = _primary_of(facts)[0]
     return {
         "observation_hours": hours,
         "total_incidents": facts.total_incidents,
         "total_duration_seconds": facts.total_dur_sec,
         "total_duration_minutes": facts.total_dur_min,
         "excluded_expected": facts.excluded,
-        "primary_failing_hop": facts.primary["target_id"] if facts.primary else None,
+        "excluded_minor": facts.minor,
+        "primary_failing_hop": primary["target_id"] if primary else None,
         "hop_stats": facts.hop_stats,
+        "outage_hop_stats": facts.outage_hop_stats,
+        "provider_outages": len(sides["provider"]),
+        "provider_down_seconds": sum(o["down_seconds"] for o in sides["provider"]),
+        "home_outages": len(sides["home"]),
+        "restart_outages": len(sides["restart"]),
+        "repeat_outages": len(sides["repeat"]),
+        "other_outages": len(sides["other"]),
         "docsis": facts.docsis_snapshot,
         "formatted_markdown": render_dossier_markdown(facts),
     }

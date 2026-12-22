@@ -43,7 +43,7 @@ def make(repository=None, failures=3, recoveries=None, wait=0.0):
     at once (test_latency_spikes.py tests the wait)."""
     config = ClassifierConfig(consecutive_failures_for_incident=failures,
                               consecutive_successes_for_recovery=failures if recoveries is None else recoveries,
-                              latency_incident_after_seconds=wait)
+                              latency_incident_after_seconds=wait, loss_incident_after_seconds=0)
     return IncidentTracker(config, repository)
 
 

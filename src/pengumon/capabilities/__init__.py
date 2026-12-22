@@ -8,6 +8,7 @@ Readings carry what was measured and nothing else: a value the device did not re
 that produced nothing in a poll is listed in `PollResult.missing` with the reason.
 """
 
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, ClassVar, FrozenSet, Literal, Mapping, Optional, Protocol, Tuple
@@ -99,6 +100,16 @@ BAND_6G = "6 GHz"
 BAND_OTHER = "5 GHz (2nd)/other"
 
 Connection = Literal["wired", "wifi"]
+
+
+# What a DHCP request calls its own client software, which a router may hand on as the maker ("android-dhcp-14",
+# "MSFT 5.0", "dhcpcd-6.11.5:Linux-..."), and its word for a maker it does not know. None of them names a maker.
+_NOT_A_MAKER = re.compile(r"(android-dhcp|dhcpcd|dhclient|udhcp|systemd-networkd|msft )|others$", re.IGNORECASE)
+
+
+def maker_name(value: Optional[str]) -> Optional[str]:
+    """`value` when it can be a maker's name, else None."""
+    return None if not value or _NOT_A_MAKER.match(value) else value
 
 
 @dataclass(frozen=True)

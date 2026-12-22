@@ -27,6 +27,25 @@ function groupsOf(section) {
   return groups;
 }
 
+// The groups of Advanced, each a fold of its own and an entry in the menu under Advanced: [{id, title, group}]; `title` is
+// the name without its remark in brackets.
+export function advancedGroups() {
+  const section = S.schema.sections.find((s) => s.id === 'advanced');
+  return !section ? [] : groupsOf(section).map((group) => {
+    const title = group.name.replace(/ \(.*\)$/, '');
+    return { id: `advanced-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, title, group };
+  });
+}
+
+function advancedHtml(section) {
+  const folds = advancedGroups().map(({ id, title, group }) => {
+    const remark = group.name.slice(title.length).trim();
+    const n = group.specs.length;
+    return `<details class="set-group set-fold" id="set-sec-${id}"><summary>${icon('chevron', 'set-chev')}<h4>${escapeHtml(title)}</h4>${remark ? `<span class="muted">${escapeHtml(remark)}</span>` : ''}<span class="muted set-fold-n">${n} setting${n === 1 ? '' : 's'}</span></summary><div class="set-fold-b">${group.specs.map((s) => rowHtml(s, section.id)).join('')}</div></details>`;
+  }).join('');
+  return `<details class="set-adv" id="set-sec-advanced" data-section="advanced"><summary>${icon('chevron', 'set-chev')}<h3 class="section-t">${escapeHtml(section.title)}</h3><span class="muted">Change these only if you know why.</span></summary>${folds}</details>`;
+}
+
 function listHtml(name) {
   const box = `<div class="set-list-box" data-box="${name}"></div>`;
   // the devices editor (lists/devices.js) draws only its cards; the other editors draw their own heading (lists/kit.js)
@@ -55,6 +74,7 @@ function groupHtml(section, group) {
 }
 
 export function sectionHtml(section) {
+  if (section.id === 'advanced') return advancedHtml(section);
   let groups = groupsOf(section);
   let head = '';
   let tail = '';
@@ -66,9 +86,6 @@ export function sectionHtml(section) {
   if (section.id === 'alerts' && !groups.some((g) => g.name === 'Channels')) groups = [{ name: 'Channels', specs: [] }, ...groups];
   if (section.id === 'devices' && !groups.some((g) => g.name === 'Host app checks')) groups.push({ name: 'Host app checks', specs: [] });
   const body = `${head}${groups.map((g) => groupHtml(section, g)).join('')}${tail}`;
-  if (section.id === 'advanced') {
-    return `<details class="set-adv" id="set-sec-advanced" data-section="advanced"><summary>${icon('chevron', 'set-chev')}<h3 class="section-t">${escapeHtml(section.title)}</h3><span class="muted">Change these only if you know why.</span></summary>${body}</details>`;
-  }
   return `<section class="set-sec" id="set-sec-${escapeHtml(section.id)}" data-section="${escapeHtml(section.id)}" aria-labelledby="set-sec-${escapeHtml(section.id)}-t"><h3 class="section-t" id="set-sec-${escapeHtml(section.id)}-t">${escapeHtml(section.title)}</h3>${body}</section>`;
 }
 

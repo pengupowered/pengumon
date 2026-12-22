@@ -5,8 +5,17 @@
    1759913600.0
   ],
   [
+   "get_incidents_touching",
+   1759912999.0
+  ],
+  [
    "get_hop_stats",
    1759913600.0
+  ],
+  [
+   "get_hop_stats",
+   1759996380.0,
+   1759999980.0
   ],
   [
    "get_latest_docsis_snapshot"
@@ -24,8 +33,16 @@
   "total_duration_seconds",
   "total_duration_minutes",
   "excluded_expected",
+  "excluded_minor",
   "primary_failing_hop",
   "hop_stats",
+  "outage_hop_stats",
+  "provider_outages",
+  "provider_down_seconds",
+  "home_outages",
+  "restart_outages",
+  "repeat_outages",
+  "other_outages",
   "docsis",
   "formatted_markdown"
  ],
@@ -35,14 +52,16 @@
   "**Local hardware:** 0.0% worst loss across local and gateway hops (below the 0.5% threshold)",
   "",
   "## 1. Summary",
+  "- **Outages at the line or in the provider's network:** 2, never fully down (drops that followed each other at neighboring places of the path are one outage).",
+  "  - Oct 9 07:53:20 and still going (1 hour): degraded, not fully down, 2 drops, line and DNS",
+  "  - Oct 9 07:53:20 and still going (1 hour): degraded, not fully down, line",
+  "- **Outages that started at home (router or modem), not part of this request:** 1, never fully down.",
   "- **Recorded incidents:** 4",
   "- **Cumulative duration:** 1 hour 12 minutes",
   "- **By cause:** line or the provider's first router: 2 (2 minutes 30 seconds), home network (router or Wi-Fi): 1 (1 hour), DNS lookups: 1 (10 minutes)",
-  "- **Outages:** 3 (drops that followed each other at neighboring places of the path are one outage), 0 min down in total",
-  "  - Oct 9 07:53 (ongoing), 60 min, 2 drops, down 0 min",
   "- 2 of these occurred while the line was at 70% load or more.",
   "- 1 event during heavy line load was excluded (expected).",
-  "- No single failing hop was isolated: no hop's loss exceeds that of the hops before it by 0.5 points or more.",
+  "- No single failing hop was isolated over the whole window: no hop's loss exceeds that of the hops before it by 0.5 points or more.",
   "",
   "## 2. Loss per hop",
   "Probes are ICMP/DNS requests sent about once per second per target; the table counts every probe in the window, including those during heavy line load. Hops are listed from the premises outward.",
@@ -60,18 +79,22 @@
   "",
   "## 4. What the data shows",
   "- No modem data is available, so nothing can be said about the RF side.",
-  "- The probes did not isolate a single failing hop.",
+  "- There are no per-minute figures for the outages' minutes, and the whole window does not isolate a single failing hop.",
   "",
   "## 5. Summary for a support ticket",
   "```text",
-  "Over the past 24 hours Pengumon recorded 4 incidents totaling 1 hour 12 minutes (1 further event during heavy line load was excluded as expected).",
+  "Over the past 24 hours Pengumon recorded 2 outages at the line or in the provider's network, never fully down:",
+  "  Oct 9 07:53:20 and still going (1 hour): degraded, not fully down, 2 drops, line and DNS",
+  "  Oct 9 07:53:20 and still going (1 hour): degraded, not fully down, line",
   "Loss to Local Router and Modem Gateway: at most 0.0%.",
-  "No single failing hop could be isolated from the probe data.",
+  "Request: please check your side (line, local node, network) for these times.",
   "```"
  ],
  "payload": {
   "docsis": null,
   "excluded_expected": 1,
+  "excluded_minor": 0,
+  "home_outages": 1,
   "hop_stats": [
    {
     "avg_ms": 10.0,
@@ -115,7 +138,13 @@
    }
   ],
   "observation_hours": 24,
+  "other_outages": 0,
+  "outage_hop_stats": [],
   "primary_failing_hop": null,
+  "provider_down_seconds": 0.0,
+  "provider_outages": 2,
+  "repeat_outages": 0,
+  "restart_outages": 0,
   "total_duration_minutes": 72.5,
   "total_duration_seconds": 4350.5,
   "total_incidents": 4

@@ -4,6 +4,7 @@ window in a few lines, emits coincidence events and declares its redaction hints
 (`device_samples`, `mesh_samples`), plus the router's monitor for what is not stored (mesh labels and backhaul), so
 they work offline. See pengumon.capabilities.contrib for the interface."""
 
+import asyncio
 import math
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
@@ -306,16 +307,20 @@ class LineLoadContribution:
         busy_pct = ctx.config.classifier.busy_load_pct
         capacity, source = await _capacity(ctx, cfg)
         data = await _samples(ctx, cfg)
-        lo, hi = data.span(ctx.start, ctx.end)
-        # restarts and stalls: from the stored counters
-        events, restarts, stalls = _counter_events(data, lo, hi)
-        # load: from the stored rates
-        measured = [(ts, rx, tx) for ts, rx, tx in zip(data.ts[lo:hi], data.wan_rx_mbps[lo:hi], data.wan_tx_mbps[lo:hi])
-                    if rx is not None and tx is not None]
-        load_ts, load_pct = _load_percentages(measured, capacity)
-        busy_seconds, busy_events = _busy_stretches(measured, load_ts, load_pct, busy_pct)
-        events += busy_events
-        by_day = _peak_by_day(ctx, load_ts, load_pct)
+        def crunch():   # plain work on every poll of the window: run off the event loop
+            lo, hi = data.span(ctx.start, ctx.end)
+            # restarts and stalls: from the stored counters
+            events, restarts, stalls = _counter_events(data, lo, hi)
+            # load: from the stored rates
+            measured = [(ts, rx, tx) for ts, rx, tx in zip(data.ts[lo:hi], data.wan_rx_mbps[lo:hi], data.wan_tx_mbps[lo:hi])
+                        if rx is not None and tx is not None]
+            load_ts, load_pct = _load_percentages(measured, capacity)
+            busy_seconds, busy_events = _busy_stretches(measured, load_ts, load_pct, busy_pct)
+            events.extend(busy_events)
+            by_day = _peak_by_day(ctx, load_ts, load_pct)
+            return measured, load_pct, busy_seconds, busy_events, events, restarts, stalls, by_day
+
+        measured, load_pct, busy_seconds, busy_events, events, restarts, stalls, by_day = await asyncio.to_thread(crunch)
         traffic = await _busy_traffic(ctx, [e for e in events if e.code == "wan.busy"])
         values = load_pct
         events.sort(key=lambda e: e.start)
@@ -422,22 +427,26 @@ class RouterContribution:
             return None
         lv = ctx.config.router_levels
         data = await _samples(ctx, cfg)
-        lo, hi = data.span(ctx.start, ctx.end)
-        statuses = data.status[lo:hi]
-        events: List[ModuleEvent] = []
-        for ts, status, kind in zip(data.ts[lo:hi], statuses, data.error_kind[lo:hi]):
-            if status == "error" and (kind is None or kind in _UNREACHABLE_KINDS):
-                events.append(ModuleEvent("router.unreachable", ts, ts, ROLE_ROUTER))
-        # CPU: two readings in a row at or above the warning level
-        cpu_ts, cpus = _readings(data.ts[lo:hi], data.cpu_pct[lo:hi])
-        for first, last in _runs(cpu_ts, [c >= lv.cpu_warning_pct for c in cpus]):
-            if last > first:
-                events.append(ModuleEvent("router.cpu_high", cpu_ts[first], cpu_ts[last], ROLE_ROUTER,
-                                          max(cpus[first:last + 1])))
-        mem_ts, mems = _readings(data.ts[lo:hi], data.mem_pct[lo:hi])
-        for first, last in _runs(mem_ts, [m >= lv.mem_critical_pct for m in mems]):
-            events.append(ModuleEvent("router.memory_high", mem_ts[first], mem_ts[last], ROLE_ROUTER,
-                                      max(mems[first:last + 1])))
+        def crunch():   # plain work on every poll of the window: run off the event loop
+            lo, hi = data.span(ctx.start, ctx.end)
+            statuses = data.status[lo:hi]
+            events: List[ModuleEvent] = []
+            for ts, status, kind in zip(data.ts[lo:hi], statuses, data.error_kind[lo:hi]):
+                if status == "error" and (kind is None or kind in _UNREACHABLE_KINDS):
+                    events.append(ModuleEvent("router.unreachable", ts, ts, ROLE_ROUTER))
+            # CPU: two readings in a row at or above the warning level
+            cpu_ts, cpus = _readings(data.ts[lo:hi], data.cpu_pct[lo:hi])
+            for first, last in _runs(cpu_ts, [c >= lv.cpu_warning_pct for c in cpus]):
+                if last > first:
+                    events.append(ModuleEvent("router.cpu_high", cpu_ts[first], cpu_ts[last], ROLE_ROUTER,
+                                              max(cpus[first:last + 1])))
+            mem_ts, mems = _readings(data.ts[lo:hi], data.mem_pct[lo:hi])
+            for first, last in _runs(mem_ts, [m >= lv.mem_critical_pct for m in mems]):
+                events.append(ModuleEvent("router.memory_high", mem_ts[first], mem_ts[last], ROLE_ROUTER,
+                                          max(mems[first:last + 1])))
+            return statuses, events, cpus, mems
+
+        statuses, events, cpus, mems = await asyncio.to_thread(crunch)
         if hasattr(ctx.repository, "get_device_events"):
             for _, ts, kind, detail in await ctx.repository.get_device_events(cfg.id, ctx.start, ctx.end):
                 if kind == RESTARTED:

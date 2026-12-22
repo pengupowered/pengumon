@@ -4,6 +4,7 @@ before it is upgraded, and `pengumon restore` puts a backup back."""
 import hashlib
 import os
 import sqlite3
+import stat
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from pengumon.db import migrations
 from pengumon.db.migrations.frozen_ddl import CREATE_PROBE_SAMPLES_TABLE
 from pengumon.db.migrations import DatabaseTooNew, UpgradeBackupFailed, migrate
 from pengumon.settings import check
-from platform_helpers import assert_mode
+from platform_helpers import POSIX_MODES, assert_mode
 
 OLD = 10  # the schema version the "old" databases here are left at
 LATEST = migrations.LATEST_VERSION
@@ -383,6 +384,63 @@ def test_a_failed_restore_puts_the_current_data_back(data, capsys, monkeypatch):
         cli.main(["restore", folder])
     assert _rows(db) == 4 and (data / "secrets.json").read_text() == '{"k": "current"}'
     assert [p.name for p in (data / "backups").iterdir()] == [os.path.basename(folder)]
+
+
+def _modes_while_copying(monkeypatch) -> list:
+    """The mode every private copy has when its first byte is written, under a umask that lets others read new files."""
+    modes, real = [], backup.shutil.copyfileobj
+
+    def copying(source, target, *args):
+        modes.append(stat.S_IMODE(os.fstat(target.fileno()).st_mode))
+        real(source, target, *args)
+
+    monkeypatch.setattr(backup.shutil, "copyfileobj", copying)
+    return modes
+
+
+@pytest.fixture
+def open_umask():
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
+
+
+@pytest.mark.skipif(not POSIX_MODES, reason="Windows has no permission bits")
+def test_a_restored_file_is_private_from_its_first_byte(data, capsys, monkeypatch, open_umask):
+    """No other account can open the passwords while they are copied: the file is created 0600, not made so afterwards."""
+    _make_db(data / "pengumon.db").close()
+    (data / "secrets.json").write_text('{"k": "old"}')
+    folder = _backup_of(data, capsys)
+    modes = _modes_while_copying(monkeypatch)
+    assert cli.main(["restore", folder]) == 0
+    assert modes == [0o600, 0o600]  # the database and secrets.json
+    assert (data / "secrets.json").read_text() == '{"k": "old"}'
+    assert_mode(data / "secrets.json", 0o600)
+
+
+@pytest.mark.skipif(not POSIX_MODES, reason="Windows has no permission bits")
+def test_the_kept_copy_is_private_from_its_first_byte_where_links_are_not_possible(tmp_path, monkeypatch, open_umask):
+    current = tmp_path / "secrets.json"
+    current.write_text("{}")
+    current.chmod(0o640)
+
+    def no_links(*args, **kwargs):
+        raise OSError("no hard links here")
+
+    monkeypatch.setattr(backup.os, "link", no_links)
+    modes = _modes_while_copying(monkeypatch)
+    backup._keep_copy(current, tmp_path / "kept")
+    assert modes == [0o600] and (tmp_path / "kept").read_text() == "{}"
+    assert_mode(tmp_path / "kept", 0o640)  # then the mode the original has
+
+
+@pytest.mark.skipif(not POSIX_MODES, reason="Windows has no permission bits")
+def test_a_restore_on_a_new_machine_makes_a_private_data_folder(data, tmp_path, capsys, monkeypatch, open_umask):
+    _make_db(data / "pengumon.db").close()
+    folder = _backup_of(data, capsys)
+    monkeypatch.setenv("PENGUMON_DATA", str(tmp_path / "new"))
+    assert cli.main(["restore", folder]) == 0
+    assert_mode(tmp_path / "new", 0o700)
 
 
 def test_restore_without_a_current_database_just_restores(data, capsys):
@@ -804,7 +862,9 @@ def test_only_the_names_restore_uses_are_cleaned_up(data, tmp_path):
 
     other = tmp_path / "pg" / "custom.db"
     other.parent.mkdir()
-    for name in (".custom.db.restoring", ".secrets.json.restoring", ".foo.restoring"):
+    # (the side files' names are a killed roll-back's: a leftover would keep the next one from putting the file back)
+    for name in (".custom.db.restoring", ".custom.db-wal.restoring", ".custom.db-shm.restoring", ".custom.db-journal.restoring",
+                 ".secrets.json.restoring", ".foo.restoring"):
         (other.parent / name).write_bytes(b"x")
     storage.check_database(str(other))
     assert sorted(p.name for p in other.parent.glob(".*.restoring")) == [".foo.restoring"]  # another program's file stays

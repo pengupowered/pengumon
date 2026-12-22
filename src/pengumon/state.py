@@ -9,6 +9,7 @@ A part that is None is not initialized (the app is starting, or a test left it o
 503, as they always have.
 """
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
@@ -39,6 +40,9 @@ if TYPE_CHECKING:
 STATE_ATTR = "pengumon"
 
 
+LARGE_ANSWERS = 4
+
+
 @dataclass
 class AppState:
     config: Optional["AppConfig"] = None
@@ -61,6 +65,8 @@ class AppState:
     answers: AnswerCache = field(default_factory=AnswerCache)  # the report, loss grid and uptime answers (api/reports.py)
     client_names: ClientNames = field(default_factory=ClientNames)  # names given to connected devices (clients/names.py)
     seen_devices: Optional["SeenDevices"] = None  # the devices seen on the network (clients/seen.py)
+    # the large answers being built at once (large_answers.py)
+    large_answers: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(LARGE_ANSWERS))
 
 
 def get_state(connection: HTTPConnection) -> AppState:

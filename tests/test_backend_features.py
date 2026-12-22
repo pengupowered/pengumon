@@ -13,6 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from pengumon import __version__
 from pengumon.engine.classifier_settings import ClassifierConfig
 from pengumon.db.repository import DatabaseRepository
+from pengumon.devices.preview import COOKIE
 from pengumon.devices.registry import DeviceRegistry
 from pengumon.engine.classifier import OutageClassifier
 from pengumon.engine.prober import NetworkProber
@@ -27,7 +28,7 @@ from pengumon.reports.common import find_primary_failing_hop
 from pengumon.reports.dossier import build_dossier
 from pengumon.reports.reliability import build_report
 
-from device_helpers import build_modem
+from device_helpers import build_modem, build_router
 
 
 def _cfg():
@@ -384,7 +385,7 @@ def test_notifier_from_env(monkeypatch):
 async def test_classifier_calls_incident_callbacks():
     started, resolved = [], []
     c = OutageClassifier(
-        config=ClassifierConfig(consecutive_failures_for_incident=2, consecutive_successes_for_recovery=2),
+        config=ClassifierConfig(consecutive_failures_for_incident=2, consecutive_successes_for_recovery=2, loss_incident_after_seconds=0),
         on_incident_started=started.append, on_incident_resolved=resolved.append,
     )
     stats = {
@@ -432,3 +433,51 @@ def test_prometheus_label_values_escape_newlines():
     """A newline in a label value (a target name, say) must not end the sample line."""
     from pengumon.observability.prometheus import escape_label
     assert escape_label('a "b"\nc\\d') == 'a \\"b\\"\\nc\\\\d'
+
+
+async def test_the_dossier_csv_lists_the_windows_outages(tmp_path, app_state):
+    repo = DatabaseRepository(str(tmp_path / "csv.db"))
+    await repo.initialize()
+    now = time.time()
+    await repo.create_incident(Incident(start_time=now - 600, end_time=now - 500, duration_seconds=100,
+                                        cause_code="access_line_drop", title="Line or Acme Hub Outage", severity="critical",
+                                        description="d", affected_targets=["hub"], kind="isp_loss"))
+    app_state.repository, app_state.config = repo, _cfg()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as ac:
+        res = await ac.get("/api/incidents/dossier.csv?hours=24&tz=America%2FNew_York")
+        assert res.status_code == 200 and res.headers["content-type"] == "text/csv; charset=utf-8"
+        assert res.headers["content-disposition"] == 'attachment; filename="outages_24h.csv"'
+        rows = res.text.splitlines()
+        assert len(rows) == 2 and ",critical,line,access_line_drop,Line outage," in rows[1] and rows[1].endswith(",") and "Acme" not in res.text
+        assert (await ac.get("/api/incidents/dossier.csv?hours=721")).status_code == 422
+        codes = [(await ac.get("/api/incidents/dossier.csv")).status_code for _ in range(21)]
+        assert codes[0] == 200 and codes[-1] == 429
+    await repo.close()
+
+
+@pytest.mark.asyncio
+async def test_a_restart_keeps_the_outage_from_the_provider_and_a_preview_does_not_learn_of_it(tmp_path, app_state):
+    repo = await _repo(tmp_path, minutes=20)
+    now = time.time()
+    await repo.create_incident(Incident(start_time=now - 600, end_time=now - 500, duration_seconds=100,
+                                        cause_code="access_line_drop", title="Line Outage", severity="critical",
+                                        description="d", affected_targets=["hub"], kind="isp_loss"))
+    boot = round(now - 900)
+    await repo.insert_device_event("router", now - 800, "restarted", {"boot_at": boot})
+    result = await build_dossier(repo, _cfg(), 24)
+    assert (result["provider_outages"], result["restart_outages"]) == (0, 1)
+    assert result["outage_hop_stats"] == [] and "began 5 minutes after the router restarted" in result["formatted_markdown"]
+    hidden = await build_dossier(repo, _cfg(), 24, event_devices=set())
+    assert (hidden["provider_outages"], hidden["restart_outages"]) == (1, 0)
+    assert "restarted" not in hidden["formatted_markdown"]
+
+    app_state.repository, app_state.config = repo, _cfg()
+    app_state.devices = DeviceRegistry([build_modem(), build_router()])
+    url = "/api/incidents/dossier.csv?hours=24"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as ac:
+        assert ",began 5 minutes after the router restarted" in (await ac.get(url)).text
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost",
+                           cookies={COOKIE: "router:absent"}) as ac:
+        preview = (await ac.get(url)).text
+        assert "restarted" not in preview and len(preview.splitlines()) == 2
+    await repo.close()

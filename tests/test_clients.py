@@ -753,3 +753,15 @@ def test_the_password_check_has_one_home():
     assert token_set(SimpleNamespace()) is False
     assert app_token_set(SimpleNamespace(state=SimpleNamespace())) is False
     assert app_token_set(SimpleNamespace(state=SimpleNamespace(security_config=SimpleNamespace(token_set=True)))) is True
+
+
+def test_a_dhcp_client_string_is_no_maker_and_a_tv_or_watch_is_no_phone():
+    def entry(name, vendor):
+        return {"name": name, "vendor": vendor, "type": "9", "isOnline": "1", "isWL": "1"}
+
+    listed = {f"AA:AA:AA:00:00:0{i}": entry(*e) for i, e in enumerate([
+        ("GoogleTV0001", "android-dhcp-14"), ("Example-Watch", "MSFT 5.0"), ("Living room TV", "dhcpcd-8.1.6:Linux"),
+        ("Example-Phone", "Others"), ("Ann's phone", "Google, Inc.")])}
+    reading = _parse_client_list(json.dumps({'get_clientlist': listed}))
+    assert [(c.vendor, c.kind) for c in reading.clients] == [
+        (None, None), (None, None), (None, None), (None, "phone"), ("Google, Inc.", "phone")]

@@ -23,6 +23,7 @@ export const STATUS = {
   serious: { icon: 'warn', word: 'Serious' },
   crit: { icon: 'down', word: 'Down' },
   busy: { icon: 'busy', word: 'Busy' },
+  minor: { icon: 'info', word: 'Minor' }, // part of the internet fails while the rest answers: not the line
   unknown: { icon: 'unknown', word: 'Unknown' }
 };
 

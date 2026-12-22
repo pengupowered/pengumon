@@ -17,7 +17,7 @@ async def test_v26_adds_the_seen_devices_table_to_a_v25_database(tmp_path, monke
     assert not con.execute("SELECT name FROM sqlite_master WHERE name = 'seen_devices'").fetchall()
     con.close()
 
-    monkeypatch.setattr(migrations, "MIGRATIONS", full)
+    monkeypatch.setattr(migrations, "MIGRATIONS", full[:26])
     monkeypatch.setattr(migrations, "LATEST_VERSION", 26)
     assert await migrations.migrate(path) == 26
     con = sqlite3.connect(path)

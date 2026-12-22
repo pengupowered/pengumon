@@ -175,7 +175,7 @@ export const steps = [
     await page.setViewport({ width: 1400, height: 1000 });
   }],
 
-  ["every range draws the target's latency and loss (400-800 points from 7 d on, axis labels of the range's kind), on a desktop, a phone and in every theme", async ({ atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, openPanel, phone, rangeState, settled, until }) => {
+  ["every range draws the target's latency and loss (400-800 points from 7 d on, axis labels of the range's kind), on a desktop, a phone and in every theme", async ({ WIDE_TYPE, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, openPanel, phone, rangeState, settled, until }) => {
     const open = async (onPhone = false) => {
       if (onPhone) await openPanel("matrix", "live"); // (the hop table is on the Live tab, and a tap needs it on screen)
       await until(() => document.querySelectorAll("#hopMatrixBody tr [data-f=last]").length >= 3); // (the rows are drawn from the first message on)
@@ -188,6 +188,7 @@ export const steps = [
       const long = ["7d", "30d", "90d", "all"].includes(id);
       ok(`${what}: ${s.sets[0].n} points (${long ? "300-820" : "at least 20"})`, long ? s.sets[0].n >= 300 && s.sets[0].n <= 820 : s.sets[0].n >= 20);
       axisOk(what, id, s);
+      axisOk(`${what}, the loss chart (it prints the times of both)`, id, await chartAxis("#targetHistLoss"));
       ok(`${what}: nothing sticks out sideways`, await noSideScroll("targetHistModal"));
     };
     await open();
@@ -203,7 +204,7 @@ export const steps = [
       await open(true);
       await atEveryRange("#targetHistRanges", "#targetHistLatency", check("phone"));
       await click("[data-action=closeModal][data-arg=targetHistModal]");
-    });
+    }, WIDE_TYPE);
   }, { variants: ["longhistory"] }],
 
   ["All starts at the oldest stored probe when that is younger than the retention: the target history (42 days of data, then 400)", async ({ chartAxis, chooseRange, click, eq, forgetRequests, ok, page, rangeState, requestsTo, settled, until, youngData }) => {

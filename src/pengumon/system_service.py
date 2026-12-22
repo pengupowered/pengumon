@@ -50,6 +50,10 @@ MAC_DAEMON_DATA_DIR = "/Library/Application Support/Pengumon"
 # systemd-analyze security --offline scores the system unit below this exposure (CI checks it on a real runner).
 MAX_EXPOSURE = 2.0
 
+# Open files the service may have. The usual 1024 is enough for the connections Pengumon accepts (pengumon.connections);
+# this leaves room for its own files on top, whatever the system's default is.
+OPEN_FILES = 65536
+
 SYSTEM, USER = "system", "user"
 
 
@@ -122,6 +126,7 @@ def render_systemd_system(exe: str, env: Optional[Dict[str, str]] = None) -> str
         "Restart=on-failure",
         "RestartSec=5",
         "TimeoutStopSec=20",
+        f"LimitNOFILE={OPEN_FILES}",
         "",
         "# Who it runs as, and what it may write",
         "DynamicUser=yes",
@@ -183,6 +188,7 @@ def render_systemd_user(exe: str, env: Optional[Dict[str, str]] = None) -> str:
         "Restart=on-failure",
         "RestartSec=5",
         "TimeoutStopSec=20",
+        f"LimitNOFILE={OPEN_FILES}",
         "UMask=0077",
         "NoNewPrivileges=yes",
         "RestrictSUIDSGID=yes",
@@ -206,6 +212,7 @@ def render_launchd(exe: str, env: Dict[str, str], log: str, user: Optional[str] 
         "RunAtLoad": True,
         "KeepAlive": True,
         "ThrottleInterval": 10,
+        "SoftResourceLimits": {"NumberOfFiles": OPEN_FILES},
         "StandardOutPath": log,
         "StandardErrorPath": log,
     }

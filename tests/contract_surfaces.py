@@ -54,7 +54,8 @@ DASHBOARD_ONLY = (
     "POST /api/settings/preview", "GET /api/settings/preview/{preview_id}", "DELETE /api/settings/preview/{preview_id}",
     "POST /api/path/preview", "GET /api/path/preview/{preview_id}", "DELETE /api/path/preview/{preview_id}",
     "GET /api/path/drift", "POST /api/path/drift/dismiss",
-    "GET /api/themes", "GET /api/oldest", "GET /api/storage", "GET /api/latency-spikes",
+    "GET /api/themes", "GET /api/oldest", "GET /api/storage", "GET /api/latency-spikes", "GET /api/brief-losses",
+    "GET /api/repeats", "PUT /api/repeats/{repeat}/hidden", "DELETE /api/repeats/{repeat}/hidden",
 )
 
 
@@ -324,7 +325,7 @@ def alerts_surface() -> Dict[str, Any]:
 
     full = Alert(event="incident_started", severity="info", title="t", message="m", priority="high", tags="x",
                  incident_id=1, cause="access_line_drop", started_at=1.0, ended_at=2.0, duration_seconds=1.0,
-                 load_pct=1.0, service_id="s", page="#live", outage_id=1, drops=1, devices=[{}])
+                 load_pct=1.0, service_id="s", page="#live", outage_id=1, drops=1, devices=[{}], expires_at=1.0, service_ids=["s"])
     payload = json_payload(full, "http://example.test")
     kinds = {str: "string", int: "integer", float: "number", list: "array", dict: "object"}
     fields = {}

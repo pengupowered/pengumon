@@ -6,7 +6,7 @@
 export default {
   mount(root, ctx) {
     const { el, mark, icon, list, status, text, html, escapeHtml: esc } = ctx.kit;
-    const { timeline, spikes } = ctx.std.parts;
+    const { timeline, spikes, repeats } = ctx.std.parts;
     const box = root.appendChild(el('div', 'ac-inc'));
     box.appendChild(el('p', 'ac-prompt', '> TAIL -F INCIDENTS.LOG')).setAttribute('aria-hidden', 'true');
 
@@ -16,6 +16,10 @@ export default {
     // the latency spikes of the range (the standard part, restyled by incidents.css)
     const sp = box.appendChild(el('div', 'inc-spikes ac-spikes'));
     sp.hidden = true;
+
+    // the times that repeat (the standard part)
+    const rep = box.appendChild(el('div', 'inc-repeats ac-repeats'));
+    rep.hidden = true;
 
     // the bar naming the time another panel picked; the model focuses it (data-role="window")
     const bar = box.appendChild(el('div', 'ac-win'));
@@ -41,7 +45,7 @@ export default {
     const log = box.appendChild(el('div', 'ac-log'));
     log.setAttribute('role', 'list');
     log.setAttribute('aria-label', 'Incidents');
-    const parts = [timeline(tl), spikes(sp)];
+    const parts = [timeline(tl), spikes(sp), repeats(rep)];
 
     const line = (r) => {
       const outage = r.kind === 'outage';
@@ -57,7 +61,15 @@ export default {
       what.dataset.action = outage ? r.toggle.action : r.open.action;
       what.dataset.arg = outage ? r.toggle.arg : r.open.arg;
       what.title = outage ? r.toggle.label : r.open.label;
+      const tag = r.repeats ? mark(el('span', 'ac-maint', r.repeats.text), 'repeats') : null;
+      if (tag) tag.title = r.repeats.title;
       let cell = what;
+      if (tag && !outage) {
+        cell = el('div', 'ac-wcell');
+        const sub = el('div', 'ac-sub');
+        sub.append(tag);
+        cell.append(what, sub);
+      }
       if (outage) { // the title opens or closes the drops (the [+] / [-] is the css); the summary line is under it
         what.setAttribute('aria-expanded', String(r.toggle.expanded));
         what.setAttribute('aria-label', r.toggle.label);
@@ -70,6 +82,7 @@ export default {
           m.title = r.maintenance.title;
           sub.append(' ', m);
         }
+        if (tag) sub.append(' ', tag);
         cell.append(what, sub);
       }
       const dur = mark(el('span', `ac-dur${r.duration.lost ? ' lost' : ''}`, r.duration.text), 'duration');

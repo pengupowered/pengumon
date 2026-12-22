@@ -12,7 +12,7 @@ import { CLIENT_KINDS } from '../../js/device-text.js';
 import { formatBytes } from '../../js/format.js';
 import { formatClock } from '../../js/clock.js';
 import { closeModal, keepKeyboard, openModal } from '../../js/modal.js';
-import { NOT_BROKEN_DOWN, NOT_BROKEN_DOWN_WHY, dayNotes, dayWords, daysOf, gapNotes, hoursOf, loadTraffic, rangeList, refreshTraffic, shownRange } from './model.js';
+import { NOT_BROKEN_DOWN, NOT_BROKEN_DOWN_WHY, OTHER_APPS, dayNotes, dayWords, daysOf, foldApps, gapNotes, hoursOf, loadTraffic, otherRow, rangeList, refreshTraffic, shownRange } from './model.js';
 import { allStoredWords, fillRangeSelect } from '../../js/ranges.js';
 import { hoursChart, legendOf } from './chart.js';
 import { appRow } from './view.js';
@@ -94,9 +94,11 @@ function show(body) {
   const apps = $('trafficClientApps');
   const rest = body.apps_unattributed || { up: 0, down: 0 };
   const left = rest.down > 0 || rest.up > 0;
-  const max = Math.max(0, ...body.apps.map((a) => a.down), left ? rest.down : 0);
+  const { named, other } = foldApps(body.apps);
+  const max = Math.max(0, ...named.map((a) => a.down), other ? other.down : 0, left ? rest.down : 0);
   const pct = (v) => (max > 0 ? Math.max(2, Math.round((v / max) * 100)) : 0);
-  const list = body.apps.map((a) => appRow({ key: a.app, name: a.app, down: formatBytes(a.down), up: formatBytes(a.up), pct: pct(a.down) }));
+  const list = named.map((a) => appRow({ key: a.app, name: a.app, down: formatBytes(a.down), up: formatBytes(a.up), pct: pct(a.down) }));
+  if (other) list.push(appRow(otherRow(other, max)));
   if (left) list.push(appRow({ key: 'rest', name: NOT_BROKEN_DOWN, title: NOT_BROKEN_DOWN_WHY, muted: true, down: formatBytes(rest.down), up: formatBytes(rest.up), pct: pct(rest.down) }));
   apps.replaceChildren(...(list.length ? list : [make('p', 'trf-empty', 'The router has no app figures for this device in this range.')]));
 
@@ -106,13 +108,16 @@ function show(body) {
     li.dataset.item = d.day;
     li.appendChild(make('b', 'tcl-date', dayText(d.day)));
     const list = make('span', 'tcl-apps');
-    d.apps.slice(0, 5).forEach((a) => {
+    const day = foldApps(d.apps);
+    const shown = [...day.named, ...(day.other ? [day.other] : [])];
+    shown.slice(0, 5).forEach((a) => {
       const chip = make('span', 'chip', `${a.app} ${formatBytes(a.down)}`);
       chip.title = `${a.app}: ${formatBytes(a.down)} down, ${formatBytes(a.up)} up`;
+      if (a.app === OTHER_APPS) chip.title += ` (${a.parts.map((p) => `${p.app} ${formatBytes(p.down)}`).join(', ')})`;
       list.appendChild(chip);
     });
-    if (d.apps.length > 5) list.appendChild(make('span', 'muted', `+${d.apps.length - 5} more`));
-    if (!d.apps.length) list.appendChild(make('span', 'muted', 'no apps'));
+    if (shown.length > 5) list.appendChild(make('span', 'muted', `+${shown.length - 5} more`));
+    if (!shown.length) list.appendChild(make('span', 'muted', 'no apps'));
     li.appendChild(list);
     li.title = `The router's totals for the 24 h to ${formatClock(d.window_end * 1000, true)}`;
     return li;

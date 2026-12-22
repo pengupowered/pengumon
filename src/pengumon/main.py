@@ -4,13 +4,13 @@ components that make up the running app (docs/architecture.md)."""
 import os
 from contextlib import asynccontextmanager
 
-import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from uvicorn.config import STARTUP_FAILURE
 
 from pengumon import __version__, paths
 from pengumon.access.tls import tls_files, tls_requested
@@ -18,6 +18,7 @@ from pengumon.api.router import metrics_router, router as api_router
 from pengumon.state import AppState
 from pengumon.clients import component as clients
 from pengumon.components import run_components
+from pengumon.connections import GuardedServer, Limits
 from pengumon.config import load_config, load_server_config
 from pengumon.db import retention, storage
 from pengumon.devices import component as devices
@@ -25,13 +26,14 @@ from pengumon.engine import line_load, probing
 from pengumon.engine.classifier import component as classifier
 from pengumon.engine.discovery import component as discovery
 from pengumon.incidents import evidence as incident_evidence
+from pengumon.large_answers import SendAfterApp
 from pengumon.live import component as live
 from pengumon.notify import component as notify
 from pengumon.observability import apply_config_level, get_logger, grafana, setup_logging
 from pengumon.observability import component as runtime
 from pengumon.observability.export import setup_telemetry
 from pengumon.observability.telemetry import fastapi_telemetry
-from pengumon.security import SESSIONS_PATH, FileSessionStore, SecurityConfig, SecurityMiddleware
+from pengumon.security import SESSIONS_PATH, TRUSTED_PROXIES_ENV, FileSessionStore, SecurityConfig, SecurityMiddleware
 from pengumon.services import component as services
 from pengumon.settings import component as settings
 from pengumon.settings import rules_preview_component as settings_preview
@@ -112,6 +114,7 @@ def create_app() -> FastAPI:
     # Responses over 1 KiB (incident list, history) are gzipped; websocket frames are not touched.
     # Level 5, not the default 9: on the largest responses it is ~2.5x faster for a few percent more bytes.
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
+    app.add_middleware(SendAfterApp)
 
     # Outermost: Host/Origin/token guards, body limit and the security headers (HTTP and websocket). One instance, shared
     # by the middleware and app.state: the sign-in (pengumon.access) puts the password set on the page into it at start
@@ -141,9 +144,6 @@ def tls_options() -> dict:
     except ValueError as e:
         raise SystemExit(f"Pengumon cannot start with HTTPS: {e}") from None
     return {"ssl_certfile": files[0], "ssl_keyfile": files[1]} if files else {}
-
-
-TRUSTED_PROXIES_ENV = "PENGUMON_TRUSTED_PROXIES"
 
 
 def proxy_options(environ=None) -> dict:
@@ -176,8 +176,15 @@ def main():
     if proxies["proxy_headers"]:
         logger.info(f"Trusting X-Forwarded-For from {proxies['forwarded_allow_ips']} ({TRUSTED_PROXIES_ENV})")
     # log_config=None: uvicorn keeps its hands off logging; its loggers go through the pengumon handler.
-    uvicorn.run("pengumon.main:app", host=host, port=port, reload=False, log_config=None, ws_max_size=WS_MAX_MESSAGE_BYTES,
-                **proxies, **ssl)
+    # GuardedServer: uvicorn with limits on connections and unfinished requests (pengumon.connections).
+    server = GuardedServer("pengumon.main:app", Limits.for_body(security_config.max_body_bytes), host=host, port=port,
+                           log_config=None, ws_max_size=WS_MAX_MESSAGE_BYTES, **proxies, **ssl)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:  # (as uvicorn.run: the reason is in the log)
+        raise SystemExit(STARTUP_FAILURE)
 
 
 if __name__ == "__main__":

@@ -127,3 +127,13 @@
   --shadow-pop: 0 14px 36px rgba(15, 23, 32, .16), 0 0 0 1px var(--line-strong);
   --shadow-sheet: 0 -10px 40px rgba(15, 23, 32, .18);
 }
+
+/* Paper: the dossier prints light whatever the theme (dialogs/dossier/dialog.css). Set on the printed element and the
+   page under it, so it wins over every theme's values without naming one. */
+@media print {
+  html:has(#dossierModal.active), #dossierModal.active {
+    --bg: #ffffff; --surface-1: #ffffff; --surface-2: #ffffff; --surface-3: #eeeeee; --line: #bbbbbb; --line-strong: #888888;
+    --ink-1: #000000; --ink-2: #222222; --ink-3: #444444; --ink-4: #555555; --accent: #1d4ed8; --accent-bg: #ffffff;
+    --good: #15803d; --good-bg: #ffffff; --warn: #92400e; --warn-bg: #fdf0d5;
+  }
+}

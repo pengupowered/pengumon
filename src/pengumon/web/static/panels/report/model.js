@@ -76,6 +76,25 @@ function weeksOf(days) {
 }
 const holdText = (h) => { const m = Math.round(h * 60); return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 60)} h`; };
 
+// What the figures above leave out: busy-line events and minor incidents (null: nothing).
+function excludedText(inc) {
+  const parts = [];
+  if (inc.excluded_expected > 0) parts.push(`${inc.excluded_expected} expected busy-line event${inc.excluded_expected === 1 ? '' : 's'} not counted (latency under heavy load is not a fault).`);
+  if (inc.excluded_minor > 0) parts.push(`${inc.excluded_minor} minor incident${inc.excluded_minor === 1 ? '' : 's'} not counted (one internet server or IPv6 only, while the rest answered).`);
+  return parts.length ? parts.join(' ') : null;
+}
+
+// "Good for calls 99.6% of the time" (GET /api/report `calls`, reports/calls.py): words first, the score second, and that
+// it is an estimate. Rounded down, so only a range with no bad minute at all reads 100%. Null when nothing was measured.
+export function callsText(calls, days) {
+  if (!calls || !Number.isFinite(calls.good_pct)) return null;
+  const pct = Math.floor(calls.good_pct * 10 + 1e-6) / 10;
+  const measured = calls.measured_minutes / 1440;
+  const part = measured < days * 0.9 ? ` · from ${measured >= 1 ? `${Math.round(measured)} of ${days} days` : `${Math.max(1, Math.round(measured * 24))} h`} measured` : '';
+  return { text: `Good for calls ${pct}% of the time`, sub: `Estimate for voice calls · score (MOS) ${calls.mos.toFixed(1)}${part}`,
+    title: 'Estimated from the delay, jitter and loss of the pings to the public servers, not from a real call' };
+}
+
 // The view model of a report: { state: 'ready', hero, downtime, incidents, lost, causes, excluded, hops, foot, summary }.
 // `ctx`: { targets: [{id, category}], labels, quiet } (what the page knows of the targets).
 export function present(report, ctx) {
@@ -108,18 +127,25 @@ export function present(report, ctx) {
   const dayName = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { weekday: 'short', timeZone: 'UTC' }); // (a date has no zone: read it as UTC, like weekText)
   const note = peak > 0 ? `Worst ${weekly ? 'week' : 'day'}: ${weekly ? units[peakDay].name : `${dayName(days[peakDay])} ${days[peakDay]}`}, ${fmtPct(peak)} lost` : `No probe lost on any ${weekly ? 'week' : 'day'}`;
   const worstHour = report.worst_hours[0];
-  // Brief latency spikes (not incidents): a count per cell of the bars above (a day, or a week past 31 days), from availability.latency_spikes
-  const perUnit = report.availability.latency_spikes;
-  const spikeCount = report.latency_spikes && Number.isFinite(report.latency_spikes.count) ? report.latency_spikes.count : null;
-  const spikes = Array.isArray(perUnit) && perUnit.length === days.length && spikeCount !== null ? (() => {
+  // Brief latency spikes and brief losses (not incidents): a count per cell of the bars above (a day, or a week past 31
+  // days), from availability.latency_spikes / .brief_losses
+  const strip = (perUnit, total, { key, item, label, words, extra = '' }) => {
+    if (!Array.isArray(perUnit) || perUnit.length !== days.length || total === null) return null;
     const counts = weekly ? weeksOf(days).map((w) => w.idx.reduce((a, i) => a + perUnit[i], 0)) : perUnit;
     const cells = units.map((u, i) => ({ id: u.id, name: u.name, count: counts[i], hours: u.hours, cut: u.cut }));
     const unit = weekly ? 'week' : 'day';
-    const avg = spikeCount / Math.max(1, report.days);
+    const avg = total / Math.max(1, report.days);
     const avgText = `avg ${avg === 0 ? '0' : avg.toFixed(1)}/day`;
-    return { title: `Latency spikes per ${unit}`, avg: avgText, columns: Math.max(1, units.length), style: stripStyle(cells), bars: stripBars(cells, unit),
-      aria: `Latency spikes per ${unit}, ${spikeCount} in ${report.days} days, ${avgText}` };
-  })() : null;
+    return { key, item, title: `${label} per ${unit}${extra}`, avg: avgText, columns: Math.max(1, units.length), style: stripStyle(cells), bars: stripBars(cells, unit, words),
+      aria: `${label} per ${unit}, ${total} in ${report.days} days, ${avgText}${extra}` };
+  };
+  const countOf = (x) => (x && Number.isFinite(x.count) ? x.count : null);
+  const spikes = strip(report.availability.latency_spikes, countOf(report.latency_spikes), { key: 'spikes', item: 'spike', label: 'Latency spikes', words: ['spike', 'spikes'] });
+  // (brief losses: none with the rule off, unless the range still holds some from before)
+  const losses = report.brief_losses;
+  const brief = losses && (losses.incident_after_seconds > 0 || losses.count > 0)
+    ? strip(report.availability.brief_losses, countOf(losses), { key: 'brief', item: 'brief', label: 'Brief losses', words: ['brief loss', 'brief losses'],
+      extra: losses.during_burst > 0 ? ` · ${losses.during_burst} while your traffic was high` : '' }) : null;
   const name = (h) => ({ text: ctx.labels[h.target_id] || h.name, title: h.name });
   return {
     state: 'ready',
@@ -130,6 +156,7 @@ export function present(report, ctx) {
       sub: pub.length > 1 ? `Internet: median of ${pub.length} public servers` : (pub[0] ? ctx.labels[pub[0].target_id] || pub[0].name : 'no probe data yet'),
       subTitle: pub.map((h) => h.name).join(', ')
     },
+    calls: callsText(report.calls, report.days),
     downtime: { label: 'Downtime', value: downtime },
     incidents: { label: `Incidents, ${report.days} d`, value: String(inc.count), sub: outagesText(inc.outages) },
     lost: {
@@ -149,6 +176,7 @@ export function present(report, ctx) {
       })
     },
     spikes,
+    brief,
     causes: {
       title: 'Downtime by cause',
       empty: 'No incidents.',
@@ -157,7 +185,7 @@ export function present(report, ctx) {
         return { id: c.cause, title: c.cause, label: causeText(c.cause), share, shareText: `${share}%` };
       })
     },
-    excluded: inc.excluded_expected > 0 ? `${inc.excluded_expected} expected busy-line event${inc.excluded_expected === 1 ? '' : 's'} not counted (latency under heavy load is not a fault).` : null,
+    excluded: excludedText(inc),
     hops: {
       summary: 'Every hop',
       columns: ['Hop', 'Availability', 'Worst day'],
@@ -182,14 +210,16 @@ export function fixture() {
   const days = ['2026-01-01', '2026-01-02', '2026-01-03'];
   const report = {
     days: 3,
-    availability: { days, latency_spikes: [2, 5, 0], hops: [
+    availability: { days, latency_spikes: [2, 5, 0], brief_losses: [1, 0, 3], hops: [
       { target_id: 'fx_gateway', name: 'Example gateway', availability_pct: 99.9, per_day: [100, 99.8, 99.9] },
       { target_id: 'fx_quiet', name: 'Example hop 2', availability_pct: 12.5, per_day: [12, 13, 12] },
       { target_id: 'fx_public', name: 'Example public DNS', availability_pct: 99.95, per_day: [100, 99.9, null] }
     ] },
-    incidents: { count: 2, minutes: 75, excluded_expected: 1, outages: { count: 1, down_minutes: 41, longest_minutes: 25, maintenance: 1 }, by_cause: [{ cause: 'gateway', minutes: 60 }, { cause: 'line', minutes: 15 }] },
+    incidents: { count: 2, minutes: 75, excluded_expected: 1, excluded_minor: 2, outages: { count: 1, down_minutes: 41, longest_minutes: 25, maintenance: 1 }, by_cause: [{ cause: 'gateway', minutes: 60 }, { cause: 'line', minutes: 15 }] },
     latency_spikes: { count: 7, expected: 0, by_stage: [{ stage: 'isp', count: 7 }], incident_after_seconds: 120 },
-    worst_hours: [{ hour: 20, loss_pct: 1.5 }]
+    brief_losses: { count: 4, during_burst: 1, total_seconds: 22, by_stage: [{ stage: 'line', count: 4 }], incident_after_seconds: 15 },
+    worst_hours: [{ hour: 20, loss_pct: 1.5 }],
+    calls: { good_pct: 99.62, mos: 4.38, measured_minutes: 3000, good_minutes: 2988, threshold_r: 70 }
   };
   return present(report, {
     targets: [{ id: 'fx_gateway', category: 'gateway' }, { id: 'fx_quiet', category: 'isp' }, { id: 'fx_public', category: 'public' }],

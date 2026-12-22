@@ -14,7 +14,7 @@ registerHelp({
     + 'once an hour, so the newest hour can be an hour old, and an hour not published yet is "not published yet": that is '
     + 'not zero use, only no figure. An hour Pengumon was not running for is "not stored". The live speed is on the Latency '
     + 'chart. These are bytes at the router\'s internet port, in decimal units (1 GB = 1,000 MB).',
-  'traffic.apps': 'The router sorts what it sees into apps (by their servers and ports, with Trend Micro\'s lists) and gives '
+  'traffic.apps': '"Other / encrypted" adds up the router\'s names that say only how data travelled (SSL/TLS, General, QUIC); open it for its parts. The router sorts what it sees into apps (by their servers and ports, with Trend Micro\'s lists) and gives '
     + 'one total per app for 24 hours, not per hour. Pengumon adds up the router\'s 24-hour counts that lie wholly inside '
     + 'the range, newest first and never overlapping: over 24 hours that is its newest count. What the counts do not '
     + 'cover, for example the hours before Pengumon began keeping them, or a day it was not running, is shown as "Not broken '

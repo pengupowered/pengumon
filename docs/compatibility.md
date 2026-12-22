@@ -44,7 +44,7 @@ break.
   Style it with a [theme](themes.md), not by depending on its markup.
 - **The dashboard's own `/api` routes**: the ones [api.md](api.md#the-dashboards-own-routes) lists (the settings schema
   and previews, the path editor's preview and route-check notice, the themes list, the oldest stored times, the storage
-  figures, the latency spikes). The dashboard reads them, so they are documented, but their paths and fields may change in
+  figures, the latency spikes, the brief losses, the times that repeat). The dashboard reads them, so they are documented, but their paths and fields may change in
   any release, and `tests/contracts/api.json` marks them `dashboard_only`.
 - **`/api` fields that [api.md](api.md) does not document.** The dashboard reads them, so they exist today, but they may
   change. If you rely on one, ask for it to be documented.

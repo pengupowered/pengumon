@@ -30,7 +30,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from pengumon.drivers.common import clean_text
-from pengumon.drivers.http import read_capped
+from pengumon.drivers.http import decode_text, read_capped
 from pengumon.engine.discovery.addresses import parse
 
 PAGE_MAX = 64 * 1024
@@ -114,14 +114,6 @@ def fingerprint(body: str, title: Optional[str], location: str = "") -> Optional
     return None
 
 
-def _text(headers: httpx.Headers, body: bytes) -> str:
-    match = re.search(r"charset=([A-Za-z0-9_.:-]+)", headers.get("content-type", ""))
-    try:
-        return body.decode(match.group(1) if match else "utf-8", "replace")
-    except (LookupError, UnicodeError, ValueError, TypeError):  # an odd charset (idna, undefined, punycode...)
-        return body.decode("utf-8", "replace")
-
-
 def _find_title(body: str) -> Optional[str]:
     """The text of the first <title>, found without backtracking (a regex with a lazy `.*?` was quadratic on a page
     of many `<title>` starts and no end). Only the first SCAN_MAX characters are searched."""
@@ -144,7 +136,7 @@ def _find_title(body: str) -> Optional[str]:
 async def _get(client: httpx.AsyncClient, url: str):
     """(status, headers, body text up to PAGE_MAX) of one GET."""
     status, headers, body, _ = await read_capped(client, "GET", url)
-    return status, headers, _text(headers, body)
+    return status, headers, decode_text(headers, body)
 
 
 async def fetch_page(address: str, client: httpx.AsyncClient, *, budget: int = 1 + MAX_REDIRECTS + 1,

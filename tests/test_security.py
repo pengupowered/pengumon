@@ -494,6 +494,18 @@ async def test_non_ascii_credentials_are_unauthorized_not_an_error(monkeypatch):
         assert (await ac.post("/login", data={"token": "caf\u00e9"})).status_code == 401
 
 
+@pytest.mark.asyncio
+async def test_a_request_path_cannot_forge_a_log_line_or_fill_the_log(caplog):
+    """Anyone may choose the path of a request that is refused: in the log it is one short line, with nothing raw in it."""
+    async with _client() as ac:
+        for path in ("/x%0A2026-01-01 [ERROR] forged%1B[31m", "/" + "a" * 5000):
+            res = await ac.post(path, headers={"Origin": "http://evil.example"})
+            assert res.status_code == 403
+    lines = [r.getMessage() for r in caplog.records if "cross-origin" in r.getMessage()]
+    assert len(lines) == 2
+    assert all("\n" not in line and "\x1b" not in line and len(line) < 400 for line in lines)
+
+
 # -- viewing without the token (PENGUMON_VIEW_WITHOUT_TOKEN) -------------------------------------------------------
 
 @pytest.fixture
@@ -508,7 +520,7 @@ BEARER = {"Authorization": f"Bearer {TOKEN}"}
 
 def _routes(methods):
     """Every route of the real app (its OpenAPI schema) with one of `methods`, its path parameters filled in."""
-    fill = {"device_id": "modem", "target_id": "t1", "job_id": "j1", "incident_id": "1", "preview_id": "p1", "client": "k1"}
+    fill = {"device_id": "modem", "target_id": "t1", "job_id": "j1", "incident_id": "1", "preview_id": "p1", "client": "k1", "repeat": "292-2"}
     found = []
     for path, operations in app.openapi()["paths"].items():
         for method in operations:

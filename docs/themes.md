@@ -329,7 +329,7 @@ prefix, heading)` (the other targets as chips) and `blockTrace(values, count)` (
 Latency: `charts(latencyCanvas, lossCanvas)` (both Chart.js charts, tooltips and line-end dots included),
 `legend(box, note)`, `legendHtml(items)`, `legendList(box, prefix, arrange)` (the legend as entries a view arranges its
 own way: `arrange(parts, item)` places the entry's key, name, newest reading and members), `modes(group)`,
-`datasets(vm, element)`. Incidents: `timeline(box)`, `rows(tbody)`, `row(r)`, `windowBar(bar)` (a view's window bar carries `data-role="window"` and `tabindex="-1"`: the model focuses it when another panel opens a time window). When it breaks (heat): `grid(box)`. Reliability (report): `hero`, `days`, `causes`,
+`datasets(vm, element)`. Incidents: `timeline(box)`, `rows(tbody)`, `row(r)`, `repeats(box)` (the times that repeat: the note above the list), `windowBar(bar)` (a view's window bar carries `data-role="window"` and `tabindex="-1"`: the model focuses it when another panel opens a time window). When it breaks (heat): `grid(box)`. Reliability (report): `hero`, `days`, `causes`,
 `hops` (each `(box, vm)` writes one part). Uptime (strips): `grid(box)`. Hop details (matrix): `rows(tbody)`, `build(r)`, `patch(tr, r)` (a row and its
 patch, sparkline included). The device cards expose one part per capability, so a theme can draw some and reuse the rest, and a capability a driver offers later is a new part of
 the view model, not a theme change. Router (`panels/router/view.js`; view model `{error, dim, notice, wan, system, clients,

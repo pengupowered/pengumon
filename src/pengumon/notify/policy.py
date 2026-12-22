@@ -9,8 +9,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional
 
+from pengumon.incidents.model import Incident
 from pengumon.incidents.outages import Rules
 from pengumon.incidents.settings import IncidentsConfig
+from pengumon.incidents.taxonomy import is_minor_kind, is_service_kind
 from pengumon.notify.settings import AlertsConfig
 from pengumon.timeofday import clock_text, window_end, zone
 
@@ -45,6 +47,13 @@ class AlertPolicy:
         self.timezone = timezone
         self._tz = zone(timezone)
 
+    @staticmethod
+    def announces(incident: Incident) -> bool:
+        """Whether a network incident can be announced at all, whatever the rules: not one a busy line explains, not a
+        minor one (one internet server, or IPv6 only, while the rest answers), and not a host app's outage
+        (notify_service_down, after its grace period)."""
+        return not (incident.expected or is_minor_kind(incident.kind) or is_service_kind(incident.kind))
+
     def passes_severity(self, severity: str) -> bool:
         """Whether a network incident of this severity is announced at all."""
         return SEVERITY_RANK.get(severity, 0) >= SEVERITY_RANK[self.min_severity]
@@ -72,6 +81,11 @@ class AlertPolicy:
     def clock_text(self, epoch: float) -> str:
         """"03:12" in the configured zone, for "Ongoing since 03:12"."""
         return clock_text(epoch, self._tz)
+
+    def day_text(self, epoch: float) -> str:
+        """"4 Jan 2027, 13:05" in the configured zone."""
+        moment = datetime.fromtimestamp(epoch, self._tz)
+        return f"{moment.day} {_MONTHS[moment.month - 1]} {moment.year}, {moment.strftime('%H:%M')}"
 
     def day_clock_text(self, epoch: float, now: float) -> str:
         """"14:32" on the same local day as `now`, else "21 Nov 14:32" (English month abbreviations, configured zone)."""

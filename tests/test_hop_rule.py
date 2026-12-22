@@ -40,7 +40,7 @@ def samples_for(stats):
 
 
 async def run(stats, rounds=5):
-    classifier = OutageClassifier(config=ClassifierConfig(consecutive_failures_for_incident=3))
+    classifier = OutageClassifier(config=ClassifierConfig(consecutive_failures_for_incident=3, loss_incident_after_seconds=0))
     diagnosis = None
     for _ in range(rounds):
         diagnosis = await classifier.evaluate(samples_for(stats), stats)

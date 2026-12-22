@@ -10,11 +10,8 @@ import re
 from bisect import bisect_left
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-import httpx
-
 from pengumon.capabilities import (
-    BAND_2G, BAND_5G, BAND_6G, BAND_OTHER, Client, ClientsReading, MeshNode, MeshReading,
-)
+    BAND_2G, BAND_5G, BAND_6G, BAND_OTHER, Client, ClientsReading, MeshNode, MeshReading, maker_name)
 from pengumon.drivers.common import MAX_CLIENTS, MAX_MESH_NODES, CpuCounters, clean_text, normal_mac
 
 # Every pattern below runs on an answer of up to APPGET_MAX_BYTES (asuswrt.py) and must stay linear in its size: each
@@ -184,23 +181,9 @@ def _parse_mem(text: str) -> Optional[float]:
     if not (m_tot and m_used):
         return None
     total, used = _to_int(m_tot.group(1)), _to_int(m_used.group(1))
-    if total is None or used is None or total <= 0:
+    if total is None or used is None or total <= 0 or used > total:
         return None
     return round((used / total) * 100.0, 1)
-
-
-def _decode(headers: httpx.Headers, body: bytes) -> str:
-    """The body as text in the charset its Content-Type names (UTF-8 when none, or one Python does not know), as
-    httpx's Response.text decodes it."""
-    charset = None
-    for param in headers.get("content-type", "").split(";")[1:]:
-        key, _, value = param.partition("=")
-        if key.strip().lower() == "charset":
-            charset = value.strip().strip("\"'") or None
-    try:
-        return body.decode(charset or "utf-8", errors="replace")
-    except (LookupError, UnicodeError, ValueError):  # unknown, or not a text encoding ("idna" refuses "replace")
-        return body.decode("utf-8", errors="replace")
 
 
 def _object_section(text: str, key: str) -> Optional[dict]:
@@ -241,7 +224,7 @@ def _parse_clients(text: str) -> Optional[int]:
     return online
 
 
-_RE_HMS = re.compile(r"^(\d+):([0-5]?\d):([0-5]?\d)$")
+_RE_HMS = re.compile(r"^(\d{1,6}):([0-5]?\d):([0-5]?\d)$")
 # A mesh node's own MAC, then its radios'. Not the pap*: those are its parent's. Not wired_mac either: it lists the
 # node's wired neighbors (on an AiMesh main router, the satellites' own MACs), not the node.
 _MAC_NODE_FIELDS = ("mac", "ap2g", "ap5g", "ap5g1", "ap6g", "ap6g1", "ap2g_fh", "ap5g_fh", "ap5g1_fh", "ap6g_fh",
@@ -255,13 +238,20 @@ _CLIENT_KINDS = {"9": "phone", "10": "phone", "6": "computer", "34": "computer",
                  "7": "game", "24": "network"}
 
 
+_NOT_A_PHONE = re.compile(r"(google|android|apple|fire|smart)[ _-]?tv|\btv\b|chromecast|watch", re.IGNORECASE)
+
+
 def _client_kind(entry: dict) -> Optional[str]:
     """phone / computer / game / network / printer for a client the firmware has classified, else None."""
     if str(entry.get("isPrinter")).strip() == "1":
         return "printer"
     if str(entry.get("isGateway")).strip() == "1":
         return "network"
-    return _CLIENT_KINDS.get(str(entry.get("type", "")).strip())
+    kind = _CLIENT_KINDS.get(str(entry.get("type", "")).strip())
+    # The firmware's Android type covers TV boxes and watches too: one whose own name says so is not called a phone.
+    if kind == "phone" and any(_NOT_A_PHONE.search(clean_text(entry.get(f)) or "") for f in ("nickName", "name")):
+        return None
+    return kind
 
 
 def _mac_id(value: object) -> Optional[str]:
@@ -278,13 +268,17 @@ def node_id(value: str) -> Optional[str]:
     return _mac_id(value)
 
 
-def _num(value: object) -> Optional[float]:
-    """A number from the router's strings; None when empty, not a number or negative."""
+RATE_MAX_MBPS = 1_000_000.0  # no Wi-Fi link rate is above this: a bigger figure is a bad one
+SIGNAL_MAX_DBM = 200.0       # the same for a signal's strength (-200 dBm)
+
+
+def _num(value: object, highest: float = RATE_MAX_MBPS) -> Optional[float]:
+    """A number from the router's strings; None when empty, not a number, negative, above `highest`, infinite or NaN."""
     try:
         number = float(str(value).replace(",", "").strip())
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
-    return number if number >= 0 else None
+    return number if 0 <= number <= highest else None
 
 
 def _connected_seconds(value: object) -> Optional[int]:
@@ -312,12 +306,12 @@ def _parse_client_list(text: str) -> Optional[ClientsReading]:
         raw = v.get("mac") if isinstance(v.get("mac"), str) and v["mac"].strip() else key
         mac = normal_mac(raw)
         wifi = str(v.get("isWL", "0")).strip() not in ("0", "")
-        rssi = _num(str(v.get("rssi", "")).lstrip("-")) if online and wifi else None
+        rssi = _num(str(v.get("rssi", "")).lstrip("-"), SIGNAL_MAX_DBM) if online and wifi else None
         rssi = -int(rssi) if rssi else None  # 0 means "no signal value"; dBm is negative
         clients.append(Client(
             key=mac or str(key),
             label_parts=tuple(n for n in (clean_text(v.get("nickName")), clean_text(v.get("name"))) if n),
-            vendor=clean_text(v.get("vendor")),
+            vendor=maker_name(clean_text(v.get("vendor"))),
             kind=_client_kind(v),
             ip=clean_text(v.get("ip")),
             mac=mac,
@@ -391,7 +385,7 @@ def _node_info(node: dict, wired_neighbors: set) -> _NodeInfo:
     label = alias if alias and normal_mac(alias) is None else clean_text(node.get("model_name"))
     for pap, rssi, band in _BACKHAUL_RADIOS:
         if _mac_id(node.get(pap)):
-            raw = _num(str(node.get(rssi, "")).lstrip("-"))
+            raw = _num(str(node.get(rssi, "")).lstrip("-"), SIGNAL_MAX_DBM)
             return _NodeInfo(nid, label, online, "wifi", band, -int(raw) if raw else None)
     return _NodeInfo(nid, label, online, "wired" if nid in wired_neighbors else None, None, None)
 

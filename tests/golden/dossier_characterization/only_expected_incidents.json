@@ -5,6 +5,10 @@
    1759913600.0
   ],
   [
+   "get_incidents_touching",
+   1759912999.0
+  ],
+  [
    "get_hop_stats",
    1759913600.0
   ],
@@ -24,8 +28,16 @@
   "total_duration_seconds",
   "total_duration_minutes",
   "excluded_expected",
+  "excluded_minor",
   "primary_failing_hop",
   "hop_stats",
+  "outage_hop_stats",
+  "provider_outages",
+  "provider_down_seconds",
+  "home_outages",
+  "restart_outages",
+  "repeat_outages",
+  "other_outages",
   "docsis",
   "formatted_markdown"
  ],
@@ -60,7 +72,7 @@
   "",
   "## 5. Summary for a support ticket",
   "```text",
-  "Over the past 24 hours Pengumon recorded 0 incidents totaling none (1 further event during heavy line load was excluded as expected).",
+  "Over the past 24 hours Pengumon recorded no outage at the line or in the provider's network.",
   "Loss to Local Router and Modem Gateway: at most 0.0%.",
   "No single failing hop could be isolated from the probe data.",
   "```"
@@ -68,6 +80,8 @@
  "payload": {
   "docsis": null,
   "excluded_expected": 1,
+  "excluded_minor": 0,
+  "home_outages": 0,
   "hop_stats": [
    {
     "avg_ms": 10.0,
@@ -111,7 +125,13 @@
    }
   ],
   "observation_hours": 24,
+  "other_outages": 0,
+  "outage_hop_stats": [],
   "primary_failing_hop": null,
+  "provider_down_seconds": 0,
+  "provider_outages": 0,
+  "repeat_outages": 0,
+  "restart_outages": 0,
   "total_duration_minutes": 0.0,
   "total_duration_seconds": 0,
   "total_incidents": 0

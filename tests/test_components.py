@@ -18,7 +18,7 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "pengumon"
 # static files and page, the core API, logging and telemetry). A feature wired into main.py directly fails here.
 FRAME_MODULES = {
     "pengumon", "pengumon.__version__", "pengumon.api.router", "pengumon.state", "pengumon.components", "pengumon.config",
-    "pengumon.observability", "pengumon.observability.export", "pengumon.observability.telemetry",
+    "pengumon.connections", "pengumon.large_answers", "pengumon.observability", "pengumon.observability.export", "pengumon.observability.telemetry",
     "pengumon.paths", "pengumon.security", "pengumon.web", "pengumon.access.tls",
 }
 

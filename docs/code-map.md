@@ -91,7 +91,8 @@ changed devices list live. [adding-a-device.md](adding-a-device.md) and [devices
 The `Notifier` decides which incident or outage alerts and keeps the state of that (what was announced, what was sent
 lately, the outage being followed). `AlertPolicy` is pure: it says when an alert may go out (severity filter, delay, quiet
 hours, repeat window). `AlertScheduler` holds one timer per waiting announcement and asks again when it fires or when the
-rules change. `messages` builds the text, and each channel (ntfy, each webhook) delivers in its own task.
+rules change. `messages` builds the text, and the `Outbox` hands it to each channel (ntfy, each webhook) in a task of its own;
+what a channel could not take waits there and is tried again.
 See [webhooks.md](webhooks.md#when-alerts-go-out).
 
 ### Settings
@@ -136,14 +137,15 @@ that transaction) and passes the client list to `SeenDevices`, which may ask the
 
 An incident starts, the `Notifier` joins it to an outage or opens one, `AlertPolicy` gives the time (the delay, moved to
 the end of quiet hours when it falls in them), `AlertScheduler` holds it until then, and then the repeat window is
-checked, the text is built and every channel delivers. The resolved alert takes the same road.
+checked, the text is built and every channel delivers. The resolved alert takes the same road. A channel that fails keeps
+the alert in the `Outbox` until it answers; one that never took the start is sent one message about the whole outage.
 
 ### An HTTP request
 
 ![Sequence of GET /api/incidents through the middleware to the repository](images/code-map/12-seq-http-request.svg)
 
 `SecurityMiddleware` is outermost: Host check, Origin check for methods that change state, sign-in (session cookie, Bearer
-token or read token) and the body size, then GZip, the route and its dependencies, and the repository. The guards are
+token or read token) and the body size, then `SendAfterApp` (large_answers.py), GZip, the route and its dependencies, and the repository. The guards are
 homeguard's ([supply-chain.md](supply-chain.md)); the sign-in rules are in [security.md](security.md).
 
 ### Start-up and shutdown

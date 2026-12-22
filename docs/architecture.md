@@ -93,8 +93,11 @@ its own rows. The services gauges stay in the table so that the order of `/metri
   `ValidationContext` the steps share), `candidate.py` (a document as a config), `transfer.py` (export and import as
   YAML), `describe.py` (the version line of a change), `dotted.py` (dotted paths into mappings), `importer.py` (the one-time import of config.yaml),
   `check.py` (`pengumon settings check-import`) and `rules_preview.py` (the outage-rules preview).
+- **Where a secret may be sent.** `secret_rules.py` has the rules, as pure functions; `secret_binding.py` says what a place is
+  and keeps the record of places. The senders, the page's "sent to" and "held", and the check of a save all ask
+  `secret_rules.py`. `tests/test_secret_places_table.py` lists every case.
 - **Alerts.** `notify/notifier.py` keeps the decisions (which incident or outage alerts, and when); `scheduler.py` has
-  the timers, `messages.py` the alert texts, `delivery.py` the ntfy delivery, `webhook.py` the webhook delivery and
+  the timers, `outbox.py` what a channel has not taken yet, `messages.py` the alert texts, `delivery.py` the ntfy delivery, `webhook.py` the webhook delivery and
   `channels.py` builds the channels from the settings.
 - **Drivers.** The pure parsers of the ASUS router's answers are `drivers/asuswrt_parse.py`; every driver that speaks HTTP
   gets its client from `drivers/http.py` (`new_client`) and reads answers through that module's reader, which limits their size and total time.
@@ -117,7 +120,7 @@ its own rows. The services gauges stay in the table so that the order of `/metri
 - R2, R3: a migration imports only the migrations package (its `frozen_*` helpers and `common.py`), `db/legacy_samples.py` and
   `observability` (the runner may import `backup`); nothing outside imports a `vNNN_*` module.
 - R4: `db` (not its component modules) imports only vocabularies: `capabilities`, `models`, `paths`, `timeofday`,
-  `observability`, `incidents.model`, `incidents.taxonomy`, `incidents.loss`, `incidents.spikes`, `incidents.window`
+  `observability`, `incidents.model`, `incidents.taxonomy`, `incidents.loss`, `incidents.brief_losses`, `incidents.spikes`, `incidents.window`
   and `settings.document`.
 - R5: `drivers` import only `drivers`, `capabilities` and `observability`.
 - R6, R7, R10: the foundation modules (`secrets`, `security`, `paths`, `state`, ...), `observability` (but its gauge

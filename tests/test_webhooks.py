@@ -87,8 +87,8 @@ def test_json_payload_is_stable():
     assert body == {
         "version": 1, "source": "pengumon", "event": "incident_started", "severity": "critical",
         "title": "Pengumon: ISP Outage", "message": "Cause: x\nHub unreachable", "incident_id": 7, "outage_id": None, "drops": None, "cause": "x",
-        "service_id": None, "started_at": "2023-11-14T22:13:20Z", "ended_at": None, "duration_seconds": None,
-        "load_pct": 72.0, "devices": None, "link": LINK,
+        "service_id": None, "service_ids": None, "started_at": "2023-11-14T22:13:20Z", "ended_at": None, "duration_seconds": None,
+        "load_pct": 72.0, "devices": None, "expires_at": None, "link": LINK,
     }
     assert _sender("json", public_url=None).payload(_alert())["link"] is None
 
@@ -332,6 +332,7 @@ async def test_service_alerts_reach_webhooks(monkeypatch):
     requests = []
     n = _notifier(requests, [_sender()], ntfy=None, wall=lambda: 10_000.0)
     n.notify_service_down(Svc, Err, 310.0)
+    await _drain(n)
     n.notify_service_up(Svc, 400.0)
     await _drain(n)
     down, up = [json.loads(r.content) for r in requests]

@@ -144,7 +144,7 @@ async def run_shape(monkeypatch, shape):
 
     # latency incidents open at once (latency_incident_after_seconds 0), as when the golden was recorded: the wait is
     # pinned by the classifier characterization's latency_waits scenario
-    classifier = OutageClassifier(config=ClassifierConfig(latency_incident_after_seconds=0),
+    classifier = OutageClassifier(config=ClassifierConfig(latency_incident_after_seconds=0, loss_incident_after_seconds=0),
                                   repository=FakeRepository(log))
     for name, count, faults in PHASES:
         by_target = {}

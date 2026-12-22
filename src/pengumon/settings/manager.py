@@ -39,6 +39,7 @@ from pengumon.observability import get_logger
 from pengumon.observability.telemetry import settings_imports, settings_saves
 from pengumon.probe_interval import INTERVAL_CHOICES
 from pengumon import secret_binding as binding
+from pengumon import secret_rules as rules
 from pengumon.notify.settings import SECRET_PREFIX
 from pengumon.secrets import (
     SECRETS_DIR, SECRETS_FILE_DAMAGED, CredentialSources, SecretsFileUnusable, SecretStore, bind_unbound,
@@ -91,13 +92,24 @@ class Applied:
     tags: Dict[str, str] = field(default_factory=dict)  # every URL slot's tag as this save committed it (review 6, N1)
 
 
-# What the page says about a save the current password must confirm (api/access.py asks for it)
-MOVES_NEED_PASSWORD = "needs the current password: it changes where a password or the alerts are sent"
 # A secret typed on the page for an address that changed since the page showed it (review 5, R1)
 STALE_ADDRESS = ("The address this secret goes to changed since the page showed it, so nothing was saved. Check the "
                  "webhook's or ntfy's address, then type the secret again.")
 PUBLIC_URL_KEY = "notifications.public_url"  # every alert's link: a change needs the current password too
 GRAFANA_URL_KEY = "display.grafana_url"  # the header's Dashboard, Logs and Traces links: the same
+
+
+@dataclass
+class _SecretChange:
+    """What one check of a change's secrets works on (SettingsManager._check_places)."""
+    checked: Validation
+    lists: Mapping[str, Any]
+    pending: Dict[str, str]              # {slot: the text typed for it}, stripped ("": cleared)
+    targets: Mapping[str, List[str]]     # {header slot: the webhooks in whose box it was typed}
+    compare: bool                        # a save: typed values are compared with the stored ones
+    owner: bool                          # the right current password came with it: the wrong-guess lock is passed
+    shown: Optional[Mapping[str, str]]   # {URL slot: its tag as the page showed it}; None: the caller is no page
+    stale: Set[str] = field(default_factory=set)  # URL slots that changed since the page showed them
 
 
 def _named_headers(document: SettingsDocument,
@@ -201,9 +213,22 @@ class SettingsManager:
             return binding.file_key(f"pengumon_webhook_{slot[len('webhook_header.'):]}", "webhook")
         return None
 
-    def _source_allows(self, slot: str, source: Optional[str], place: str) -> bool:
+    def _saved_places(self, slot: str) -> List[Any]:
+        """The places on record for a header secret ((webhook id, URL) pairs) or the ntfy token (an origin) saved in
+        the settings; none without a binding."""
+        if slot == "ntfy.token":
+            bound, origin = binding.stored_ntfy_origin(self.secrets.data())
+            return [origin] if bound else []
+        return binding.stored_header_users(self.secrets.data(), slot[len("webhook_header."):]) or []
+
+    def _goes(self, slot: str, source: Optional[str]) -> Callable[[Any], bool]:
+        """Whether the slot's value, from `source`, may go to a place (as `_saved_places` has them): asked alike by
+        the senders, by the page's "sent to" and "held", and by the check of a save (pengumon.secret_rules)."""
+        if source == rules.SAVED:
+            places = self._saved_places(slot)
+            return lambda place: rules.may_go(place, places)
         key = self._source_key(slot, source)
-        return key is not None and self.pins.allows(key, place)
+        return lambda place: key is not None and self.pins.allows(key, binding.encode(place))
 
     def ntfy_token_for(self, url: Optional[str]) -> Optional[str]:
         """The ntfy token, when it may go to `url`: the stored one only to the URL origin it was typed for, the
@@ -211,15 +236,9 @@ class SettingsManager:
         value, source = self._resolve("ntfy.token")
         if value is None:
             return None
-        origin = binding.url_origin(url)
-        if source == "secrets_file":
-            bound, to = binding.stored_ntfy_origin(self.secrets.data())
-            allowed = bound and to == origin
-        else:
-            allowed = self._source_allows("ntfy.token", source, binding.encode(origin))
-        if not allowed:
+        if not self._goes("ntfy.token", source)(binding.url_origin(url)):
             _log.warning("The ntfy token is not sent: it was entered for another ntfy address"
-                         + (" (enter it again in Settings > Alerts)" if source == "secrets_file" else
+                         + (" (enter it again in Settings > Alerts)" if source == rules.SAVED else
                             f" ({slot_env_var('ntfy.token')} goes only where it was used before: type the same token "
                             "in Settings > Alerts to send it to this one)"))
             return None
@@ -232,12 +251,7 @@ class SettingsManager:
         value, source = self._resolve(slot)
         if value is None:
             return None
-        pair = binding.webhook_place(webhook_id, url)
-        if source == "secrets_file":
-            allowed = pair in set(binding.stored_header_users(self.secrets.data(), name) or ())
-        else:
-            allowed = self._source_allows(slot, source, _pair_place(pair))
-        if not allowed:
+        if not self._goes(slot, source)(binding.webhook_place(webhook_id, url)):
             _log.warning(f"Header secret {name!r} is not sent to webhook {webhook_id}: it was entered for another "
                          "webhook or address (enter it again in Settings > Alerts)")
             return None
@@ -265,22 +279,18 @@ class SettingsManager:
         """The names of the webhooks a header secret goes to now (those that name it and may get it)."""
         names = {list_item_id(i): (i.get("name") or list_item_id(i)) for i in self._document.lists.get("webhooks") or []}
         users = _named_headers(self._document, self.secret_value).get(name, [])
-        slot = f"webhook_header.{name}"
-        if source == "secrets_file":
-            allowed = set(binding.stored_header_users(self.secrets.data(), name) or ())
-            ok = [u for u in users if u in allowed]
-        else:
-            ok = [u for u in users if self._source_allows(slot, source, _pair_place(u))]
-        return sorted({names.get(u[0], u[0]) for u in ok})
+        sent, _ = rules.split(users, self._goes(f"webhook_header.{name}", source))
+        return sorted({names.get(u[0], u[0]) for u in sent})
 
     def _held(self, slot: str, source: str) -> bool:
         if slot == "ntfy.token":
             url = self.secret_value("ntfy.url")
-            return url is not None and not self._source_allows(slot, source, binding.encode(binding.url_origin(url)))
-        if slot.startswith("webhook_header."):
-            users = _named_headers(self._document, self.secret_value).get(slot[len("webhook_header."):], [])
-            return any(not self._source_allows(slot, source, _pair_place(u)) for u in users)
-        return False
+            places: List[Any] = [] if url is None else [binding.url_origin(url)]
+        elif slot.startswith("webhook_header."):
+            places = _named_headers(self._document, self.secret_value).get(slot[len("webhook_header."):], [])
+        else:
+            return False
+        return bool(rules.split(places, self._goes(slot, source))[1])
 
     def slots(self, document: Optional[SettingsDocument] = None) -> List[str]:
         """The slots the document uses: ntfy's, each webhook's URL and every header secret it names."""
@@ -531,7 +541,7 @@ class SettingsManager:
         checked = await validate_change(self.validation_context(compare, owner), values, lists, secrets)
         if checked.document is not None:
             self._check_places(checked, values, lists, secrets or {}, targets or {}, compare=compare,
-                               shown=shown)
+                               shown=shown, owner=owner)
         return checked
 
     def slot_tag(self, slot: str, value: Optional[str] = None) -> str:
@@ -543,8 +553,9 @@ class SettingsManager:
 
     def _check_places(self, checked: Validation, values: Mapping[str, Any], lists: Mapping[str, Any],
                       secrets: Mapping[str, Any], targets: Mapping[str, List[str]] = None, *, compare: bool = True,
-                      shown: Mapping[str, str] = None) -> None:
-        """What the change does to where the stored secrets go (pengumon.secret_binding), into `checked`:
+                      shown: Mapping[str, str] = None, owner: bool = False) -> None:
+        """What the change does to where the stored secrets go (pengumon.secret_binding), into `checked`, by the rules
+        of pengumon.secret_rules:
 
         - a device whose driver, URL origin, certificate check or SNMP security changes loses its saved password
           (removed after the commit, its binding marked "enter again"; a warning says so before the save); so does a
@@ -562,177 +573,197 @@ class SettingsManager:
           destination added or re-pointed), a header secret that goes to a webhook it did not go to, a stored header
           secret or ntfy token replaced by another value, and a new link of the alerts or the header
           (notifications.public_url, display.grafana_url)."""
-        document, config = checked.document, checked.config
-        data = self.secrets.data()
-        pending = {slot: value.strip() for slot, value in secrets.items() if isinstance(value, str)}
-
-        def current(slot: str) -> Optional[str]:
-            if slot in checked.confirmed:
-                return self.secret_value(slot)
-            return (pending[slot] or None) if slot in pending else self.secret_value(slot)
-
-        def record(key: str, slot: str, places: List[str]) -> None:
-            binding.merge_updates(checked.secret_updates,
-                                  self.pins.update(key, self.secret_value(slot) or "", places))
-
-        targets = targets or {}
-        stale: List[str] = []  # (shown None: a caller that is no page, such as a test or a tool, is not asked)
-
-        def address_shown(url_slot: str) -> None:
-            """A secret typed (or confirmed) for the address in `url_slot` goes there only when the page showed that
-            address: it was not changed since (by someone else) without being in this save (review 5, R1)."""
-            if url_slot in pending or not compare or shown is None:
-                return
-            if not hmac.compare_digest(str(shown.get(url_slot, "")), self.slot_tag(url_slot)):
-                stale.append(url_slot)
-        stored_hooks = {list_item_id(i): i for i in self._document.lists.get("webhooks") or []}
-        edited = {slot[len("webhook."):-len(".url")] for slot in pending
-                  if slot.startswith("webhook.") and slot.endswith(".url")}
-        if "webhooks" in lists:  # (a webhook this save adds or changes: its submitter chose its headers)
-            edited |= {list_item_id(i) for i in document.lists.get("webhooks") or []
-                       if stored_hooks.get(list_item_id(i)) != i}
-
-        if config is not None and "devices" in lists:
-            sources = CredentialSources(env=self._environ, secrets_dir=self._secrets_dir, store=self.secrets)
-            sources.pins = self._device_pins(sources)
-            live = {d.id: d for d in self.config.devices}
-            for index, cfg in enumerate(config.devices):
-                place = binding.device_place(cfg)
-                where = f"lists.devices[{index}].url"
-                old = live.get(cfg.id)
-                if (old is None or binding.device_place(old) != place) and sources.has_any(cfg.id):
-                    checked.moves.append({"where": where, "message": f"Device {cfg.id} {MOVES_NEED_PASSWORD}"})
-                    held = sources.held_sources(cfg)
-                    if held:
-                        checked.warnings.append({"where": where, "message": (
-                            f"The password of {cfg.id} comes from {held[0]}, which goes only where it was used before: "
-                            "after saving, it is not sent to this address, kind or certificate check until you enter "
-                            "the same password with Set up.")})
-                if binding.stored_device_secret(data, cfg.id) and binding.stored_device_place(data, cfg.id) != place:
-                    self._drop_device_password(checked, cfg.id)
-                    checked.warnings.append({"where": where, "message": (
-                        f"Saving removes the saved password of {cfg.id}: its address, kind or certificate check "
-                        "changed, and a password is only sent where it was entered. Enter it again with Set up.")})
-            kept = {cfg.id for cfg in config.devices}
-            for device_id in sorted(set(live) - kept):  # removed: its passwords keep no place
-                if binding.stored_device_secret(data, device_id):
-                    self._drop_device_password(checked, device_id)
-                for update in sources.forget(device_id):
-                    for path, text in binding.leaves(update):
-                        set_dotted(checked.secret_updates, path, text)
-        for slot, value in pending.items():
-            if (slot == "ntfy.url" or (slot.startswith("webhook.") and slot.endswith(".url"))) and value \
-                    and value != self.secret_value(slot):
-                checked.moves.append({"where": f"secrets.{slot}",
-                                      "message": f"A new alert address {MOVES_NEED_PASSWORD}"})
+        change = _SecretChange(
+            checked=checked, lists=lists, targets=targets or {}, compare=compare, shown=shown, owner=owner,
+            pending={slot: value.strip() for slot, value in secrets.items() if isinstance(value, str)})
+        if checked.config is not None and "devices" in lists:
+            self._check_device_places(checked, checked.config.devices)
+        for slot, value in change.pending.items():
+            if (slot == "ntfy.url" or (slot.startswith("webhook.") and slot.endswith(".url"))) \
+                    and rules.new_destination(value, self.secret_value(slot)):
+                checked.needs_password(f"secrets.{slot}", "A new alert address")
         for key, what in ((PUBLIC_URL_KEY, "A new link in every alert"), (GRAFANA_URL_KEY, "A new link in the header")):
             if key in values and values[key] != self.values().get(key):
-                checked.moves.append({"where": f"values.{key}", "message": f"{what} {MOVES_NEED_PASSWORD}"})
-        if "webhooks" in lists or any(slot.startswith("webhook") for slot in pending):
-            named = _named_headers(document, current)
-            for name, users in named.items():
-                slot = f"webhook_header.{name}"
-                value, source = self._resolve(slot)
-                key = self._source_key(slot, source)
-                chosen = [u for u in users if u[0] in set(targets.get(slot, [])) | edited]
-                if slot in checked.confirmed or (slot in pending and pending[slot]):
-                    for u in chosen:
-                        address_shown(f"webhook.{u[0]}.url")
-                if slot in checked.confirmed and key is not None:  # typed the same as the environment's
-                    on_record = set(self.pins.places(key) or [])
-                    gained = [_pair_place(u) for u in chosen if _pair_place(u) not in on_record]
-                    if gained:
-                        checked.moves.append({"where": f"secrets.{slot}",
-                                              "message": f"A header secret for another webhook {MOVES_NEED_PASSWORD}"})
-                    record(key, slot, [_pair_place(u) for u in users if _pair_place(u) in on_record] + gained)
-                    self._warn_left_out(checked, slot, name, users, chosen, on_record={
-                        tuple(binding.decode(p)) for p in on_record if isinstance(binding.decode(p), list)})
-                    continue
-                if slot in pending:
-                    if pending[slot]:  # typed now: for the webhooks it was typed for, where they point
-                        existing = set(binding.stored_header_users(data, name) or ()) & set(users)
-                        # (compared at a save only: validation answers no guesses of the stored value, review 5 R3)
-                        same = compare and value is not None and source == "secrets_file" and hmac.compare_digest(
-                            value.encode("utf-8"), pending[slot].encode("utf-8"))
-                        pairs = (existing | set(chosen)) if same else set(chosen)
-                        if value is not None and source == "secrets_file" and not same:
-                            checked.moves.append({"where": f"secrets.{slot}",
-                                                  "message": f"Another value for a header secret {MOVES_NEED_PASSWORD}"})
-                        elif pairs - existing:
-                            checked.moves.append({"where": f"secrets.{slot}",
-                                                  "message": f"A header secret for another webhook {MOVES_NEED_PASSWORD}"})
-                        set_dotted(checked.secret_updates, binding.header_path(name), binding.header_users(pairs))
-                        # (worded without knowing whether the value is the same: validation does not compare it)
-                        self._warn_left_out(checked, slot, name, users, list(chosen), on_record=set(),
-                                            kept_if_same=existing - set(chosen))
-                    continue  # (cleared while a webhook names it: refused by the validation)
-                if value is None:
-                    continue  # ("not set": refused by the validation)
-                if source == "secrets_file":
-                    allowed = set(binding.stored_header_users(data, name) or ())
-                    if not all(user in allowed for user in users):
-                        checked.errors.append({"where": f"secrets.{slot}", "message": (
-                            "Enter this header secret again: it was entered for another webhook or address, and is "
-                            "only sent there.")})
-                elif not all(self._source_allows(slot, source, _pair_place(u)) for u in users):
-                    checked.warnings.append({"where": f"secrets.{slot}", "message": (
-                        f"The header secret {name} comes from "
-                        f"{slot_env_var(slot) if source == 'env' else 'a secret file'}, which goes only to the "
-                        "webhooks and addresses it was used at before. To send it to this one too, type the same "
-                        "value in the header's box.")})
-            self._prune_header_places(checked, document, named)
-            removed = {path[1] for path in checked.secret_removals if len(path) == 2 and path[0] == "webhooks"}
-            checked.secret_removals += [binding.header_path(name) for name in sorted(removed)]
-        if "ntfy.token" in checked.confirmed or pending.get("ntfy.token"):
-            address_shown("ntfy.url")
-        if "ntfy.token" in checked.confirmed:
-            key = self._source_key("ntfy.token", self._resolve("ntfy.token")[1])
-            if key is not None:
-                place = binding.encode(binding.url_origin(current("ntfy.url")))
-                if place not in (self.pins.places(key) or []):
-                    checked.moves.append({"where": "secrets.ntfy.token",
-                                          "message": f"The ntfy token for another server {MOVES_NEED_PASSWORD}"})
-                record(key, "ntfy.token", [place])
-        elif "ntfy.token" in pending:
-            stored, stored_source = self._resolve("ntfy.token")
-            if pending["ntfy.token"] and stored is not None and stored_source == "secrets_file" \
-                    and not hmac.compare_digest(stored.encode("utf-8"), pending["ntfy.token"].encode("utf-8")):
-                checked.moves.append({"where": "secrets.ntfy.token",
-                                      "message": f"Another ntfy token {MOVES_NEED_PASSWORD}"})
-            if pending["ntfy.token"]:
-                origin = binding.url_origin(current("ntfy.url"))
-                set_dotted(checked.secret_updates, binding.NTFY_PATH, binding.encode(origin))
-            else:
-                checked.secret_removals.append(binding.NTFY_PATH)
-        elif "ntfy.url" in pending:
-            value, source = self._resolve("ntfy.token")
-            origin = binding.url_origin(current("ntfy.url"))
-            if value is not None and source == "secrets_file":
-                bound, to = binding.stored_ntfy_origin(data)
-                if not bound or to != origin:
-                    checked.secret_removals += [("ntfy", "token"), binding.NTFY_PATH]
-                    checked.slots.add("ntfy.token")
-                    checked.warnings.append({"where": "secrets.ntfy.token", "message": (
-                        "Saving removes the ntfy token: it was entered for another ntfy address, and is only sent "
-                        "there. Enter it again with the new address.")})
-            elif value is not None and origin is not None and not self._source_allows(
-                    "ntfy.token", source, binding.encode(origin)):
-                checked.warnings.append({"where": "secrets.ntfy.token", "message": (
-                    f"The ntfy token comes from {slot_env_var('ntfy.token')}, which goes only to the ntfy servers it was "
-                    "used at before. To send it to the new address, type the same token in its box.")})
-        if stale:
-            checked.errors += [{"where": f"secrets.{slot}", "message": STALE_ADDRESS} for slot in sorted(set(stale))]
+                checked.needs_password(f"values.{key}", what)
+        if "webhooks" in lists or any(slot.startswith("webhook") for slot in change.pending):
+            self._check_header_places(change)
+        self._check_token_place(change)
+        if change.stale:
+            checked.errors += [{"where": f"secrets.{slot}", "message": STALE_ADDRESS} for slot in sorted(change.stale)]
             checked.status, checked.detail = 409, STALE_ADDRESS
-        checked.summary = describe(self._document, document, checked.slots)
+        checked.summary = describe(self._document, checked.document, checked.slots)
 
-    def _warn_left_out(self, checked: Validation, slot: str, name: str, users, chosen, on_record,
-                       kept_if_same=frozenset()) -> None:
+    def _value_after(self, change: "_SecretChange", slot: str) -> Optional[str]:
+        """A slot's value as the save leaves it."""
+        if slot in change.pending and slot not in change.checked.confirmed:
+            return change.pending[slot] or None
+        return self.secret_value(slot)
+
+    def _same_as_saved(self, change: "_SecretChange", slot: str, value: str) -> bool:
+        """Whether the value typed for a saved header secret or ntfy token is the one saved now (`value`). Only a save
+        compares them: validation answers no guesses (review 5, R3). With a password set, another value is a guess until
+        the current password comes with the save (`guessed`: `_apply` counts it), and after too many nothing is compared
+        and the save is refused, right or wrong, until the current password does."""
+        if not change.compare:
+            return False
+        key = binding.saved_key(slot)
+        if self._token_set() and not change.owner and binding.CONFIRM_GUARD.locked(key):
+            change.checked.refuse_locked(slot, True)
+            return False
+        if rules.same_value(change.pending[slot], value):
+            return True
+        change.checked.guessed.add(key)
+        return False
+
+    def _address_shown(self, change: "_SecretChange", url_slot: str) -> None:
+        """A secret typed (or confirmed) for the address in `url_slot` goes there only when the page showed that
+        address: it was not changed since (by someone else) without being in this save (review 5, R1). `shown` None: a
+        caller that is no page, such as a test or a tool, is not asked."""
+        if url_slot in change.pending or not change.compare or change.shown is None:
+            return
+        if not hmac.compare_digest(str(change.shown.get(url_slot, "")), self.slot_tag(url_slot)):
+            change.stale.add(url_slot)
+
+    def _record_places(self, checked: Validation, key: str, slot: str, places: List[Any]) -> None:
+        binding.merge_updates(checked.secret_updates, self.pins.update(
+            key, self.secret_value(slot) or "", [binding.encode(place) for place in places]))
+
+    def _check_device_places(self, checked: Validation, devices) -> None:
+        data = self.secrets.data()
+        sources = CredentialSources(env=self._environ, secrets_dir=self._secrets_dir, store=self.secrets)
+        sources.pins = self._device_pins(sources)
+        live = {d.id: d for d in self.config.devices}
+        for index, cfg in enumerate(devices):
+            place = binding.device_place(cfg)
+            where = f"lists.devices[{index}].url"
+            before = binding.device_place(live[cfg.id]) if cfg.id in live else None
+            if rules.device_moved(before, place, sources.has_any(cfg.id)):
+                checked.needs_password(where, f"Device {cfg.id}")
+                held = sources.held_sources(cfg)
+                if held:
+                    checked.warnings.append({"where": where, "message": (
+                        f"The password of {cfg.id} comes from {held[0]}, which goes only where it was used before: "
+                        "after saving, it is not sent to this address, kind or certificate check until you enter "
+                        "the same password with Set up.")})
+            if rules.device_password_removed(place, binding.stored_device_place(data, cfg.id),
+                                             binding.stored_device_secret(data, cfg.id)):
+                self._drop_device_password(checked, cfg.id)
+                checked.warnings.append({"where": where, "message": (
+                    f"Saving removes the saved password of {cfg.id}: its address, kind or certificate check "
+                    "changed, and a password is only sent where it was entered. Enter it again with Set up.")})
+        for device_id in sorted(set(live) - {cfg.id for cfg in devices}):  # removed: its passwords keep no place
+            if binding.stored_device_secret(data, device_id):
+                self._drop_device_password(checked, device_id)
+            for update in sources.forget(device_id):
+                for path, text in binding.leaves(update):
+                    set_dotted(checked.secret_updates, path, text)
+
+    def _edited_webhooks(self, change: "_SecretChange") -> Set[str]:
+        """The webhooks this save adds, changes or points elsewhere: its submitter chose their headers."""
+        edited = {slot[len("webhook."):-len(".url")] for slot in change.pending
+                  if slot.startswith("webhook.") and slot.endswith(".url")}
+        if "webhooks" in change.lists:
+            before = {list_item_id(i): i for i in self._document.lists.get("webhooks") or []}
+            edited |= {list_item_id(i) for i in change.checked.document.lists.get("webhooks") or []
+                       if before.get(list_item_id(i)) != i}
+        return edited
+
+    def _check_header_places(self, change: "_SecretChange") -> None:
+        checked = change.checked
+        edited = self._edited_webhooks(change)
+        named = _named_headers(checked.document, lambda slot: self._value_after(change, slot))
+        sharing: Dict[str, List[Any]] = {}  # {record key: its users}: two names can read one variable ("a-b", "a_b")
+        for name, users in named.items():
+            slot = f"webhook_header.{name}"
+            key = self._source_key(slot, self._resolve(slot)[1])
+            if key is not None:
+                sharing.setdefault(key, []).extend(users)
+        records = {key: self.pins.places(key) or [] for key in sharing}  # (as this save leaves them, name by name)
+        for name, users in named.items():
+            slot = f"webhook_header.{name}"
+            value, source = self._resolve(slot)
+            key = self._source_key(slot, source)
+            chosen = rules.typed_for(users, change.targets.get(slot, []), edited)
+            if slot in checked.confirmed or change.pending.get(slot):
+                for user in chosen:
+                    self._address_shown(change, f"webhook.{user[0]}.url")
+            if slot in checked.confirmed and key is not None:  # typed the same as the environment's
+                decision = rules.header_confirmed(users, chosen, sharing[key],
+                                                  [u for u in sharing[key] if _pair_place(u) in records[key]])
+                records[key] = [_pair_place(u) for u in decision.places]
+                self._record_places(checked, key, slot, decision.places)
+            elif change.pending.get(slot):  # typed now: for the webhooks it was typed for, where they point
+                saved = value is not None and source == rules.SAVED
+                same = saved and self._same_as_saved(change, slot, value)
+                decision = rules.header_typed(users, chosen, self._saved_places(slot), saved=saved, same=same)
+                set_dotted(checked.secret_updates, binding.header_path(name), binding.header_users(decision.places))
+            else:
+                if slot not in change.pending and value is not None:  # (cleared or not set: refused by the validation)
+                    self._check_untyped_header(checked, slot, name, users, source)
+                continue
+            if decision.password:
+                what = ("Another value for a header secret" if decision.password == rules.ANOTHER_VALUE else
+                        "A header secret for another webhook")
+                checked.needs_password(f"secrets.{slot}", what)
+            self._warn_left_out(checked, slot, name, decision)
+        self._prune_header_places(checked, named)
+        removed = {path[1] for path in checked.secret_removals if len(path) == 2 and path[0] == "webhooks"}
+        checked.secret_removals += [binding.header_path(name) for name in sorted(removed)]
+
+    def _check_untyped_header(self, checked: Validation, slot: str, name: str, users, source: Optional[str]) -> None:
+        outcome = rules.not_typed(users, source, self._goes(slot, source))
+        if outcome == rules.ENTER_AGAIN:
+            checked.errors.append({"where": f"secrets.{slot}", "message": (
+                "Enter this header secret again: it was entered for another webhook or address, and is "
+                "only sent there.")})
+        elif outcome == rules.HOLD:
+            checked.warnings.append({"where": f"secrets.{slot}", "message": (
+                f"The header secret {name} comes from "
+                f"{slot_env_var(slot) if source == 'env' else 'a secret file'}, which goes only to the "
+                "webhooks and addresses it was used at before. To send it to this one too, type the same "
+                "value in the header's box.")})
+
+    def _check_token_place(self, change: "_SecretChange") -> None:
+        checked, slot = change.checked, "ntfy.token"
+        value, source = self._resolve(slot)
+        origin = binding.url_origin(self._value_after(change, "ntfy.url"))
+        if slot in checked.confirmed or change.pending.get(slot):
+            self._address_shown(change, "ntfy.url")
+        if slot in checked.confirmed:
+            key = self._source_key(slot, source)
+            if key is not None:
+                decision = rules.token_confirmed(binding.encode(origin), self.pins.places(key))
+                if decision.password:
+                    checked.needs_password(f"secrets.{slot}", "The ntfy token for another server")
+                self._record_places(checked, key, slot, [origin])
+        elif change.pending.get(slot):
+            saved = value is not None and source == rules.SAVED
+            decision = rules.token_typed(origin, saved=saved, same=saved and self._same_as_saved(change, slot, value))
+            if decision.password:
+                checked.needs_password(f"secrets.{slot}", "Another ntfy token")
+            set_dotted(checked.secret_updates, binding.NTFY_PATH, binding.encode(decision.places[0]))
+        elif slot in change.pending:  # cleared
+            checked.secret_removals.append(binding.NTFY_PATH)
+        elif "ntfy.url" in change.pending and value is not None:
+            places = [] if origin is None and source != rules.SAVED else [origin]  # (no address: nothing to hold it from)
+            outcome = rules.not_typed(places, source, self._goes(slot, source))
+            if outcome == rules.ENTER_AGAIN:
+                checked.secret_removals += [("ntfy", "token"), binding.NTFY_PATH]
+                checked.slots.add(slot)
+                checked.warnings.append({"where": f"secrets.{slot}", "message": (
+                    "Saving removes the ntfy token: it was entered for another ntfy address, and is only sent "
+                    "there. Enter it again with the new address.")})
+            elif outcome == rules.HOLD:
+                checked.warnings.append({"where": f"secrets.{slot}", "message": (
+                    f"The ntfy token comes from {slot_env_var(slot)}, which goes only to the ntfy servers it was "
+                    "used at before. To send it to the new address, type the same token in its box.")})
+
+    def _warn_left_out(self, checked: Validation, slot: str, name: str, decision: rules.Decision) -> None:
         """A warning naming the webhooks that name a header secret but will not get it after this save (those in
-        `kept_if_same` keep it only if the value typed is the one stored now: said so, never checked here)."""
+        `if_same` keep it only if the value typed is the one stored now: said so, whether or not it is)."""
         names = {list_item_id(i): (i.get("name") or list_item_id(i)) for i in checked.document.lists.get("webhooks") or []}
-        maybe = sorted({names.get(u[0], u[0]) for u in users if u in set(kept_if_same)})
-        left = sorted({names.get(u[0], u[0]) for u in users if u not in set(chosen) and tuple(u) not in on_record
-                       and u not in set(kept_if_same)})
+        maybe = sorted({names.get(u[0], u[0]) for u in decision.if_same})
+        left = sorted({names.get(u[0], u[0]) for u in decision.left_out})
         if left:
             checked.warnings.append({"where": f"secrets.{slot}", "message": (
                 f"The header secret {name} goes only to the webhooks it was typed for: {', '.join(left)} "
@@ -754,11 +785,12 @@ class SettingsManager:
         fp, salt = stored_device_fingerprint(self.secrets, device_id)
         binding.merge_updates(checked.secret_updates, salt)
         last = binding.stored_device_place(self.secrets.data(), device_id)
-        mark = binding.enter_again(fp, binding.place_origin(last) or binding.enter_again_origin(last))
+        origin = binding.enter_again_origin(last) if binding.is_enter_again(last) else binding.place_origin(last)
+        mark = binding.enter_again(fp, origin)
         set_dotted(checked.secret_updates, binding.device_path(device_id), mark)
         checked.secret_removals += [("devices", device_id, "password"), ("devices", device_id, "privacy_password")]
 
-    def _prune_header_places(self, checked: Validation, document: SettingsDocument,
+    def _prune_header_places(self, checked: Validation,
                              named: Mapping[str, List[Tuple[str, Optional[str]]]]) -> None:
         """A webhook that is gone (or no longer names a header secret) leaves no place behind in its binding, nor in
         the record of an environment's or a secret file's header secret."""
@@ -848,7 +880,13 @@ class SettingsManager:
                 raise SettingsInvalid(checked.errors, checked.status,
                                       checked.detail or "The settings were not saved: fix the marked values")
             if checked.moves and confirm is not None:
-                why = await confirm()
+                why: Optional[str] = "not answered"
+                try:
+                    why = await confirm()
+                finally:  # (also when it raises: homeguard's 429 for too many wrong current passwords)
+                    if why is not None:  # refused because it may not replace a saved secret: a wrong guess of it
+                        for key in sorted(checked.guessed):
+                            binding.CONFIRM_GUARD.wrong(key, _log)
                 if why is not None:
                     raise SettingsInvalid([{"where": "current_password", "message": why}], 403, why)
             touched_values = [k for k in values]
@@ -879,6 +917,8 @@ class SettingsManager:
                 if written:
                     self._restore_secrets(written)
                 raise
+            for key in checked.guessed:  # saved with the current password, or none is set: another value is stored now
+                binding.CONFIRM_GUARD.forget(key)
             if checked.secret_removals:
                 try:
                     self.secrets.change({}, checked.secret_removals)
@@ -963,18 +1003,23 @@ class SettingsManager:
     async def import_yaml(self, text: str) -> Dict[str, Any]:
         """An export (or a whole config.yaml) read into a draft {values, lists, notes}. Nothing is applied and no
         secret comes in. Raises ValueError with a plain message."""
-        try:
-            raw = yamlsafe.load_plain(text, "settings file")
-            if not isinstance(raw, dict):
-                raise ValueError("A settings file is a YAML mapping (as Export writes it)")
-            problem = export_format_problem(raw)
-            if problem:
-                raise ValueError(problem)
-        except ValueError:
-            settings_imports.add(1, {"outcome": "invalid"})
-            raise
-        settings_imports.add(1, {"outcome": "ok"})
-        result = await asyncio.to_thread(read_settings, raw, hop_ids=await self._hop_ids())
+        hop_ids = await self._hop_ids()
+
+        def read() -> Any:
+            try:
+                raw = yamlsafe.load_plain(text, "settings file")
+                if not isinstance(raw, dict):
+                    raise ValueError("A settings file is a YAML mapping (as Export writes it)")
+                problem = export_format_problem(raw)
+                if problem:
+                    raise ValueError(problem)
+            except ValueError:
+                settings_imports.add(1, {"outcome": "invalid"})
+                raise
+            settings_imports.add(1, {"outcome": "ok"})
+            return read_settings(raw, hop_ids=hop_ids)
+
+        result = await yamlsafe.read_one_at_a_time(read)  # in a thread: parsing a full size file takes seconds
         return draft_from_import(result, self.env_overrides())
 
 

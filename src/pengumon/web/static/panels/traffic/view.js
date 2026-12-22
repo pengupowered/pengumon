@@ -169,7 +169,9 @@ function deviceRow(r) {
   return b;
 }
 
+let partsOpen = false; // "Other / encrypted" stays open while the list is drawn again
 export function appRow(r) {
+  if (r.parts) return otherApps(r);
   const li = el('div', `trf-row app${r.muted ? ' rest' : ''}`);
   if (r.title) li.title = r.title;
   li.append(mark(el('b', 'trf-name', r.name), 'name'));
@@ -177,6 +179,24 @@ export function appRow(r) {
   figs.append(mark(el('b', 'trf-down', r.down), 'down'), mark(el('span', 'trf-up', `${r.up} up`), 'up'));
   li.append(figs, bar(r.pct));
   return li;
+}
+
+// The row with parts: <details>, so it opens by keyboard and says whether it is open.
+function otherApps(r) {
+  const box = el('details', 'trf-other');
+  box.open = partsOpen;
+  box.addEventListener('toggle', () => { partsOpen = box.open; });
+  const head = el('summary');
+  head.append(appRow({ ...r, parts: null, title: null }));
+  head.title = r.title;
+  const lines = el('ul', 'trf-parts');
+  r.parts.forEach((p) => {
+    const li = el('li');
+    li.append(el('span', null, p.name), el('span', 'trf-up', `${p.down} down · ${p.up} up`));
+    lines.append(li);
+  });
+  box.append(head, lines);
+  return box;
 }
 
 // A titled list of rows (the devices, the apps).

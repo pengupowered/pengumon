@@ -46,6 +46,8 @@ _KNOWN_ROLE = {"local": "Router", "gateway": "Gateway", "isp": "ISP hop", "publi
                "custom": "Other hop"}
 _TOKEN = re.compile(r"(\{(?:hop|role):[^{}]*\}|" + _ROLE_KEY + ")")
 _ALNUM = re.compile(r"[A-Za-z0-9]+")
+# a value that is a MAC address, in any of its written forms
+_MAC_VALUE = re.compile(r"[0-9a-f]{2}(?:[:\-_]?[0-9a-f]{2}){5}|[0-9a-f]{4}(?:\.[0-9a-f]{4}){2}", re.I)
 
 
 # Not ip.is_private: that also covers the documentation ranges (192.0.2.0/24, 198.51.100.0/24) the tests use for the
@@ -86,16 +88,37 @@ def module_role_word(key: str) -> str:
     return f"{word} {n}".strip()
 
 
+def _separators(value: str, tokens: List[str]) -> Tuple[List[str], str]:
+    """(the runs to find, what may stand between two of them). A name may be spelled with any separators, or none. A
+    number may not: "[\\W_]*" read the table cells "0.11 % | 11.3 ms" as 1.1.1.1. So an address is matched with the
+    separators addresses are written with:
+    - MAC: ".", ":", "-", "_" or none, between byte pairs (which covers Cisco's groups of four and bare hex; twelve
+      digits that are this very MAC are no ordinary figure);
+    - IPv6: one or two of ".", ":", "-", "_" ("::"); every ":" spelling is also compared as a parsed address
+      (_Sweep);
+    - IPv4, and any other value of digits only: exactly one of ".", "-", "_". Never none: 1.1.1.1 would be 1111,
+      8.8.8.8 the port 8888, and nobody writes an address that way."""
+    joined = "".join(tokens)
+    if _MAC_VALUE.fullmatch(value.strip().strip("()[]")):
+        return [joined[i:i + 2] for i in range(0, 12, 2)], r"[.:\-_]?"
+    if _ip6(value) is not None:
+        return tokens, r"[.:\-_]{1,2}"
+    if joined.isdigit():
+        return tokens, r"[.\-_]"
+    return tokens, r"[\W_]*"
+
+
 def _flex(value: str) -> Optional[str]:
-    """A regex for the value in any spelling: case-insensitive, any (or no) separators between its letter and digit
-    runs, not inside a longer word. None: too short to sweep without eating ordinary words."""
+    """A regex for the value in any spelling: case-insensitive, its letter and digit runs with the separators that
+    spelling allows (_separators), not inside a longer word. None: too short to sweep without eating ordinary words."""
     tokens = _ALNUM.findall(value)
     if sum(map(len, tokens)) < 3:
         return None
     # a value in brackets ("Mesh (192.168.88.1)") takes its brackets along, or they are left behind as debris
     lead = r"(?:[(\[]\s*)?" if value.lstrip()[:1] in "([" else ""
     trail = r"(?:\s*[)\]])?" if value.rstrip()[-1:] in ")]" else ""
-    return (r"(?<![A-Za-z0-9])" + lead + r"[\W_]*".join(re.escape(t) for t in tokens) + r"(?![A-Za-z0-9])"
+    runs, between = _separators(value, tokens)
+    return (r"(?<![A-Za-z0-9])" + lead + between.join(re.escape(t) for t in runs) + r"(?![A-Za-z0-9])"
             + trail)
 
 

@@ -26,7 +26,7 @@ import { clearSearch, initSearch } from './search.js';
 import { S, changeCount, clearDraft, setValue } from './store.js';
 import { fetchVersions } from './versions.js';
 import { askConfirm, confirmYes, hideConfirm, keepEditing } from './confirm.js';
-import { fetchState, getJson, gotoSection, renderAll, syncAccess, updateChrome } from './render.js';
+import { fetchState, getJson, gotoSection, openFolds, renderAll, syncAccess, updateChrome } from './render.js';
 import { forgetPins, hideCurrentPrompt, movedAfterSave, save } from './save.js';
 import { canEdit } from '../../js/view-only.js';
 import { importFile, loadVersion, toggleExport, toggleVersions } from './transfer.js';
@@ -113,8 +113,7 @@ function jumpToRow(key) {
   clearSearch(); // the row may have been filtered out
   const row = document.querySelector(`.set-row[data-key="${CSS.escape(key)}"]`);
   if (!row) return;
-  const adv = row.closest('details');
-  if (adv) adv.open = true;
+  openFolds(row);
   row.scrollIntoView({ block: 'center' });
   row.classList.add('flash');
   setTimeout(() => row.classList.remove('flash'), 1200);
@@ -129,9 +128,7 @@ function firstProblem() {
   const box = p.list && document.querySelector(`[data-box="${p.list}"]`);
   if (!box) return;
   const card = (p.id !== undefined ? [...box.querySelectorAll('[data-id]')].find((c) => c.dataset.id === p.id) : null) || box.querySelector(`[data-i="${p.i}"]`) || box.querySelector('.bad, .invalid') || box;
-  const adv = card.closest('details.set-adv');
-  if (adv) adv.open = true;
-  if (card.tagName === 'DETAILS') card.open = true;
+  openFolds(card);
   // the card's top, then the field at fault if it is further down: centering the whole card put the top of a card taller
   // than half the dialog, and with it the problem, above the visible part
   card.scrollIntoView({ block: 'start' });

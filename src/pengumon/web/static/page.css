@@ -13,6 +13,7 @@ body[data-status="warn"] { --gst: var(--warn); }
 body[data-status="crit"] { --gst: var(--crit); }
 body[data-status="busy"] { --gst: var(--busy); }
 body[data-status="unknown"] { --gst: var(--unknown); }
+body[data-status="minor"] { --gst: var(--accent); }
 
 /* ---------- Page grid: 12 columns, panels size s/m/l = 4/8/12 ---------- */
 .page {

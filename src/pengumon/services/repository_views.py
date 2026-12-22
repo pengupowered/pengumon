@@ -7,8 +7,15 @@ repeated here: db/ has them."""
 from typing import Any, Protocol
 
 
+class CertificatesRepository(Protocol):
+    """The repository as `services/certificates.py` uses it."""
+
+    async def get_meta(self, key: Any) -> Any: ...
+    async def set_meta(self, key: Any, value: Any) -> Any: ...
+
+
 class CheckerRepository(Protocol):
-    """The repository as `services/checker.py` uses it."""
+    """The repository as `services/checker.py` uses it (which hands it to services/certificates.py)."""
 
     async def create_incident(self, incident: Any) -> Any: ...
     async def get_incident_by_id(self, incident_id: Any) -> Any: ...

@@ -53,6 +53,7 @@ KIND_OF_TABLE: Dict[str, str] = {
     "traffic_hourly": "traffic", "traffic_apps": "traffic", "speed_tests": "speedtest", "device_events": "speedtest",
     "incidents": "incident", "incident_evidence": "incident", "incident_evidence_probes": "incident",
     "incident_evidence_readings": "incident", "latency_spikes": "incident",
+    "brief_losses": "incident",
     # everything else: the probe path, the settings store, names, bookkeeping
     "targets": "other", "custom_targets": "other", "path_targets": "other", "path_versions": "other",
     "path_events": "other", "meta": "other", "settings_values": "other", "settings_items": "other",
@@ -66,7 +67,7 @@ TIME_COLUMN: Dict[str, Tuple[str, int]] = {
     "mesh_samples": ("ts", 1), "mesh_rollup_15m": ("quarter", 900), "line_samples": ("ts", 1),
     "traffic_hourly": ("hour", 1), "traffic_apps": ("window_end", 1), "traffic_app_hours": ("window_end", 1),
     "speed_tests": ("ts", 1), "device_events": ("ts", 1), "incidents": ("start_time", 1),
-    "latency_spikes": ("start_time", 1),
+    "latency_spikes": ("start_time", 1), "brief_losses": ("start_time", 1),
 }
 
 # how long each full-detail table is kept (repository attribute; None: a constant number of days)

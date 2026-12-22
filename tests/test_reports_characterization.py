@@ -91,7 +91,9 @@ class FakeRepository:
     """The repository methods build_dossier and build_report call, and the line history's (the modem's stored
     readings, pengumon.lines.docsis.DocsisHistory), returning fixed data: one object, so `calls` keeps their order."""
 
-    def __init__(self, incidents=(), hop_stats=(), snapshot=None, window_snaps=(), daily=(), hourly=(), spikes=()):
+    def __init__(self, incidents=(), hop_stats=(), snapshot=None, window_snaps=(), daily=(), hourly=(), spikes=(),
+                 outage_stats=()):
+        self.outage_stats = list(outage_stats)  # what get_hop_stats answers for the minutes of an outage
         self.incidents, self.hop_stats, self.snapshot = list(incidents), list(hop_stats), snapshot
         self.window_snaps = list(window_snaps)
         self.daily, self.hourly = list(daily), list(hourly)
@@ -102,9 +104,16 @@ class FakeRepository:
         self.calls.append(["get_incidents_since", start_time])
         return [dict(r) for r in self.incidents]
 
-    async def get_hop_stats(self, start_time):
-        self.calls.append(["get_hop_stats", start_time])
-        return [dict(h) for h in self.hop_stats]
+    async def get_incidents_touching(self, since):
+        self.calls.append(["get_incidents_touching", since])
+        return [dict(r) for r in self.incidents if not r["expected"]]
+
+    async def get_hop_stats(self, start_time, end_time=None):
+        if end_time is None:
+            self.calls.append(["get_hop_stats", start_time])
+            return [dict(h) for h in self.hop_stats]
+        self.calls.append(["get_hop_stats", start_time, end_time])
+        return [dict(h) for h in self.outage_stats]
 
     async def get_latest_docsis_snapshot(self):
         self.calls.append(["get_latest_docsis_snapshot"])
@@ -336,6 +345,18 @@ def zero_hours_and_everything_missing():
     return cfg(targets=[], dns=[]), FakeRepository(), 0
 
 
+@scenario
+def outages_at_the_provider_and_at_home():
+    """The window's average hides both outages; the loss in the provider's outage minutes is what the text goes by, and
+    the router's own outage is counted but not put to the provider."""
+    def row(i, cause, ago, seconds):
+        return {**incident_row(cause, seconds), "id": i, "start_time": NOW - ago, "end_time": NOW - ago + seconds,
+                "severity": "critical"}
+    rows = [row(1, "access_line_drop", 7200, 470.0), row(2, "local_wifi_mesh_drop", 3600, 90.0)]
+    return cfg(), FakeRepository(incidents=rows, hop_stats=hops(isp=0.05, cloudflare=0.05),
+                                 outage_stats=hops(isp=50.0, cloudflare=50.0, dns_google=50.0)), 168
+
+
 # --- recording ---------------------------------------------------------------------------------------------
 
 def jsonable(value):
@@ -374,6 +395,10 @@ async def build_golden(monkeypatch) -> dict:
     golden = {name: await run_dossier(name) for name in SCENARIOS}
     monkeypatch.setattr(reliability, "daily_availability", lambda repo, *a, **k: repo.daily_availability(*a, **k))
     monkeypatch.setattr(reliability, "hourly_loss", lambda repo, *a, **k: repo.hourly_loss(*a, **k))
+    async def calls(*args, **kwargs):  # the call figure has its own tests (test_call_quality.py)
+        return {"good_pct": None}
+
+    monkeypatch.setattr(reliability, "call_quality", calls)
     golden["build_report"] = await run_report()
     return golden
 

@@ -56,7 +56,8 @@ def proc_stat_cpu(text: str) -> CpuCounters:
     everything but idle and iowait; guest time is already counted in user, so only the first eight fields add up."""
     for line in text.splitlines()[:1]:
         fields = line.split()
-        if len(fields) < 5 or fields[0] != "cpu" or not all(f.isdigit() for f in fields[1:9]):
+        if len(fields) < 5 or fields[0] != "cpu" or not all(
+                f.isascii() and f.isdigit() and len(f) <= 20 for f in fields[1:9]):
             return {}
         numbers = [int(f) for f in fields[1:9]]
         total = sum(numbers)

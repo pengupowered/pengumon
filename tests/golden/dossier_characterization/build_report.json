@@ -23,12 +23,18 @@
   "window_end",
   "availability",
   "incidents",
+  "calls",
   "loss_by_hour",
   "worst_hours",
-  "latency_spikes"
+  "latency_spikes",
+  "brief_losses"
  ],
  "payload": {
   "availability": {
+   "brief_losses": [
+    0,
+    0
+   ],
    "days": [
     "2025-10-07",
     "2025-10-08"
@@ -84,6 +90,16 @@
     false
    ]
   },
+  "brief_losses": {
+   "by_stage": [],
+   "count": 0,
+   "during_burst": 0,
+   "incident_after_seconds": 15.0,
+   "total_seconds": 0.0
+  },
+  "calls": {
+   "good_pct": null
+  },
   "days": 3,
   "generated_at": 1760000000.0,
   "incidents": {
@@ -106,6 +122,7 @@
    ],
    "count": 4,
    "excluded_expected": 1,
+   "excluded_minor": 0,
    "minutes": 68.0,
    "outages": {
     "count": 1,

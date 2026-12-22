@@ -8,8 +8,8 @@ are size limited; the websocket checks Host, Origin and the password. Responses 
 `'self'` only, no inline scripts). `data/secrets.json` is written atomically with mode 0600, through a new temp file of its
 own (a random name, created with `O_EXCL` and `O_NOFOLLOW`: a file or link planted next to it is never written through).
 A stored password or token is only sent where it was entered ([below](#stored-secrets-go-only-where-they-were-entered)). The traceroute, credential,
-router-traffic, report, incident dossier (20 a minute, one built at a time), incident inspector (60 a minute) and backup
-(2 in 10 minutes) endpoints are rate limited (a report answer already built this minute is free; at most two are
+router-traffic, report, incident dossier (20 a minute, one built at a time) and its CSV (20 a minute), incident inspector (60 a minute) and backup
+(2 in 10 minutes) and router history (120 a minute) endpoints are rate limited (a report answer already built this minute is free; at most two are
 built at once), and a dashboard's request to resend the whole live state is served to that connection alone, at most
 once every 2 s. No external program is started for probing: ping and traceroute are sent by the
 app itself, to IPv4 or IPv6 addresses, after the host is validated.
@@ -145,12 +145,46 @@ Everything that answers Pengumon is untrusted, a device on your network included
   exchange (the connect timeout plus three read timeouts: a server that sends a byte just inside each timeout cannot hold
   a poll for ever). No compression is asked for, and an answer is never decoded past its limit. The parsers of these
   texts (the Xfinity status page, the page titles discovery reads, the redaction rules) take time in proportion to the
-  text, not its square.
+  text, not its square. A reply's text is read as UTF-8 unless its `Content-Type` names ASCII, Latin-1 or a Windows-125x charset:
+  the sender never picks another codec (some take time in proportion to the square of the size).
 * **Redirects.** A webhook follows at most 3, within its own host, and never from `https` to plain `http`; the
   Xfinity driver follows only on the configured host and never from `https` to `http`; the path's HTTP probes and the
   speed test follow none ([webhooks.md](webhooks.md), [devices.md](devices.md)).
-* **The live connection.** At most 64 dashboards at once (one more is closed with code 1013), and a frame a page sends
-  can be at most 4096 bytes.
+* **Connections.** Limits that apply before anything else, the sign-in included, so that nobody who reaches the port can
+  fill the memory with requests they never finish or answers they never read:
+  * 256 open connections, 16 of them kept for this computer itself, so that a local check of `/api/health` gets in, and 64
+    from one address. One more is answered 503 or closed. A browser uses up to 6, and one for each open dashboard.
+  * 15 seconds to finish the headers (and before that the TLS handshake), at most 100 headers and 32 KB of them (more is
+    answered 431). A body may not pause for more than 15 seconds, and after its first 15 must have come at 4 KiB a second on
+    average. A request that is too slow is answered 408. A client that sends `Expect: 100-continue` and is kept waiting by
+    Pengumon for 15 seconds gets the 408 too; no route keeps it waiting.
+  * An answer may take as long as it needs while the client takes some of it. One of which the client takes nothing for 60
+    seconds is cut. A live connection has no such limit of its own (a page that does not take a message in 2 seconds is
+    dropped anyway).
+  * 16 MiB held for requests not answered yet, 4 MiB from one address (more only when `PENGUMON_MAX_BODY_BYTES` is above
+    2 MiB: twice that limit for one address, eight times in all, so raise the container's memory with it). The first
+    16 KiB of each connection are not counted, so other requests go on.
+  * 96 MiB held for large answers (over 64 KiB) not taken yet, 48 MiB for one address, counted as they are sent (compressed
+    for a client that accepts gzip, as browsers do). One more is answered 503. A backup already under way is not dropped:
+    it waits for room.
+  * The answers that can be megabytes (`/api/history`, a device's history and channel history, the incidents, one
+    incident's details, the outages) are built four at a time; the others wait, and are not refused. Once an answer is
+    built and compressed, only what is sent is kept, so a client that does not read holds up nobody.
+  * What counts as one address: an IPv4 address, or a whole IPv6 /64. When Pengumon listens on IPv6, all devices of a
+    home are usually in one /64 and share its limits. The limits for one address do not apply to this computer itself,
+    nor to a reverse proxy named in `PENGUMON_TRUSTED_PROXIES`. **Name yours**: otherwise all who use it
+    share its 16 live connections and, when it runs on another computer, its 64 connections.
+
+  In a test with every limit reached at once, this took at most about 200 MB on top of Pengumon's own use, inside the
+  container's 512 MB. The memory Pengumon needs while it works out answers is not part of that. With the real app and a
+  database of 380 MB, 230 connections that each asked for a month of `/api/history` and read nothing took Pengumon from
+  100 MB to 280 MB with gzip and 350 MB without in the half minute measured (55 were built by then). Others who ask for such an answer meanwhile wait in the same queue.
+
+  What was refused is one log line a minute at most, with the counts ("Connections refused or closed by the connection
+  limits"), and the metric `pengumon_http_connections_refused_total`.
+* **The live connection.** At most 64 dashboards at once, 16 of them from one address (this
+  computer included; behind a proxy named in `PENGUMON_TRUSTED_PROXIES`, from one of its clients); one more is closed with
+  code 1013. A frame a page sends can be at most 4096 bytes.
 * **The container.** The compose files drop every capability but `NET_RAW`, limit memory to 512 MB and processes to 256,
   and run with a read-only root file system. The image carries the raw-socket capability but not the tool that sets it
   (`libcap2-bin` is installed and removed again in the build).
@@ -245,6 +279,10 @@ to it (`bound`):
   After a Save, the page keeps the tags that Save left, not those of the page's next read: an address changed by
   someone else right after your Save makes the page say so, drop a secret you typed and show Alerts. Viewers and the
   read token get no tags, nor where a secret was last sent.
+* **Another value for a saved header secret or ntfy token** is a guess of it when a password is set and the current one does
+  not come with the Save: it is refused and counted the same way. After 5 within an hour a Save that types that secret is
+  refused, whether the value is right or wrong, until the current password comes with it. Once the secret has been
+  replaced with it, the count starts again.
 * Validation (the page's checks while you type) never compares a typed secret with the one stored or set where
   Pengumon is started; only the Save does, so it answers no guesses.
 
@@ -389,6 +427,9 @@ upgrade, a copied cookie included, work again: change the password after such a 
 - Endpoint rate limits (and the sign-in limit) count an IPv4 client by its address and an IPv6 client by its /64.
 - The channel history route is limited to 60 requests a minute and 1,000 buckets or 7 days of raw readings an answer
   ([API](api.md)).
+- The router history route is limited to 120 requests a minute. Its raw answers are large and are held until the client
+  has read them, so at most four ranges over 3 hours are built or sent at once, and an answer not read within a minute
+  is dropped.
 - The compose files drop every capability but `NET_RAW`, set `no-new-privileges` and keep the root filesystem read-only.
   The image's Python carries `cap_net_raw` as a file capability for the raw ICMP socket; that still applies under
   `no-new-privileges` because `NET_RAW` is in the container's own capability set. Measured on rootless Podman, with and

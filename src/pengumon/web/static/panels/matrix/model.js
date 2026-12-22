@@ -11,6 +11,7 @@ import { has, latestMs } from '../../js/values.js';
 import { STATUS } from '../../js/dom.js';
 import { targetList } from '../../js/targets.js';
 import { quietTargets, shortLabels } from '../../js/path.js';
+import { mountFold, showSummary } from './fold.js';
 import standard from './view.js';
 
 let card = null;
@@ -25,7 +26,7 @@ const nameSaysAddress = (name, address) => !address || (name || '').includes(add
 
 const r2 = (v) => (has(v) ? +Number(v).toFixed(2) : v); // the server sends raw floats
 
-// The view model: { rows: [row...] } (a row: id, label, name, addr, sayAddr, labelTitle, subTitle, loss {level, text,
+// The view model: { rows: [row...] } (a row: id, label, name, addr, sayAddr, labelTitle, subTitle, loss {level, pct, text,
 // icon, title, chip}, range {text, aria, from, to, mean}, last {text, tone}, jitter, total, spark {id, values, label}).
 // `labels`: target id -> the short name; `quiet`: path.js quietTargets.
 export function present(targets, labels, quiet) {
@@ -76,6 +77,7 @@ export function present(targets, labels, quiet) {
         subTitle: (sayAddr ? `${t.name} · ${t.address}` : t.name) + (t.probe_note ? ` · ${t.probe_note}` : ''),
         loss: {
           level,
+          pct: recentLoss,
           chip: recentLoss > 0 || level !== 'good', // a plain loss figure is not a colored chip
           icon: STATUS[level].icon,
           text: unprobed ? 'no IPv6' : ignores ? (t.probe && t.probe !== 'icmp' ? 'no answer' : 'no ping') : `${recentLoss}%`,
@@ -125,12 +127,14 @@ const matrixCost = {
 
 // Rows are built on the first message and updated in place after that.
 export function mountMatrix(section) {
+  mountFold();
   // a message every second, the last card on the page: not drawn while it is off screen (js/cards.js)
   card = createCard({ panel: 'matrix', root: section.querySelector('.panel-b'), standard, fixture, offscreen: 'defer' });
   return bus.subscribe('targets', (targets) => {
     const t0 = performance.now();
     const list = targetList().length ? targetList() : targets.map((t) => ({ id: t.target_id, ...t }));
     const vm = present(targets, shortLabels(list), quietTargets(targets));
+    showSummary(vm.rows); // also while the table is folded or off screen
     if (card.update(vm)) matrixCost.record(performance.now() - t0, vm.rows.length);
   });
 }

@@ -3,7 +3,7 @@
 // model.js's view model. The chain's elements are made once per set of nodes and then patched in place: the message
 // comes every second and the figures change rarely. docs/themes.md, "Drawing a card"; a theme's own view of this card
 // gets these parts as ctx.std.parts, with the parts for a layout of its own at the end of this file (verdictLine,
-// hopFields, extraChips, blockTrace).
+// hopFields, extraChips, blockTrace, labelFitter).
 
 import { kit } from '../../js/cards.js';
 import { setBadge, setClass, setText } from '../../js/dom.js';
@@ -31,6 +31,35 @@ function verdict(box) {
     }
   };
 }
+
+// ---------- the last 24 hours (day.js) ----------
+// One sentence under the verdict, hidden while there is nothing to say, with the button that shows the outages in the
+// Incidents card. `box`: the element to fill (a theme view makes one with dayLine).
+function day(box) {
+  box.classList.add('day24');
+  box.hidden = true;
+  return {
+    update(d) {
+      box.hidden = !d;
+      if (!d) return;
+      for (const level of ['good', 'warn', 'crit']) box.classList.toggle(`st-${level}`, d.level === level);
+      let text = box.querySelector('[data-v=day]');
+      if (!text) {
+        box.innerHTML = '<span data-v="day"></span>';
+        text = box.firstChild;
+      }
+      setText(text, d.text);
+      let link = box.querySelector('button');
+      if (!d.link) { if (link) link.remove(); return; }
+      if (!link) link = box.appendChild(kit.action({ action: 'showIncidentWindow', label: d.link.label }, { className: 'btn outline sm' }));
+      if (link.lastChild.textContent !== d.link.label) link.textContent = d.link.label;
+      Object.assign(link.dataset, { start: d.link.start, end: d.link.end, label: d.link.window });
+    }
+  };
+}
+
+// The same line for a theme's own layout, appended to `parent`.
+const dayLine = (parent) => day(parent.appendChild(kit.el('div')));
 
 // ---------- the notice over the chain (first run, route changed) ----------
 function noticeHtml(b) {
@@ -83,7 +112,7 @@ function paintNode(el, link, n, painted) {
   }
   setClass(el, `node st-${n.level}${n.alert ? ' alert' : ''}`);
   if (el.getAttribute('aria-label') !== n.aria) el.setAttribute('aria-label', n.aria);
-  setText(el.querySelector('.node-kind'), n.label);
+  writeLabel(el.querySelector('.node-kind'), n);
   // the configured name is long ("Hop 3: <provider> ..."): one line under the short label, whole in the tooltip
   const name = el.querySelector('.node-name');
   setText(name, n.name);
@@ -120,6 +149,35 @@ function paintNode(el, link, n, painted) {
   setText(delta, n.link.text);
 }
 
+// A node's label: the full one, or the brief one once fitLabels found the chain too tight for the full ones. The full
+// one is then its tooltip (a screen reader has it either way: the node's aria-label names it in full).
+function writeLabel(el, n) {
+  const brief = el.dataset.tight === '1';
+  setText(el, brief ? n.brief : n.label);
+  const title = brief && n.brief !== n.label ? n.label : '';
+  if (el.title !== title) el.title = title;
+}
+
+// Decides full or brief labels for a set of nodes, all alike ("ISP 1" beside "ISP 2", never beside "ISP hop 2"): brief
+// when any full label would be cut. fit(box, [[labelElement, node]]) after the nodes are painted; it measures (a forced
+// layout) only when the box's width, the theme, or what shares the labels' lines (labels, status words) changed.
+function labelFitter() {
+  let last = '';
+  let tight = false;
+  return (box, pairs) => {
+    const key = [box.clientWidth, document.documentElement.dataset.look, ...pairs.map(([, n]) => `${n.key} ${n.label} ${n.word}`)].join('|');
+    if (key !== last) {
+      pairs.forEach(([el, n]) => { delete el.dataset.tight; writeLabel(el, n); });
+      tight = pairs.some(([el]) => el.scrollWidth > el.clientWidth);
+      last = box.clientWidth ? key : ''; // nothing to measure while it is not shown
+    }
+    pairs.forEach(([el, n]) => {
+      if (tight) el.dataset.tight = '1'; else delete el.dataset.tight;
+      writeLabel(el, n);
+    });
+  };
+}
+
 // How many nodes fit side by side before a label like "ISP hop 3" or a value like "23.2 ms" no longer does (the
 // chain's dense styles: links of 34 px, 24 px in a medium hero); a vertical chain (narrow hero) takes any number.
 const MIN_NODE = 112;
@@ -130,6 +188,7 @@ function chain(list) {
   let box = null; // { column, width } of the chain, null until measured
   let path = null;
   const painted = new WeakMap(); // node element -> the HTML last written to its value, meta and sparkline boxes
+  const fit = labelFitter();
   // measuring forces a layout, so it is done when the chain's size changes (the ResizeObserver), not on every message
   const measure = () => { box = { column: getComputedStyle(list).flexDirection === 'column', width: list.clientWidth }; };
   const fits = () => (box.column ? Infinity : Math.floor((box.width - 74) / (MIN_NODE + (box.width < 1060 ? 24 : 34))));
@@ -153,6 +212,7 @@ function chain(list) {
       const link = list.querySelector(`[data-link="${CSS.escape(n.key)}"]`);
       if (el && link) paintNode(el, link, n, painted);
     });
+    fit(list, nodes.map((n) => [list.querySelector(`[data-node="${CSS.escape(n.key)}"] .node-kind`), n]).filter(([el]) => el));
   }
   // a wider or narrower hero may fit a node per ISP hop, or no longer
   const watch = new ResizeObserver(() => {
@@ -264,7 +324,7 @@ function hopFields(prefix, hopClass = `${prefix}-hop`) {
       if (n.group) f.hop.dataset.group = n.group; else delete f.hop.dataset.group;
       if (f.hop.getAttribute('aria-label') !== n.aria) f.hop.setAttribute('aria-label', n.aria);
       kit.status(f.st, n.level, n.word, { icon: n.statusIcon });
-      text(f.kind, n.label);
+      writeLabel(f.kind, n);
       text(f.name, n.name);
       f.name.title = n.nameTitle;
       text(f.value, n.value.word || n.value.num);
@@ -311,18 +371,19 @@ function blockTrace(values, count) {
   return last.map((v) => (v === null || v === undefined ? '×' : BLOCKS[Math.min(7, Math.floor((v / top) * 7.99))])).join('');
 }
 
-export const parts = { verdict, notice, chain, extras, legend, nodeShell, paintNode, verdictLine, hopFields, extraChips, blockTrace };
+export const parts = { verdict, day, dayLine, notice, chain, extras, legend, nodeShell, paintNode, verdictLine, hopFields, extraChips, blockTrace, labelFitter };
 
 export default {
   parts,
   mount(root) {
     const p = {
-      verdict: verdict(root.querySelector('.verdict')), notice: notice(root.querySelector('.path-banner')),
+      verdict: verdict(root.querySelector('.verdict')), day: day(root.querySelector('.day24')), notice: notice(root.querySelector('.path-banner')),
       chain: chain(root.querySelector('.chain')), extras: extras(root.querySelector('.path-extra')), legend: legend(root.querySelector('.hero-foot'))
     };
     return {
       update(vm, prev = {}) {
         if (vm.verdict !== prev.verdict) p.verdict.update(vm.verdict);
+        if (vm.day !== prev.day) p.day.update(vm.day);
         if (vm.banner !== prev.banner) p.notice.update(vm.banner);
         if (vm.path && vm.path !== prev.path) {
           p.chain.update(vm.path);

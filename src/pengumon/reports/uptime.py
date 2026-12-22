@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import date, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 
-from pengumon.incidents.taxonomy import is_service_kind
+from pengumon.incidents.taxonomy import is_minor_kind, is_service_kind
 from pengumon.probe_interval import UPTIME_MAX_MIN_PROBES, uptime_min_probes
 from pengumon.reports.queries import block_stats, oldest_probe_time
 from pengumon.reports.common import canonical_order, config_targets
@@ -103,7 +103,7 @@ async def build_uptime(repository: "UptimeRepository", config, window: str = "24
     # overlapping: a drop that began before the window and reaches into it colors its first blocks too (a cell asks
     # whether a span overlaps the block, so a span that starts earlier needs no clipping)
     for r in await repository.get_incidents_since(start, overlapping=True):
-        if is_service_kind(r.get("kind")):
+        if is_service_kind(r.get("kind")) or is_minor_kind(r.get("kind")):
             continue
         span = (r["start_time"], r["end_time"] if r["end_time"] is not None else now)
         (explained if r.get("expected") else faults).append(span)

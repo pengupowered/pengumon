@@ -146,7 +146,7 @@ test("what a probe interval means for the rules, the drops it misses, and its co
   const { setList, setValue } = open({ probing });
   setList("dns_probes", [{ id: "a", enabled: true }, { id: "b", enabled: true }, { id: "c", enabled: false }]);
   const lines = () => [...intervalEstimateRowHtml().matchAll(/<span class="set-line">(.*?)<\/span>/g)].map((m) => text(m[1]));
-  assert.deepEqual(lines(), ["At 1 s: outages open after about 3 s, latency incidents after about 2 min. Drops shorter than about 1 s may go unseen.",
+  assert.deepEqual(lines(), ["At 1 s: outages open after about 15 s, latency incidents after about 2 min. Drops shorter than about 1 s may go unseen.",
     "Costs about 3.3 GB of internet traffic a month and 18 MB of storage a day (the 7 days of raw samples), from the 6 hops and 2 DNS lookups now set."]);
   assert.match(row(LOSS), /3 s at a 1 s interval/);
   setValue("prober.interval_seconds", 10);
@@ -211,6 +211,16 @@ test("Retention offers one number per kind of data; the fixed full detail is und
   const keys = (id) => [...sectionHtml(schema.sections.find((s) => s.id === id)).matchAll(/class="set-row" data-key="(database\.[^"]+)"/g)].map((m) => m[1].replace(/database\.|_?retention_days/g, "")).join();
   assert.equal(keys("retention"), "latency,router,mesh,line,traffic,speedtest,incident");
   assert.equal(keys("advanced"), ",slot,rollup");
+});
+
+test("every Advanced setting is in one of its groups", () => {
+  open();
+  const html = sectionHtml(schema.sections.find((s) => s.id === "advanced"));
+  const wanted = schema.settings.filter((s) => s.section === "advanced").map((s) => s.key).sort();
+  assert.ok(wanted.length > 30 && wanted.every((k) => schema.settings.find((s) => s.key === k).group), "no setting without a group");
+  assert.deepEqual([...html.matchAll(/class="set-row[^"]*" data-key="([^"]+)"/g)].map((m) => m[1]).sort(), wanted);
+  const counts = [...html.matchAll(/(\d+) settings?<\/span><\/summary>/g)].map((m) => +m[1]);
+  assert.equal(counts.reduce((a, b) => a + b, 0), wanted.length);
 });
 
 // ---------- the preview of changed rules ----------

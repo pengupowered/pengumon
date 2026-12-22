@@ -61,14 +61,14 @@ async def test_it_runs_before_the_busy_line_rule_and_wins_over_it():
     m = round_metrics(SLOW, [])
     heavy = LoadReading(pct=90.0, rx_mbps=900, tx_mbps=1, down_mbps=1000, up_mbps=100, down_source="configured",
                         up_source="configured")
-    result = await ClassifierCore(ClassifierConfig()).step(m, 100.0, heavy, testing=True)
+    result = await ClassifierCore(ClassifierConfig(loss_incident_after_seconds=0)).step(m, 100.0, heavy, testing=True)
     assert result.verdict.kind == "busy_speedtest"
-    result = await ClassifierCore(ClassifierConfig()).step(m, 100.0, heavy)
+    result = await ClassifierCore(ClassifierConfig(loss_incident_after_seconds=0)).step(m, 100.0, heavy)
     assert result.verdict.kind == "busy_latency"                          # not testing: the busy line rule, as before
 
 
 async def test_a_healthy_round_is_not_touched_by_the_flag():
-    core = ClassifierCore(ClassifierConfig())
+    core = ClassifierCore(ClassifierConfig(loss_incident_after_seconds=0))
     ok = stats(("lan", "local", [1.0] * 10), ("gw", "gateway", [2.0] * 10), ("pub", "public", [20.0] * 10))
     assert (await core.step(round_metrics(ok, []), 1.0, None, testing=True)).verdict.kind == "nominal"
 
@@ -84,7 +84,7 @@ async def run_rounds(core, metrics, rounds, testing, start=1000.0):
 
 
 async def test_a_30_second_test_opens_no_incident_but_the_same_delay_without_one_does():
-    config = ClassifierConfig(latency_incident_after_seconds=0)  # 10 slow rounds make a latency incident
+    config = ClassifierConfig(latency_incident_after_seconds=0, loss_incident_after_seconds=0)  # 10 slow rounds make a latency incident
     masked = ClassifierCore(config)
     kinds = await run_rounds(masked, round_metrics(SLOW, []), 30, testing=True)
     assert set(kinds) == {"busy_speedtest"} and masked.tracker.active_incident is None
@@ -94,7 +94,7 @@ async def test_a_30_second_test_opens_no_incident_but_the_same_delay_without_one
 
 
 async def test_loss_during_a_test_is_masked_too_and_the_line_recovers_cleanly_after():
-    core = ClassifierCore(ClassifierConfig())
+    core = ClassifierCore(ClassifierConfig(loss_incident_after_seconds=0))
     assert set(await run_rounds(core, round_metrics(LOSSY, []), 30, testing=True)) == {"busy_speedtest"}
     assert core.tracker.active_incident is None
     healthy = stats(("lan", "local", [1.0] * 10), ("gw", "gateway", [2.0] * 10), ("pub", "public", [20.0] * 10))
@@ -103,14 +103,14 @@ async def test_loss_during_a_test_is_masked_too_and_the_line_recovers_cleanly_af
 
 
 async def test_a_hard_outage_during_a_test_still_opens_an_incident():
-    core = ClassifierCore(ClassifierConfig())
+    core = ClassifierCore(ClassifierConfig(loss_incident_after_seconds=0))
     kinds = await run_rounds(core, round_metrics(DEAD, []), 5, testing=True)
     assert set(kinds) == {"isp_outage"} and core.tracker.active_incident is not None
     assert core.tracker.active_incident.severity == "critical"
 
 
 async def test_a_fault_that_already_has_an_incident_is_not_ended_early_by_the_mask_only_not_started():
-    core = ClassifierCore(ClassifierConfig(consecutive_successes_for_recovery=2))
+    core = ClassifierCore(ClassifierConfig(consecutive_successes_for_recovery=2, loss_incident_after_seconds=0))
     await run_rounds(core, round_metrics(DEAD, []), 5, testing=False)
     assert core.tracker.active_incident is not None
     # the test starts while the outage is on: still down, still the same incident
@@ -121,7 +121,7 @@ async def test_a_fault_that_already_has_an_incident_is_not_ended_early_by_the_ma
 async def test_an_incident_open_when_a_test_starts_is_neither_ended_nor_split_by_it():
     """The test's rounds say nothing about the line, so the tracker holds still: before, they counted as healthy and
     resolved a latency incident that was open when the test began, which then opened again as a second one after it."""
-    core = ClassifierCore(ClassifierConfig(consecutive_successes_for_recovery=2, latency_incident_after_seconds=0))
+    core = ClassifierCore(ClassifierConfig(consecutive_successes_for_recovery=2, latency_incident_after_seconds=0, loss_incident_after_seconds=0))
     await run_rounds(core, round_metrics(SLOW, []), 12, testing=False)
     incident = core.tracker.active_incident
     assert incident is not None and incident.kind == "upstream_latency"
@@ -133,7 +133,7 @@ async def test_an_incident_open_when_a_test_starts_is_neither_ended_nor_split_by
 
 
 async def test_a_fault_building_up_when_a_test_starts_is_held_not_reset_by_it():
-    core = ClassifierCore(ClassifierConfig())                  # 10 slow rounds make a latency incident
+    core = ClassifierCore(ClassifierConfig(loss_incident_after_seconds=0))                  # 10 slow rounds make a latency incident
     await run_rounds(core, round_metrics(SLOW, []), 6, testing=False)
     await run_rounds(core, round_metrics(SLOW, []), 20, testing=True, start=1100.0)
     assert core.tracker.active_incident is None
@@ -149,7 +149,7 @@ def samples_of(metrics_stats):
 
 
 async def test_the_live_classifier_asks_its_switch_each_round():
-    classifier = OutageClassifier(ClassifierConfig())
+    classifier = OutageClassifier(ClassifierConfig(loss_incident_after_seconds=0))
     state = {"on": True}
     classifier.speedtest_active = lambda: state["on"]
     assert (await classifier.evaluate(samples_of(SLOW), SLOW)).title == "Speed Test Running: Delay Expected"

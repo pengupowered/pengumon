@@ -40,7 +40,7 @@ Failures are explained, not just named: `timeout`, `refused` ("connection refuse
 be set up, e.g. an unreadable `ca_file`). `failures_for_incident` failed checks in a row open a "<name> is not
 responding" incident (kind `service_down`, cause `service_unavailable`) and the next good answer resolves it. These
 incidents are kept apart from the network's: `GET /api/incidents` and the live feed list network incidents only
-(`?scope=service` or `?scope=all` for the others), `pengumon_incidents_total` counts network incidents only, and the
+(`?scope=service` or `?scope=all` for the others), `pengumon_incidents_total` counts network incidents only (without the minor ones), and the
 network report and dossier leave them out. `GET /api/services` returns each service with its status, timings, error
 and last five incidents (it never includes the CA file path); the Prometheus endpoint adds `pengumon_service_up` and
 `pengumon_service_check_seconds` per service, and OpenTelemetry gets `pengumon.service.up` and
@@ -52,6 +52,20 @@ the down message went out, so a redeploy-length restart stays quiet. `notify: fa
 An HTTPS endpoint is verified against `ca_file` when one is given (the compose file mounts the home CA at
 `/app/certs/home-ca.pem`). The containers have no podman healthchecks of their own: rootless podman runs those as
 systemd timers, which broke whenever the user manager's socket did, and nothing read their status.
+
+## Certificates
+
+For an `https` address each check also reads when the certificate runs out, one from your own CA (`ca_file`) as well. The card
+shows the days left, in amber when they are few and in red when it has expired; `GET /api/services` has it as `certificate`:
+`{status (ok, expiring or expired), expires_at (epoch seconds), days_left, authority}`, `null` over plain HTTP or before the
+first answer. `authority` is `true` when the expired one is the CA's that signed the app's, and `null` when it could be either
+(the app was refused from the first check on); the other two are then `null`.
+
+You are told twice at most per certificate, however many apps show it (one message names them all) and also when a server
+shows an old and a new one in turn: once 14 days before the end (a certificate made for less than 56 days: in the last quarter of its
+life, so one that is renewed daily does not alert daily), and once when it has expired ([webhooks.md](webhooks.md#certificate_expiring-and-certificate_expired)).
+A warning that no channel would take is sent again a day later. The warning opens no incident. An expired certificate also fails the check itself, as it fails in a browser, so the app is then
+shown as down like for any other failure ("certificate expired").
 
 ## Changing the checks without a restart
 

@@ -146,4 +146,41 @@ export const steps = [
       await setTheme(null);
     });
   }],
+
+  ["dossier: Download CSV saves the shown window's outages", async ({ click, fs, ok, outDir, page, path, until }) => {
+    await click("[data-action=openDossierModal]");
+    await page.select("#dossierWindowSelect", "24");
+    await until(() => !document.getElementById("btnCsvDossier").disabled);
+    const file = path.join(outDir, "example_isp_outages_24h.csv");
+    fs.rmSync(file, { force: true });
+    await click("#btnCsvDossier");
+    for (let i = 0; i < 50 && !fs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 100));
+    ok("the CSV is saved", fs.existsSync(file) && fs.readFileSync(file, "utf8").startsWith("start,end,duration_seconds,down_seconds,drops,"));
+    await click("[data-action=closeModal][data-arg=dossierModal]");
+  }],
+
+  ["dossier: printing leaves the document alone, light in a dark theme, also from the Markdown view", async ({ click, eq, fs, ok, outDir, page, path, setTheme, shown, until }) => {
+    await setTheme("dark");
+    await click("[data-action=openDossierModal]");
+    await until(() => document.querySelectorAll("#dossierDoc h4").length >= 4);
+    await click('#dossierViews button[data-arg="md"]');
+    await page.evaluate(() => { window.__print = window.print; window.__printed = 0; window.print = () => { window.__printed += 1; }; });
+    await click("#btnPrintDossier");
+    eq("Print asks the browser to print", await page.evaluate(() => window.__printed), 1);
+    await page.emulateMediaType("print");
+    eq("the document prints", await shown("#dossierDoc"), true);
+    eq("not the Markdown", await shown("#dossierOutput"), false);
+    for (const sel of [".modal-h", ".modal-f", ".dossier-ai"]) eq(`${sel} does not print`, await shown(`#dossierModal ${sel}`), false);
+    eq("the page behind does not print", await shown("#panels"), false);
+    eq("black on white", await page.$eval("#dossierDoc", (e) => `${getComputedStyle(e.querySelector("h3")).color} ${getComputedStyle(e).backgroundColor}`),
+      "rgb(0, 0, 0) rgb(255, 255, 255)");
+    const file = path.join(outDir, "dossier-print.pdf");
+    await page.pdf({ path: file, format: "Letter", printBackground: true });
+    ok("a PDF", fs.statSync(file).size > 1000);
+    await page.emulateMediaType(null);
+    await page.evaluate(() => { window.print = window.__print; });
+    await click('#dossierViews button[data-arg="doc"]');
+    await click("[data-action=closeModal][data-arg=dossierModal]");
+    await setTheme(null);
+  }],
 ];

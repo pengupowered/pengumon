@@ -1,5 +1,5 @@
 // A small Markdown renderer for the dossier text (pengumon.reports.render_dossier_markdown), which uses a fixed few
-// constructs: # and ## and ### headings, bold, `code`, bullet lists, pipe tables and one fenced block. Everything is
+// constructs: # and ## and ### headings, bold, `code`, bullet lists (one level nested), pipe tables and one fenced block. Everything is
 // HTML-escaped first, so the server's text (target names, notes) can never become markup. Returns the document's title,
 // its bold "key: value" lines under the title (meta), and the sections (body) as markup.
 
@@ -49,9 +49,14 @@ export function renderMarkdown(markdown) {
       while (i < lines.length && /^\|/.test(lines[i])) { rows.push(lines[i]); i += 1; }
       out.push(rows.length >= 2 ? table(rows) : `<p>${inline(rows[0])}</p>`);
     } else if (/^- /.test(line)) {
-      const items = [];
-      while (i < lines.length && /^- /.test(lines[i])) { items.push(`<li>${inline(lines[i].slice(2))}</li>`); i += 1; }
-      out.push(`<ul>${items.join('')}</ul>`);
+      const items = []; // [text, sub-items]: "  - " lines belong to the item above them
+      while (i < lines.length && /^( {2})?- /.test(lines[i])) {
+        if (lines[i][0] === ' ') items[items.length - 1][1].push(lines[i].slice(4));
+        else items.push([lines[i].slice(2), []]);
+        i += 1;
+      }
+      const list = (rows) => `<ul>${rows.join('')}</ul>`;
+      out.push(list(items.map(([text, sub]) => `<li>${inline(text)}${sub.length ? list(sub.map((s) => `<li>${inline(s)}</li>`)) : ''}</li>`)));
     } else {
       const para = [];
       while (i < lines.length && lines[i].trim() && !/^(#|\||- |```)/.test(lines[i])) { para.push(lines[i]); i += 1; }

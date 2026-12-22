@@ -7,7 +7,8 @@ incidents and the settings (incidents.group_gap_minutes), so the history regroup
 
 The rule (pure, no I/O; every function is told the time):
 
-* Groupable: a network incident that is not `expected` and whose cause category (taxonomy.incident_cause) is one of
+* Groupable: a network incident that is not `expected`, not a minor one (taxonomy.MINOR_KINDS: one internet server or IPv6
+  only, while the rest answers) and whose cause category (taxonomy.incident_cause) is one of
   the path places router, gateway, line, isp, internet, or dns. The rest (load, unknown, service) is never grouped.
 * Places are linked when neighbors on the path (router gateway line isp internet; indexes at most 1 apart); dns is
   linked to line, isp, internet and dns.
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 from datetime import tzinfo
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from pengumon.incidents.taxonomy import incident_cause
+from pengumon.incidents.taxonomy import incident_cause, is_minor_kind
 from pengumon.timeofday import in_window, zone
 
 PATH_PLACES = ("router", "gateway", "line", "isp", "internet")
@@ -99,7 +100,7 @@ def place_of(incident: Any) -> str:
 def drop_of(incident: Any) -> Optional[Drop]:
     """The Drop of a groupable incident (an Incident or a row as the repository returns it), else None."""
     get = _reader(incident)
-    if get("expected"):
+    if get("expected") or is_minor_kind(get("kind")):
         return None
     iid = get("id")
     place = incident_cause(get("kind"), get("cause_code") or "", get("description"))
@@ -172,6 +173,11 @@ class OutageBuilder:
                 self._open = len(self.members) - len(ends)
                 return
 
+    def main(self, now: float) -> Drop:
+        """The drop that names the outage: the longest critical one, else the longest."""
+        pool = [m for m in self.members if m.severity == "critical"] or self.members
+        return max(pool, key=lambda m: ((now if m.end is None else m.end) - m.start, -m.start))
+
     def summary(self, now: float, rules: Rules) -> Dict[str, Any]:
         """The outage's fields (docs/api.md, GET /api/outages)."""
         members = self.members
@@ -184,8 +190,7 @@ class OutageBuilder:
             return m.start, (now if m.end is None else m.end)
 
         critical = [m for m in members if m.severity == "critical"]
-        pool = critical or members
-        main = max(pool, key=lambda m: (span(m)[1] - span(m)[0], -m.start))
+        main = self.main(now)
         places = sorted(self.places, key=_PLACE_ORDER.__getitem__)
         likely = (bool(rules.maintenance_start) and self.places <= _MAINTENANCE_PLACES
                   and rules.in_maintenance_window(self.start))

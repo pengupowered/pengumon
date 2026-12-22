@@ -1081,6 +1081,28 @@ async def test_a_stored_password_keeps_its_last_used_address_after_a_remove_and_
     assert creds.hold == binding.ENTER_AGAIN and creds.last_used == "http://192.168.88.1:80"
 
 
+async def test_a_passwords_fingerprint_is_never_shown_as_its_last_used_address(app_state, tmp_path):
+    """The device was moved, an older release stored the same password again, and the device list is saved once more: Set
+    up still says where the password was last used. A mark an earlier build wrote wrongly then says nothing."""
+    manager = await _install(app_state, tmp_path, secrets={"devices": {"router": {"password": ROUTER_PW}}})
+    async with _client() as ac:
+        await ac.put("/api/settings", json={"base_revision": 1, "lists": {"devices": _moved(manager, url="http://192.0.2.66")}})
+        manager.secrets.write({"devices": {"router": {"password": ROUTER_PW}}})
+        saved = await ac.put("/api/settings", json={"base_revision": 2, "lists": {"devices": manager.list_items("devices")}})
+    assert saved.status_code == 200
+    assert _resolve(manager).last_used == "http://192.168.88.1:80"
+    for fingerprint in ("scrypt:" + "ab" * 32, "ab" * 32):  # (the second: from before scrypt)
+        manager.secrets.write({"bound": {"devices": {"router": binding.enter_again(fingerprint, fingerprint)}}})
+        creds = _resolve(manager)
+        assert creds.hold == binding.ENTER_AGAIN and creds.last_used is None
+
+
+def test_an_enter_again_mark_is_no_place():
+    mark = binding.enter_again("scrypt:ab12", "http://192.168.1.1:80")
+    assert binding.place_origin(mark) is None and binding.place_last(mark) is None
+    assert binding.enter_again_origin(mark) == "http://192.168.1.1:80"
+
+
 def test_last_used_is_the_most_recent_place(tmp_path):
     """Review 5, I3: with several places on record, "last used" is the newest one, not an arbitrary one."""
     path = tmp_path / "secrets.json"
@@ -1123,6 +1145,28 @@ async def test_a_held_header_secret_says_the_most_recent_address_it_was_sent_to(
                                                     "secrets": {"webhook.third.url": "http://192.0.2.99/t"}})).status_code == 200
         state = (await ac.get("/api/settings")).json()["secrets"]["webhook_header.ha_token"]
     assert state["held"] is True and state["last_used"] == "http://192.0.2.12:80"
+
+
+async def test_typing_one_of_two_names_of_a_variable_keeps_the_others_webhook(app_state, tmp_path):
+    """"ha_token" and "ha-token" both read PENGUMON_WEBHOOK_SECRET_HA_TOKEN: typed in one webhook's box, it still goes to
+    the other's, also after a restart."""
+    text = OWNER_SHAPED + """\
+notifications:
+  webhooks:
+    - {id: one, name: One, url: "http://192.0.2.10/1", headers: {X-T: "secret:ha_token"}}
+    - {id: two, name: Two, url: "http://192.0.2.20/2", headers: {X-T: "secret:ha-token"}}
+"""
+    env = {"PENGUMON_WEBHOOK_SECRET_HA_TOKEN": HA_TOKEN}
+    manager = await _install(app_state, tmp_path, text, environ=env)
+    async with _client() as ac:
+        res = await ac.put("/api/settings", json={"base_revision": 1, "secrets": {"webhook_header.ha_token": HA_TOKEN},
+                                                  "secret_targets": {"webhook_header.ha_token": ["one"]},
+                                                  "secret_shown": _shown(manager)})
+    assert res.status_code == 200, res.text
+    again, _ = await make_manager(tmp_path, text, environ=env)
+    for running in (manager, again):
+        assert running.header_secret_for("ha_token", "one", "http://192.0.2.10/1") == HA_TOKEN
+        assert running.header_secret_for("ha-token", "two", "http://192.0.2.20/2") == HA_TOKEN
 
 
 async def test_validation_answers_no_guesses_of_a_stored_header_secret(app_state, tmp_path, monkeypatch):
@@ -1392,3 +1436,106 @@ def test_a_stored_link_local_ntfy_address_is_not_used():
     store = SecretStore(data={"ntfy": {"url": "http://169.254.169.254/x", "token": NTFY_TOKEN}})
     found = build_channels(NotificationsConfig(), store, {}, None)
     assert (found.url, found.token) == (None, None)
+
+
+# --- guesses of a saved header secret or ntfy token ------------------------------------------------------------------------
+
+@pytest.fixture
+def no_guesses():
+    binding.CONFIRM_GUARD.reset()
+    security.reset_rate_limits()
+    yield
+    binding.CONFIRM_GUARD.reset()
+    security.reset_rate_limits()
+
+
+async def _saved_secret(app_state, tmp_path, slot):
+    """(manager, a function (value, **more) -> the body that types it) with both kinds of secret saved."""
+    manager, _ = await _with_webhook(app_state, tmp_path)
+    manager._token_set = lambda: security_config.token_set  # (as settings/component.py wires it)
+    async with _client() as ac:
+        assert (await ac.put("/api/settings", json={"base_revision": 2, "secrets": {
+            "ntfy.url": "https://ntfy.example.com/t", "ntfy.token": NTFY_TOKEN}})).status_code == 200
+    return manager, lambda value, **more: {
+        "base_revision": manager.revision, "secrets": {slot: value}, "secret_targets": {"webhook_header.ha_token": ["ha"]},
+        "secret_shown": _shown(manager), **more}
+
+
+SAVED = pytest.mark.parametrize("slot, right", [("webhook_header.ha_token", HA_TOKEN), ("ntfy.token", NTFY_TOKEN)])
+
+
+@SAVED
+async def test_guesses_of_a_saved_secret_are_counted_and_then_right_and_wrong_look_the_same(
+        app_state, tmp_path, monkeypatch, no_guesses, slot, right):
+    """A copied cookie, without the current password: 5 wrong values, then the right one gets the answer of a wrong one."""
+    manager, body = await _saved_secret(app_state, tmp_path, slot)
+    cookie = _with_password(monkeypatch)
+    async with _client() as ac:
+        guesses = [(await ac.put("/api/settings", json=body(f"g{n}"), headers=cookie)).status_code for n in range(5)]
+        locked = [await ac.put("/api/settings", json=body(v), headers=cookie) for v in ("g6", right)]
+    assert guesses == [403] * 5
+    assert [r.status_code for r in locked] == [429, 429] and locked[0].json() == locked[1].json()
+    assert "current_password" in [e["where"] for e in locked[0].json()["errors"]]  # (the page then asks for it)
+    assert manager.secret_value(slot) == right
+
+
+@SAVED
+async def test_the_owner_replaces_a_saved_secret_past_the_lock_and_the_count_starts_again(
+        app_state, tmp_path, monkeypatch, no_guesses, slot, right):
+    manager, body = await _saved_secret(app_state, tmp_path, slot)
+    cookie = _with_password(monkeypatch)
+    key = binding.saved_key(slot)
+    async with _client() as ac:
+        for n in range(6):
+            res = await ac.put("/api/settings", json=body(f"new{n}", current_password=TOKEN), headers=cookie)
+            assert res.status_code == 200, res.text
+        assert binding.CONFIRM_GUARD._recent(key) == []
+        for _ in range(5):  # someone else guessed
+            binding.CONFIRM_GUARD.wrong(key)
+        past = await ac.put("/api/settings", json=body("mine", current_password=TOKEN), headers=cookie)
+    assert past.status_code == 200 and manager.secret_value(slot) == "mine"
+    assert binding.CONFIRM_GUARD._recent(key) == []  # they were guesses of a value that is gone
+
+
+@SAVED
+async def test_the_pages_first_try_before_it_asks_for_the_password_never_locks_the_owner(
+        app_state, tmp_path, monkeypatch, no_guesses, slot, right):
+    manager, body = await _saved_secret(app_state, tmp_path, slot)
+    cookie = _with_password(monkeypatch)
+    async with _client() as ac:
+        for n in range(7):  # save, 403, the page asks for the current password, save
+            first = await ac.put("/api/settings", json=body(f"new{n}"), headers=cookie)
+            again = await ac.put("/api/settings", json=body(f"new{n}", current_password=TOKEN), headers=cookie)
+            assert (first.status_code, again.status_code) == (403, 200)
+        assert manager.secret_value(slot) == "new6"
+        # a refused save still counts
+        assert (await ac.put("/api/settings", json=body("guess"), headers=cookie)).status_code == 403
+    assert len(binding.CONFIRM_GUARD._recent(binding.saved_key(slot))) == 1
+
+
+@SAVED
+async def test_a_guess_with_a_wrong_current_password_is_counted_also_when_that_is_throttled(
+        app_state, tmp_path, monkeypatch, no_guesses, slot, right):
+    """After 5 wrong current passwords homeguard answers 429 itself: the guess that came with it still counts."""
+    from fastapi import HTTPException
+    from pengumon.api import settings as api
+    _, body = await _saved_secret(app_state, tmp_path, slot)
+    cookie = _with_password(monkeypatch)
+
+    async def throttled(*args):
+        raise HTTPException(status_code=429, detail="Too many failed sign-in attempts")
+
+    async with _client() as ac:
+        assert (await ac.put("/api/settings", json=body("g", current_password="wrong"), headers=cookie)).status_code == 403
+        monkeypatch.setattr(api, "unconfirmed", throttled)
+        assert (await ac.put("/api/settings", json=body("h", current_password="wrong"), headers=cookie)).status_code == 429
+    assert len(binding.CONFIRM_GUARD._recent(binding.saved_key(slot))) == 2
+
+
+@SAVED
+async def test_without_a_password_replacing_a_saved_secret_is_not_counted(app_state, tmp_path, no_guesses, slot, right):
+    manager, body = await _saved_secret(app_state, tmp_path, slot)
+    async with _client() as ac:
+        answers = [(await ac.put("/api/settings", json=body(f"new{n}"))).status_code for n in range(7)]
+    assert answers == [200] * 7 and manager.secret_value(slot) == "new6"
+    assert binding.CONFIRM_GUARD._recent(binding.saved_key(slot)) == []

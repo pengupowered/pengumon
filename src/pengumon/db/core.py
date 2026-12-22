@@ -322,10 +322,12 @@ class RepositoryCore:
             removed["incidents"] = await delete(
                 "incidents", "resolved = 1 AND COALESCE(end_time, start_time) < ?",
                 (now - days["incident_retention_days"] * DAY,), "rowid")
-            # the latency spikes are kept like the incidents (incidents/spikes.py)
+            # the latency spikes and the brief losses are kept like the incidents (incidents/spikes.py, brief_losses.py)
             removed["latency_spikes"] = await delete(
                 "latency_spikes", "end_time < ?", (now - days["incident_retention_days"] * DAY,), "rowid")
-            if removed["incidents"] or removed["latency_spikes"]:
+            removed["brief_losses"] = await delete(
+                "brief_losses", "end_time < ?", (now - days["incident_retention_days"] * DAY,), "rowid")
+            if removed["incidents"] or removed["latency_spikes"] or removed["brief_losses"]:
                 self._incidents_version += 1  # the incident-list caches and the dashboards refetch
         # an incident's evidence goes with it (db/evidence.py); no other retention touches it
         removed["incident_evidence"] = await self.prune_incident_evidence()

@@ -105,6 +105,13 @@ def test_system_unit_scores_well_in_systemd_analyze_security(tmp_path):
     assert score <= service.MAX_EXPOSURE, line
 
 
+def test_every_service_definition_that_can_raises_the_open_file_limit():
+    for text in (service.render_systemd_system(EXE), service.render_systemd_user(EXE)):
+        assert _unit(text)["Service"]["LimitNOFILE"] == ["65536"]
+    plist = plistlib.loads(service.render_launchd("/x/pengumon", {}, "/x/log").encode())
+    assert plist["SoftResourceLimits"] == {"NumberOfFiles": 65536}
+
+
 # ---- macOS ---------------------------------------------------------------------------------------------------------------
 
 def test_launchd_daemon_plist_runs_as_the_dedicated_account():

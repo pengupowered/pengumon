@@ -47,6 +47,8 @@ from pengumon.reports.redact import SCAN_RULES, VAGUE
 from pengumon.reports.queries import DNS_NAME
 from pengumon.reports.reliability import build_report
 from pengumon.reports.speed import summarize
+from pengumon.reports.brief_losses import brief_loss_summary
+from pengumon.reports.repeats import repeating_times
 from pengumon.reports.spikes import after_words, spike_summary
 from pengumon.reports.uptime import build_uptime
 from pengumon.services.summary import service_list
@@ -213,7 +215,8 @@ def incident_summary(incident, tz: tzinfo, outage_ids: Optional[Dict[int, int]] 
     return {**extra, "id": incident.id, "start": iso(incident.start_time, tz), "end": iso(incident.end_time, tz),
             "duration_seconds": incident.duration_seconds, "resolved": incident.resolved, "kind": incident.kind,
             "cause": incident.cause, "title": _said(rx, incident.title), "severity": incident.severity,
-            "load_pct": incident.load_pct, "expected_from_load": incident.expected}
+            "load_pct": incident.load_pct, "expected_from_load": incident.expected,
+            "minor": incident.minor}
 
 
 # --- status -------------------------------------------------------------------------------------------------------
@@ -287,7 +290,38 @@ async def _incidents(state, args):
                            f"{int(rules.gap_seconds // 60)} minutes (0: grouping is off): one event at the provider "
                            "often shows as several incidents. Count outages for how often the line went down. "
                            "likely_maintenance is a guess from the hour of the day, not a fact.",
-            "latency_spikes": _spikes_field(spikes)}
+            "latency_spikes": _spikes_field(spikes),
+            "brief_losses": _brief_losses_field(await brief_loss_summary(repo, state.config, since, now, tz)),
+            "repeating_times": await _repeats_field(state, repo, tz, now)}
+
+
+async def _repeats_field(state, repo: "ToolsRepository", tz: tzinfo, now: float) -> Dict[str, Any]:
+    """The `repeating_times` of `incidents`: loss that keeps coming back at the same time of day (reports/repeats.py), judged
+    over up to 90 days whatever the period. Devices are named as this caller may see them."""
+    mode, names = await _clients_namer(state)
+    wan = state.devices.primary(Capability.WAN_COUNTERS) if state.devices is not None else None
+    found = await repeating_times(repo, tz, router_traffic.traffic_source(state.devices, mode, names=names), now,
+                                  wan_device=wan.id if wan else None)
+    return {"found": [{"time": r["time"], "rhythm": r["rhythm"], "text": r["text"], "seen_days": r["seen_days"],
+                       "expected_days": r["expected_days"], "first": iso(r["first_at"], tz), "last": iso(r["last_at"], tz),
+                       "incident_ids": r["incident_ids"], "brief_losses": r["brief_losses"], "line_busy": r["line_busy"],
+                       "device": r["device"]["label"] if r["device"] else None} for r in found],
+            "note": "Loss that keeps coming back within a few minutes of the same local time, judged over up to 90 days "
+                    "whatever the period; an empty list means none stands out from chance. A device is named when its "
+                    "traffic in that hour stands out on the days the loss is due: a likely reason, not proof."}
+
+
+def _brief_losses_field(losses: Dict[str, Any]) -> Dict[str, Any]:
+    """The `brief_losses` of `incidents`: the period's brief losses, per local day and by stage."""
+    after = after_words(losses["incident_after_seconds"])
+    return {"count": losses["count"], "during_burst": losses["during_burst"], "total_seconds": losses["total_seconds"],
+            "by_stage": losses["by_stage"],
+            "per_day": [{"day": d["day"], "count": d["count"], "partial": d["partial"]} for d in losses["days"]],
+            "incident_after_seconds": losses["incident_after_seconds"],
+            "note": f"Lost probes that were over within {after} are counted here as a brief loss, not listed as an "
+                    "incident (loss that lasts longer becomes an incident from its start). during_burst: how many came "
+                    "during an upload or download burst, a likely reason. Counted on the day it started; the first and "
+                    "last day are cut by the period (partial)."}
 
 
 def _spikes_field(spikes: Dict[str, Any]) -> Dict[str, Any]:
@@ -436,7 +470,7 @@ async def _report(state, args):
         "period": period, "zone": uptime["zone"], "window_start": uptime["start"], "window_end": uptime["end"],
         "block_seconds": uptime["block_seconds"], "partial_blocks": uptime["partial"], "uptime_by_hop": hops,
         "daily_availability": reliability["availability"], "incidents": reliability["incidents"],
-        "worst_hours_of_day": None, "generated_at": reliability["generated_at"],
+        "worst_hours_of_day": None, "calls": reliability["calls"], "generated_at": reliability["generated_at"],
     }, tz)
     out["worst_hours_of_day"] = reliability["worst_hours"]  # its "hour" is the hour of the day (0-23), not a time
     return out
@@ -672,8 +706,10 @@ TOOLS: List[Tool] = [
          "flapping line or one provider event is several incidents but one outage), and `outages` lists them with "
          "their drops, down time and whether they are likely maintenance (a guess from the hour). `latency_spikes` "
          "counts the brief latency spikes (latency or jitter with no loss that ended within about 2 minutes, which are "
-         "not incidents) per day and by stage. Use it to see how stable the network has been, then call `incident` "
-         "with an id for the evidence.",
+         "not incidents) per day and by stage, `brief_losses` the same for loss that was over within seconds. "
+         "`repeating_times` names loss that keeps coming back at the same time of day, with the likely reason. An "
+         "incident with `minor` true was one internet server, or IPv6 only, while the rest answered: not the line. Use "
+         "it to see how stable the network has been, then call `incident` with an id for the evidence.",
          _schema(period=_period_schema("7d"), limit=_limit_schema()), _scrubbing(_incidents)),
     Tool("incident",
          "One incident in full: its description, the path trace taken when it began, and the evidence for its cause "

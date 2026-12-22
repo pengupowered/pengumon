@@ -13,13 +13,15 @@ counts are its generic error columns, the three averages its `summary`, the chan
 inspector and the dossier use.
 """
 
+import asyncio
 import json
 import logging
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 from pengumon.db.samples import LineSample
 from pengumon.grades import CRITICAL, GOOD, WARN, Range, known_grades
-from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
+from pengumon.capabilities.docsis import (CHANNEL_IDS, CODEWORDS, FREQUENCY_MHZ, POWER_DBMV, SNR_DB, DocsisChannel,
+                                       DocsisSignalSnapshot, within)
 from pengumon.lines.levels import LineSignalConfig
 from pengumon.lines.repository_views import DocsisRepository
 
@@ -336,7 +338,9 @@ def decode_channels(detail: Optional[str]) -> List[DocsisChannel]:
                 raise ValueError(f"a channel with {len(row)} values, format {data['v']} has {len(fields)}")
             values = dict(zip(fields, row))  # values beyond the known fields: appended by a newer build
             values["direction"] = _DIRECTIONS[values["direction"]]
-            channels.append(DocsisChannel(**values))
+            channel = _stored_channel(values)
+            if channel is not None:
+                channels.append(channel)
         return channels
     except Exception as e:  # whatever is wrong with one stored row, the rest of the history stays readable
         reason = f"{type(e).__name__}: {e}"[:200]
@@ -344,6 +348,19 @@ def decode_channels(detail: Optional[str]) -> List[DocsisChannel]:
             _warned.add(reason)
             logger.warning(f"Unreadable DOCSIS channel detail in line_samples, read as no channels ({reason})")
         return []
+
+
+def _stored_channel(values: Dict[str, Any]) -> Optional[DocsisChannel]:
+    """A stored channel, without the figures no channel can have (an older version stored what the modem said); None
+    when its id or power, without which it is nothing, is one of them."""
+    if within(values["channel_id"], CHANNEL_IDS) is None or within(values["power_dbmv"], POWER_DBMV) is None:
+        return None
+    values["frequency_mhz"] = within(values["frequency_mhz"], FREQUENCY_MHZ) or 0.0
+    values["snr_db"] = within(values["snr_db"], SNR_DB)
+    for name in ("correcteds", "uncorrectables"):  # (None stays: the modem did not say)
+        values[name] = within(values[name], CODEWORDS)
+    values["uncorrectables_recent"] = within(values["uncorrectables_recent"], CODEWORDS) or 0
+    return DocsisChannel(**values)
 
 
 def encode_summary(downstream_power_avg: Optional[float], downstream_snr_avg: Optional[float],
@@ -358,7 +375,7 @@ def encode_summary(downstream_power_avg: Optional[float], downstream_snr_avg: Op
 def decode_summary(summary: Optional[str]) -> Dict[str, Any]:
     """DocsisSignalSnapshot field -> value for the averages in a `summary`."""
     data = json.loads(summary) if summary else {}
-    return {name: data.get(short) for short, name in _SUMMARY_KEYS}
+    return {name: within(data.get(short), SNR_DB if short == "ds_snr" else POWER_DBMV) for short, name in _SUMMARY_KEYS}
 
 
 def line_sample(device_id: str, snapshot: DocsisSignalSnapshot) -> LineSample:
@@ -411,7 +428,8 @@ class DocsisHistory:
                                             padding_seconds: float = 120.0) -> List[DocsisSignalSnapshot]:
         """Snapshots with start_time - padding_seconds <= ts <= end_time + padding_seconds, oldest first."""
         samples = await self.repository.get_line_samples(self.device_id, start_time, end_time, padding_seconds)
-        return [snapshot_from_sample(s) for s in samples if s.technology == TECHNOLOGY]
+        # a month is some 1,500 readings of 40 channels, half a second of plain Python: off the event loop
+        return await asyncio.to_thread(lambda: [snapshot_from_sample(s) for s in samples if s.technology == TECHNOLOGY])
 
     async def get_channel_history(self, start_time: float, end_time: float, channel_id: Optional[int] = None,
                                   direction: Optional[str] = None, bucket_seconds: Optional[float] = None) -> List[list]:
@@ -420,6 +438,25 @@ class DocsisHistory:
         samples = await self.repository.get_line_samples(self.device_id, start_time, end_time,
                                                          bucket_seconds=bucket_seconds)
         return channel_history_rows(samples, channel_id, direction)
+
+
+# --- the last burst of errors -----------------------------------------------------------------------------------------
+
+LAST_BURST_SECONDS = 24 * 3600.0  # how long the line card names a burst that is over
+
+
+async def last_error_burst(repository: Any, device_id: str, now: float,
+                           levels: Optional[LineSignalConfig] = None) -> Optional[Dict[str, Any]]:
+    """The newest stored reading of the last LAST_BURST_SECONDS whose new uncorrectable codewords were a burst by
+    their rate (judge_errors; a small count that only follows another is not one): {"at", "errors", "channels"
+    (how many counted new ones; None when the channels were not stored)}. None when there was none."""
+    for ts, recent, before in await repository.get_line_error_rows(device_id, now - LAST_BURST_SECONDS):
+        if judge_errors(recent, ts - before if before else None, None, False, levels)[0] == GOOD:
+            continue
+        rows = await repository.get_line_samples(device_id, ts, ts)
+        hit = sum(1 for c in decode_channels(rows[0].detail) if c.uncorrectables_recent > 0) if rows else 0
+        return {"at": ts, "errors": recent, "channels": hit or None}
+    return None
 
 
 # --- per-channel history ----------------------------------------------------------------------------------------------
@@ -452,7 +489,10 @@ def channel_history_rows(samples: Iterable[LineSample], channel_id: Optional[int
                     continue
                 if want_dir is not None and ch[i_dir] != want_dir:
                     continue
-                rows.append([ts, ch[i_dir], ch[i_id], ch[i_pw], ch[i_snr], ch[i_rec] or 0])
+                if within(ch[i_id], CHANNEL_IDS) is None or within(ch[i_pw], POWER_DBMV) is None:
+                    continue  # (as _stored_channel: a figure no channel can have)
+                rows.append([ts, ch[i_dir], ch[i_id], ch[i_pw], within(ch[i_snr], SNR_DB),
+                             within(ch[i_rec], CODEWORDS) or 0])
         except Exception as e:
             reason = f"{type(e).__name__}: {e}"[:200]
             if reason not in _warned:

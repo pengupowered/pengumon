@@ -86,14 +86,18 @@ class IgdInfo:
 
 def parse_ssdp_answer(source: str, datagram: bytes) -> Optional[str]:
     """The description URL of an IGD's search answer, or None when the answer is not one, or its LOCATION is not
-    plain http on the private address it came from."""
+    plain http on the private address it came from (also when it is no URL at all, such as "http://[")."""
     location = ssdp_location(datagram)
     if location is None:
         return None
-    parts = urlsplit(location)
+    try:
+        parts = urlsplit(location)
+        host = parts.hostname
+    except ValueError:  # one device's nonsense leaves the others' answers to be read
+        return None
     if parts.scheme != "http" or address_class(source) not in (PRIVATE, LINK_LOCAL):
         return None
-    host_ip, source_ip = parse(parts.hostname), parse(source)
+    host_ip, source_ip = parse(host), parse(source)
     if host_ip is None or host_ip != source_ip:
         return None
     return location

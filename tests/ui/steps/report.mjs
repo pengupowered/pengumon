@@ -82,7 +82,7 @@ export const steps = [
     const row = async () => page.evaluate(() => ({
       title: document.querySelector("#reportOutput [data-v=spikesTitle]")?.textContent,
       avg: document.querySelector("#reportOutput [data-v=spikesAvg]")?.textContent,
-      tips: [...document.querySelectorAll("#reportOutput .rep-sp .sp-day")].map((b) => b.dataset.tip),
+      tips: [...document.querySelectorAll("#reportOutput .rep-sp[data-kind=spikes] .sp-day")].map((b) => b.dataset.tip),
       lost: document.querySelectorAll("#reportOutput .days .day").length }));
     const sum = (r) => r.tips.reduce((a, t) => a + Number(/ · (\d+) spikes?/.exec(t)[1]), 0);
     await until(() => document.querySelector("#reportOutput [data-v=spikesAvg]"));
@@ -107,10 +107,10 @@ export const steps = [
 
   ["latency spikes per week past 31 days: the row follows the bars of what was lost (a bar a week), the average is still per day, also on a phone", async ({ chooseRange, eq, noSideways, ok, openPanel, page, phone, settled, showCard, until }) => {
     const row = () => page.evaluate(() => ({ title: document.querySelector("#reportOutput [data-v=spikesTitle]")?.textContent, avg: document.querySelector("#reportOutput [data-v=spikesAvg]")?.textContent,
-      tips: [...document.querySelectorAll("#reportOutput .rep-sp .sp-day")].map((b) => b.dataset.tip), widths: [...document.querySelectorAll("#reportOutput .rep-sp .sp-day")].map((b) => b.getBoundingClientRect().width),
+      tips: [...document.querySelectorAll("#reportOutput .rep-sp[data-kind=spikes] .sp-day")].map((b) => b.dataset.tip), widths: [...document.querySelectorAll("#reportOutput .rep-sp[data-kind=spikes] .sp-day")].map((b) => b.getBoundingClientRect().width),
       lost: document.querySelectorAll("#reportOutput .days .day, #reportOutput .sw-col").length }));
     const check = (where) => async (id) => {
-      await until(() => document.querySelector("#reportOutput .rep-sp .sp-day"));
+      await until(() => document.querySelector("#reportOutput .rep-sp[data-kind=spikes] .sp-day"));
       const r = await row();
       const unit = id === "90d" || id === "all" ? "week" : "day";
       eq(`${where} ${id}: the title`, r.title, `Latency spikes per ${unit}`);

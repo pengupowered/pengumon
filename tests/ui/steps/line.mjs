@@ -144,7 +144,7 @@ export const steps = [
     ok("meta", /^Fiber · [\d.]+ · Xfinity gateway$/.test((await text(`${LINE} [data-f=meta]`)).trim()));
   }, { variants: ["unknownline"] }],
 
-  ["every range draws the channel history (a heatmap of every channel and the detail chart of one), on a desktop and a phone, in every theme", async ({ LINE, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, page, phone, rangeState, settled, until }) => {
+  ["every range draws the channel history (a heatmap of every channel and the detail chart of one), on a desktop and a phone, in every theme", async ({ WIDE_TYPE, LINE, atEveryRange, axisOk, chartAxis, click, dialogProblems, eq, everyLook, noSideScroll, ok, page, phone, rangeState, settled, until }) => {
     const open = async () => {
       await click(`${LINE} [data-action=openChannelsModal]`);
       await click("#btnChannelsHistory");
@@ -179,7 +179,7 @@ export const steps = [
       await open();
       await atEveryRange("#chHistRanges", "#chHistDetailChart", check("phone"));
       await click("[data-action=closeModal][data-arg=channelsModal]");
-    });
+    }, WIDE_TYPE);
   }, { variants: ["longhistory"] }],
 
   ["All starts at the oldest stored reading when that is younger than the retention: the channel history (42 days of data, then 400)", async ({ LINE, chartAxis, chooseRange, click, eq, forgetRequests, ok, page, rangeState, requestsTo, settled, until, youngData }) => {

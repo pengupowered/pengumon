@@ -18,9 +18,12 @@ it. A child task started inside a session checks out its own connection. With `r
 sessions share the connection. `reader()` is a shared session on the first connection, which `read()` may also hand
 out. In-memory databases always have the one connection, whatever `readers` says.
 
-A read session finishes every statement before it returns: the rows are fetched and the cursor is closed
-right away. An unfinished SELECT would keep a read transaction open on the long-lived reader, which would
-pin an old snapshot (stale reads) and stop WAL checkpoints.
+A read session runs every statement in one call on the connection's thread: execute, fetch every row, close the
+cursor, with no await in between. A SELECT left open across an await (executed in one step, fetched in the next)
+keeps a read transaction open on the long-lived reader, and every statement another task starts on that connection
+meanwhile shares its snapshot, which can be older than a write that has already committed: a read straight after a
+write could return the row from before it. It would also stop WAL checkpoints. Anything else a session forwards to
+aiosqlite (`cursor()`, say) does not get this guarantee: use `execute`.
 
 In-memory databases (":memory:" or a "mode=memory" URI) cannot have a second connection (it would be a
 different, empty database), so there the reader *is* the writer. That is the only mode in which a read can
@@ -122,18 +125,27 @@ class ReadSession:
         return _Statement(self._run("executemany", sql, parameters))
 
     async def _run(self, method: str, sql: str, parameters: Any) -> Prefetched:
+        """Execute, fetch and close as ONE call on the connection's thread (aiosqlite's `_execute`, the queue its own
+        methods use): no statement of this session is open while another task's runs on the connection, so each
+        statement starts its own read snapshot and sees every write committed before it began."""
         connection = self._connection
-        if method == "execute":
-            cursor = await connection.execute(sql, () if parameters is None else parameters)
-        else:
-            cursor = await connection.executemany(sql, parameters)
-        try:
-            if self.row_factory is not None:
-                cursor.row_factory = self.row_factory
-            rows = await cursor.fetchall()
-            return Prefetched(rows, cursor.description, cursor.rowcount, cursor.lastrowid)
-        finally:
-            await cursor.close()
+        row_factory = self.row_factory
+
+        def run() -> Prefetched:
+            cursor = connection._conn.cursor()  # the sqlite3 connection, on its own thread
+            try:
+                if row_factory is not None:
+                    cursor.row_factory = row_factory
+                if method == "execute":
+                    cursor.execute(sql, () if parameters is None else parameters)
+                else:
+                    cursor.executemany(sql, parameters)
+                rows = cursor.fetchall()
+                return Prefetched(rows, cursor.description, cursor.rowcount, cursor.lastrowid)
+            finally:
+                cursor.close()
+
+        return await connection._execute(run)
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):

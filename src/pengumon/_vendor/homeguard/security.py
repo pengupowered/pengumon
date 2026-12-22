@@ -14,11 +14,14 @@ Threats this addresses:
   <PREFIX>_SESSION_MAX_AGE_DAYS (default 30) and whenever the token changes. With a `SessionStore` from the app,
   POST /logout refuses that cookie from then on, and POST /logout?everywhere=1 every cookie issued until then.
   Without one, POST /logout only clears the cookie of the browser that sends it.
-* **Guessing the token** - every failed credential (Bearer, /login, a signed link's key) is counted per client
-  address (an IPv6 address by its /64) and for all addresses together (`AuthThrottle`); past either limit the
-  credential is not even compared. A valid session cookie and the read token are never throttled, an address that
-  has signed in recently is exempt from the all-addresses ceiling, so guesses from elsewhere cannot lock the owner
-  out, and a POST to /login must be same-origin, so another site's page cannot submit guesses to drive the count.
+* **Guessing the token** - every failed credential (Bearer, /login) is counted per client address (an IPv6 address
+  by its /64) and for all addresses together (`AuthThrottle`); past either limit the credential is not even compared.
+  Wrong signed-link keys are counted the same way in a throttle of their own that gates only link keys, so a page
+  that loads a link with a wrong key cannot lock its viewer's address out of /login or Bearer tokens. A valid session
+  cookie and the read token are never throttled, nor is a correct signed-link key when the link is keyed by the
+  session secret (`link_keys_unguessable`); an address that has signed in recently is exempt from the all-addresses
+  ceiling, so guesses from elsewhere cannot lock the owner out, and a POST to /login must be same-origin, so another
+  site's page cannot submit guesses to drive the count.
 * **Oversized bodies** and **abuse of expensive endpoints** (`rate_limit`).
 
 Optionally (`<PREFIX>_VIEW_WITHOUT_TOKEN`, off by default, and only for an app whose profile declares a
@@ -79,6 +82,7 @@ SESSION_KEY_LABEL_SECRET = "homeguard-session-key-v3|"
 CAPABILITY_LABEL_SECRET = "homeguard-capability-v3|"
 TOKEN_ID_LABEL = "homeguard-token-id|"
 MIN_SESSION_SECRET_LENGTH = 16
+LOG_PATH_CHARS = 200  # a request path in a log line is cut to this many characters (see _loggable)
 RESERVED_PURPOSE_PREFIX = "homeguard-"
 
 # The token kept as a hash (SecurityConfig.access_hash): {"salt": hex, "n": int, "r": int, "p": int, "hash": hex},
@@ -589,6 +593,17 @@ class SecurityConfig:
         view_without_token). Without a token everyone may do everything anyway."""
         return self.token_set and self.view_without_token
 
+    @property
+    def link_keys_unguessable(self) -> bool:
+        """True when a signed link's key cannot be found by guessing: it is keyed by the session secret (random, the
+        app's). Derived from the token instead, each guess of the token gives a key to try, whatever the token's length
+        (a long token need not be a random one), so wrong keys must keep being counted and a throttled client's keys
+        not compared. When True, a correct key is accepted even from a client whose link keys are throttled: a link is
+        opened from other sites by design (a calendar app), so any page could otherwise load it with a wrong key and
+        lock the calendar apps out of an address that every client shares (a NAT, a rootless container's port
+        forward)."""
+        return bool(self.session_secret)
+
     @classmethod
     def from_env(cls, session_store: Optional[SessionStore] = None):
         prefix = cls.PROFILE.env_prefix
@@ -768,6 +783,14 @@ color:#fff;font:inherit;font-weight:600;cursor:pointer}}.err{{color:#f87171;font
 <button type="submit">Sign in</button>{error}</form></body></html>"""
 
 
+def _loggable(text: str, limit: int = LOG_PATH_CHARS) -> str:
+    """`text` (a request path, which anyone can choose) for a log line: as a Python literal, so a control character
+    (a decoded %0A) cannot start a forged line, and cut to `limit` characters, so a 64 KB path neither fills the log
+    nor feeds 64 KB to the app's log filters."""
+    shown = repr(text[:limit])
+    return shown if len(text) <= limit else f"{shown}... ({len(text)} characters)"
+
+
 class _BodyTooLarge(Exception):
     pass
 
@@ -815,8 +838,9 @@ class LoginThrottle:
 
 
 class AuthThrottle:
-    """Failed credentials (a wrong Bearer token, a wrong token on /login, a wrong signed-link key), counted per client
-    key (`client_key`: an IPv6 address by its /64) and for all clients together.
+    """Failed credentials (a wrong Bearer token, a wrong token on /login), counted per client key (`client_key`: an
+    IPv6 address by its /64) and for all clients together. The middleware keeps a second one for wrong signed-link
+    keys, which gates only link keys (`SecurityMiddleware.link_throttle`).
 
     * Per client: after `limit` failures within `window` seconds, that client's credentials are not compared at all
       until the oldest failure is `window` old (429). Someone at another address is not affected.
@@ -827,7 +851,8 @@ class AuthThrottle:
       wait while such an attack goes on (or use a signed-in browser); that is the price of the ceiling.
     * Session cookies are never counted or refused here: one cannot be guessed (an HMAC-SHA256), and every browser
       holds an invalid one after a new token, its maximum age or a sign-out everywhere. Nor is a correct read token
-      (random, so as unguessable): the middleware compares it before it asks `refused`.
+      (random, so as unguessable): the middleware compares it before it asks `refused`. Signed-link keys are not
+      counted here at all (see `SecurityMiddleware.link_throttle`).
 
     Memory is bounded: at most `max_keys` client keys with failures and `max_known` known clients."""
 
@@ -976,6 +1001,9 @@ THROTTLED_DETAIL = {
     "client": "Too many failed sign-in attempts from this address. Wait a minute and try again.",
     "server": "Too many failed sign-in attempts on this server. Wait a minute and try again, or use a browser "
               "that is still signed in.",
+    # wrong signed-link keys (SecurityMiddleware.link_throttle): only link keys are refused
+    "link-client": "Too many wrong link keys from this address. Wait a minute and try again.",
+    "link-server": "Too many wrong link keys on this server. Wait a minute and try again.",
 }
 READER_REFUSED = "The read token can only read. This needs the password."
 
@@ -1040,7 +1068,12 @@ class SecurityMiddleware:
         self.profile: AppProfile = cfg.PROFILE
         self.logger = logging.getLogger(f"{self.profile.slug}.security")
         self.throttle = AuthThrottle()
+        # Wrong signed-link keys, counted apart: a link is opened from other sites by design, so any page can load it
+        # with a wrong key (<img src=...?key=x>); counted with the token's failures, that would lock its viewer's
+        # address out of /login and Bearer tokens. This one refuses only link keys.
+        self.link_throttle = AuthThrottle()
         _THROTTLES.add(self.throttle)
+        _THROTTLES.add(self.link_throttle)
         self._hashed = _HashedTokenCheck()
         for purpose in self.profile.capabilities.values():
             # a link key is a published HMAC of its purpose: it must never equal a session purpose or key label
@@ -1126,8 +1159,9 @@ class SecurityMiddleware:
     async def _authenticate(self, scope, headers: Dict[str, str], path: str) -> Tuple[Optional[str], Optional[str]]:
         """(how this request is signed in, or None; why its credential was not compared, or None). The first is "open"
         when no token is configured, else "bearer", "reader", "cookie" or "link". The second is "client" or "server"
-        (AuthThrottle.refused) when it carries a Bearer token or a link key that was not compared because of failed
-        attempts; a valid session cookie or read token is never refused."""
+        (AuthThrottle.refused) when it carries a Bearer token that was not compared because of failed attempts, and
+        "link-client" or "link-server" for a link key refused by the link keys' own throttle; a valid session cookie or
+        read token is never refused, nor a correct link key when the config's link_keys_unguessable."""
         cfg = self.cfg
         if not cfg.token_set:
             return "open", None
@@ -1163,16 +1197,23 @@ class SecurityMiddleware:
             query = scope.get("query_string", b"").decode("utf-8", "replace")
             link_key = parse_qs(query).get("key", [""])[0]
             if link_key:
-                refused = self.throttle.refused(key)
-                if refused:
-                    return None, refused
+                links = self.link_throttle  # link keys only: never /login or a Bearer token
+                refused = links.refused(key)
+                # A key keyed by the session secret is compared even while this client's link keys are throttled: any
+                # page can load the link with a wrong key, and must not lock out the calendar apps that share the
+                # address. A key derived from the token is not: each guess of the token gives a key to try.
+                if refused and not cfg.link_keys_unguessable:
+                    return None, "link-" + refused
                 try:
                     expected = cfg.capability_key(purpose)
                 except ValueError:
                     return None, None
                 if _same(link_key, expected):
+                    links.succeed(key)  # exempt from the link keys' all-clients ceiling only
                     return "link", None
-                self.throttle.fail(key)
+                if refused:  # wrong, while throttled: refused, and not counted (as a Bearer token then)
+                    return None, "link-" + refused
+                links.fail(key)
         return None, None
 
     async def _confirm(self, scope, presented: Any) -> bool:
@@ -1237,7 +1278,7 @@ class SecurityMiddleware:
                 # a form of this origin's own page under Referrer-Policy: no-referrer, for which browsers send
                 # "Origin: null"; Sec-Fetch-Site cannot be set by a page, and another site's page gets "cross-site"
                 return None
-            self.logger.warning(f"Blocked cross-origin {ctx.method} {ctx.path} from origin {origin[:80]!r}")
+            self.logger.warning(f"Blocked cross-origin {ctx.method} {_loggable(ctx.path)} from origin {origin[:80]!r}")
             return Rejection(403, "Cross-origin request blocked.")
         if ctx.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
             return Rejection(403, "Cross-site request blocked.")
@@ -1245,7 +1286,8 @@ class SecurityMiddleware:
 
     def _throttled(self, ctx: "_Request", refused: str) -> Rejection:
         key = self._client(ctx.scope)
-        return Rejection(429, THROTTLED_DETAIL[refused], retry_after=self.throttle.retry_after(key))
+        throttle = self.link_throttle if refused.startswith("link-") else self.throttle
+        return Rejection(429, THROTTLED_DETAIL[refused], retry_after=throttle.retry_after(key))
 
     async def _guard_auth(self, ctx: "_Request") -> Optional[Rejection]:
         p = self.profile
@@ -1344,7 +1386,7 @@ class SecurityMiddleware:
         headers = self._headers(scope)
         problem, auth = await self._websocket_auth(scope, headers)
         if problem is not None:
-            self.logger.warning(f"Rejected websocket {scope.get('path', '')}: {problem}")
+            self.logger.warning(f"Rejected websocket {_loggable(scope.get('path', ''))}: {problem}")
             await receive()  # websocket.connect
             await send({"type": "websocket.close", "code": 1008})
             return

@@ -1,5 +1,13 @@
 {
   "indexes": {
+    "idx_brief_losses_start": {
+      "columns": [
+        "start_time"
+      ],
+      "origin": "c",
+      "table": "brief_losses",
+      "unique": false
+    },
     "idx_device_events_device_ts": {
       "columns": [
         "device_id",
@@ -252,6 +260,53 @@
     }
   },
   "tables": {
+    "brief_losses": {
+      "columns": {
+        "burst": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        "end_time": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "id": {
+          "default": null,
+          "not_null": false,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        "kind": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "load_pct": {
+          "default": null,
+          "not_null": false,
+          "pk": 0,
+          "type": "REAL"
+        },
+        "stage": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        "start_time": {
+          "default": null,
+          "not_null": true,
+          "pk": 0,
+          "type": "REAL"
+        }
+      },
+      "without_rowid": false
+    },
     "client_names": {
       "columns": {
         "mac": {

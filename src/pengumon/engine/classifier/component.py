@@ -7,14 +7,9 @@ still waiting to become an incident is stored as a latency spike ending at its l
 incident while it was watched).
 """
 
-import time
-
 from pengumon.components import Component, Context
 from pengumon.engine.classifier import OutageClassifier
 from pengumon.lines import wording
-from pengumon.observability import get_logger
-
-_log = get_logger("pengumon")  # the app's lifecycle lines keep the logger name they have always had
 
 
 async def register(ctx: Context) -> Component:
@@ -24,6 +19,7 @@ async def register(ctx: Context) -> Component:
         on_incident_started=notifier.on_incident_started if notifier else None,
         on_incident_resolved=notifier.on_incident_resolved if notifier else None,
         on_incident_escalated=notifier.on_incident_escalated if notifier else None,
+        on_measuring_stopped=notifier.on_measuring_stopped if notifier else None,
         line_technology=ctx.state.devices.line_technology(),
     )
     ctx.state.classifier = classifier
@@ -35,14 +31,6 @@ async def register(ctx: Context) -> Component:
 
     async def stop() -> None:
         await classifier.cancel_background()
-        try:
-            await classifier.tracker.flush_pending()
-        except Exception as e:
-            _log.error(f"Error storing the pending latency spike on shutdown: {e}")
-        if classifier.active_incident and classifier.active_incident.id:
-            try:
-                await repository.resolve_incident(classifier.active_incident.id, time.time())
-            except Exception as e:
-                _log.error(f"Error resolving active incident on shutdown: {e}")
+        await classifier.shutdown()
 
     return Component("classifier", stop=stop)

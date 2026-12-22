@@ -18,7 +18,9 @@
     </div>
     <footer class="modal-f">
       <div class="left"><button type="button" class="btn primary" data-action="copyDossierToClipboard" id="btnCopyDossier"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy as Markdown</span></button>
-        <button type="button" class="btn outline" data-action="downloadDossierMarkdown" id="btnDownloadDossier"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download .md</button></div>
+        <button type="button" class="btn outline" data-action="downloadDossierMarkdown" id="btnDownloadDossier"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download .md</button>
+        <button type="button" class="btn outline" data-action="downloadDossierCsv" id="btnCsvDossier" title="One row per outage of this window"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span>Download CSV</span></button>
+        <button type="button" class="btn outline" data-action="printDossier" id="btnPrintDossier" title="Print, or save as PDF from the print dialog"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>Print</button></div>
       <button type="button" class="btn" data-action="closeModal" data-arg="dossierModal">Done</button>
     </footer>
   </div>

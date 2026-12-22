@@ -34,6 +34,10 @@ class Kind:
     # raised on latency or jitter with no loss: one that ends before classifier.latency_incident_after_seconds is a
     # latency spike (incidents.spikes), not an incident
     latency_only: bool = False
+    # part of the internet fails while the rest of it answers (one server, or IPv6 only): recorded, but no fault of the
+    # line. Never announced, never down time, in no outage, and never in the way of a real incident
+    # (engine.classifier.ClassifierCore keeps a tracker of its own for these)
+    minor: bool = False
 
 
 _ROWS = (
@@ -61,6 +65,8 @@ _ROWS = (
     Kind("legacy_other", None),
     Kind("internet_outage", "internet"),  # public targets fail while no LAN target is configured: not attributable
     Kind("internet_loss", "internet"),
+    Kind("server_outage", "internet", minor=True),  # a minority of the public servers fails, the others answer
+    Kind("ipv6_outage", "internet", minor=True),  # the IPv6 public servers fail while IPv4 works
 )
 
 KINDS: Dict[str, Kind] = {k.name: k for k in _ROWS}
@@ -104,6 +110,7 @@ CauseCode = Literal[tuple(CAUSE_CODES)]
 LOAD_EXPLAINABLE_KINDS: FrozenSet[str] = frozenset(k.name for k in _ROWS if k.load_explainable)
 ISP_LINE_KINDS: FrozenSet[str] = frozenset(k.name for k in _ROWS if k.isp_line)
 LATENCY_ONLY_KINDS: FrozenSet[str] = frozenset(k.name for k in _ROWS if k.latency_only)
+MINOR_KINDS: FrozenSet[str] = frozenset(k.name for k in _ROWS if k.minor)
 
 
 def register_kind(kind: Kind) -> None:
@@ -122,6 +129,11 @@ def kinds_in_scope(scope: Scope) -> Tuple[str, ...]:
 def is_service_kind(kind: Optional[str]) -> bool:
     k = KINDS.get(kind or "")
     return k is not None and k.scope == "service"
+
+
+def is_minor_kind(kind: Optional[str]) -> bool:
+    """Whether an incident of this kind is a minor one (Kind.minor)."""
+    return kind in MINOR_KINDS
 
 
 def incident_cause(kind: Optional[str], cause_code: str, description: Optional[str] = None) -> str:

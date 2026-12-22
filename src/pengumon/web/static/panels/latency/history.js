@@ -1,6 +1,6 @@
 // Latency history: the range buttons, the live backfill, the stored-history views and the incident window the inspector
 // asks for. Each view fetches /api/history (compact rows), turns the per-target samples into the chart's view model
-// (path series, band, loss, charts.js) and adds the WAN download from the primary WAN device's history.
+// (path series, band, loss, charts.js) and adds the WAN download from the primary WAN device's history (load-overlay.js).
 
 import { registerActions } from '../../js/dispatch.js';
 import { maxLivePoints, state } from '../../js/state.js';
@@ -9,6 +9,7 @@ import { has, median } from '../../js/values.js';
 import { pageLeaving } from '../../js/modal.js';
 import { targetList } from '../../js/targets.js';
 import { SERIES, combine, roundKeys, seriesMembers, wholeEdges } from '../../js/path.js';
+import { loadQuery, loadValues } from './load-overlay.js';
 import { joinLive, liveFeedReady, pingTargets, renderCharts, resetView, setLineMode, view } from './charts.js';
 import { settingsValues, val } from '../../js/settings-values.js';
 import { primaryDevice } from '../../js/devices.js';
@@ -87,20 +88,16 @@ function fill(samples, round) {
   return times;
 }
 
-// The WAN download behind the latency: each point takes the nearest router reading within `tolerance` seconds.
-async function attachLoadOverlay(seq, times, startTime, endTime, tolerance) {
+// The WAN download behind the latency (load-overlay.js). `bucket`: the chart's seconds per point for a stored range.
+async function attachLoadOverlay(seq, times, startTime, endTime, bucket) {
   const device = primaryDevice('wan_counters');
   if (!times.length || !device) return;
   try {
-    const { ok, data } = await request(`/api/devices/${encodeURIComponent(device.id)}/history?start_time=${startTime}&end_time=${endTime}`);
-    if (!ok) return;
-    const snaps = data.filter((r) => has(r.wan_rx_rate_mbps));
-    if (!snaps.length || seq !== requestSeq) return;
-    let j = 0;
-    view.wan = view.times.map((t) => { // (the points the live feed added while this was fetched are in view.times too)
-      while (j + 1 < snaps.length && Math.abs(snaps[j + 1].timestamp - t) <= Math.abs(snaps[j].timestamp - t)) j++;
-      return Math.abs(snaps[j].timestamp - t) <= tolerance ? Math.round(snaps[j].wan_rx_rate_mbps * 10) / 10 : null;
-    });
+    const { ok, data } = await request(`/api/devices/${encodeURIComponent(device.id)}/history?${loadQuery(startTime, endTime, bucket)}`);
+    if (!ok || seq !== requestSeq) return;
+    const wan = loadValues(data, view.times, bucket); // (the points the live feed added while this was fetched are in view.times too)
+    if (!wan.some(has)) return;
+    view.wan = wan;
     renderCharts();
   } catch (err) {
     if (!pageLeaving()) console.error('Error loading WAN load overlay:', err); // (a reload cuts the request off: no error)
@@ -153,7 +150,7 @@ export async function preloadLiveHistory() {
     // the feed's messages of the rounds after the newest stored one: a round's message goes out before the next round
     // starts, an interval after it began, so a message later than that is of a later round
     if (times.length) joinLive(times[times.length - 1] + (Number(val(settingsValues(), 'prober.interval_seconds', 1)) || 1));
-    attachLoadOverlay(seq, times, startTime, now, 30);
+    attachLoadOverlay(seq, times, startTime, now);
   } catch (err) {
     if (!pageLeaving()) console.error('Error preloading live history:', err); // (a reload cuts the request off: no error)
   }
@@ -175,7 +172,7 @@ async function loadHistory(durationSeconds) {
     if (all) label(`${allStoredWords(retentionDays('probes'), since)} · avg per ${per(bucket)}`);
     if (!samples || !samples.length) { emptied(samples ? 'no probes stored in this range' : 'could not load the history'); return; }
     const times = fill(samples, false);
-    attachLoadOverlay(seq, times, start, now, Math.max(30, bucket * 1.5));
+    attachLoadOverlay(seq, times, start, now, bucket);
   } catch (err) {
     if (pageLeaving()) return; // (a reload cuts the request off: no error)
     console.error('Error fetching history:', err);
@@ -211,7 +208,7 @@ export async function loadHistoricalRange(startTime, endTime) {
     const samples = await fetchSamples(`start_time=${startTime}&end_time=${endTime}`);
     if (seq !== requestSeq || !samples || !samples.length) return;
     const times = fill(samples, true);
-    attachLoadOverlay(seq, times, startTime, endTime, 30);
+    attachLoadOverlay(seq, times, startTime, endTime);
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.querySelector('[data-panel="latency"] .panel').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
   } catch (err) {

@@ -26,8 +26,8 @@ installs a per-user service without it. On Linux, ping without root needs one sy
 
 Probing works with any equipment: it pings the hops between you and the internet. Reading a modem or router (traffic,
 signal levels, connected devices) is an optional extra with its own drivers: Xfinity/Comcast gateways, AsusWRT, OpenWrt,
-anything with SNMP, and routers that answer UPnP. The table with how each was tested is in the
-[README](../README.md#supported-devices) and [devices.md](devices.md). In the dashboard, Settings > Devices and services >
+anything with SNMP, and routers that answer UPnP. The table with how each was tested is in
+[devices.md](devices.md#supported-devices). In the dashboard, Settings > Devices and services >
 **Add a device** shows a card for each kind with how well it was tested; **My router isn't listed** explains the generic
 UPnP and SNMP options. Neither reads yours? [adding-a-device.md](adding-a-device.md).
 

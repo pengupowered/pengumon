@@ -149,8 +149,9 @@ export function renderTracks(data) {
   const labels = times.map((t) => localFormat(t * 1000, { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
   const inside = times.map((t, i) => [t, i]).filter(([t]) => t >= data.event_start && t <= data.event_end).map(([, i]) => i);
   const expected = data.incident && data.incident.expected;
+  const tone = expected ? '--busy' : data.incident.minor ? '--unknown' : data.incident.severity === 'critical' ? '--crit' : '--warn';
   band = inside.length
-    ? { i0: inside[0], i1: inside[inside.length - 1], color: expected ? '--busy-bg' : data.incident.severity === 'critical' ? '--crit-bg' : '--warn-bg', edge: expected ? '--busy' : data.incident.severity === 'critical' ? '--crit' : '--warn' }
+    ? { i0: inside[0], i1: inside[inside.length - 1], color: `${tone}-bg`, edge: tone }
     : null;
 
   const ids = sortTargetsByCanonical(targetSet);

@@ -184,7 +184,8 @@ def test_gauges_read_the_app_state_and_stay_quiet_without_one():
     off = SimpleNamespace(id="modem", enabled=False, latest_snapshot=SimpleNamespace(status="error"))
     observe_state(SimpleNamespace(
         prober=SimpleNamespace(stats=stats, last_round_ts=time.time() - 3),
-        classifier=SimpleNamespace(last_diagnosis=SimpleNamespace(status="busy"), active_incident=object()),
+        classifier=SimpleNamespace(last_diagnosis=SimpleNamespace(status="busy"), active_incident=object(),
+                                   tracker=SimpleNamespace(active_incident=object())),
         devices=SimpleNamespace(all=lambda: (device, off)),
     ))
     try:

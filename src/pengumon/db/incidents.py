@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Set
 import aiosqlite
 
 from pengumon.incidents.loss import loss_span, probe_window
-from pengumon.incidents.taxonomy import CAUSE_CODES, ISP_LINE_KINDS, kinds_in_scope
+from pengumon.incidents.taxonomy import CAUSE_CODES, ISP_LINE_KINDS, MINOR_KINDS, kinds_in_scope
 from pengumon.incidents.model import Incident
 from pengumon.models.probes import PathTraceHop
 
@@ -257,7 +257,12 @@ class IncidentQueries:
                 return (await cursor.fetchone())[0]
 
     async def count_network_incidents(self, include_expected: bool = True) -> int:
-        return await self.count_incidents(include_expected, scope="network")
+        """The network incidents without the minor ones (Kind.minor: one internet server, IPv6 only)."""
+        where, params = self._incident_filter(include_expected, "network")
+        where += f"{' AND' if where else 'WHERE'} COALESCE(kind, '') NOT IN ({','.join('?' * len(MINOR_KINDS))})"
+        async with self._db.read() as db:
+            async with db.execute(f"SELECT COUNT(*) FROM incidents {where}", [*params, *sorted(MINOR_KINDS)]) as cursor:
+                return (await cursor.fetchone())[0]
 
     async def get_incident_by_id(self, incident_id: int) -> Optional[Incident]:
         """Retrieves a single incident by ID."""
@@ -279,14 +284,19 @@ class IncidentQueries:
         self._incidents_version += 1
 
     async def update_incident_classification(
-        self, incident_id: int, kind: str, cause_code: str, title: str, description: str, severity: str
+        self, incident_id: int, kind: str, cause_code: str, title: str, description: str, severity: str,
+        affected_targets: Optional[List[str]] = None,
     ):
-        """Stores a changed diagnosis (an incident that escalated): what the load backfills read is the stored kind."""
+        """Stores a changed diagnosis (an incident that escalated, or whose cause was judged again at its end): what the load
+        backfills read is the stored kind. `affected_targets`: the new ones (None: they stay)."""
         async with self._db.write() as db:
             await db.execute(
                 "UPDATE incidents SET kind = ?, cause_code = ?, title = ?, description = ?, severity = ? WHERE id = ?",
                 (kind, cause_code, title, description, severity, incident_id),
             )
+            if affected_targets is not None:
+                await db.execute("UPDATE incidents SET affected_targets = ? WHERE id = ?",
+                                 (json.dumps(affected_targets), incident_id))
         self._incidents_version += 1
 
     async def get_incidents_without_load(self, include_annotated: bool = False) -> List[Dict[str, Any]]:

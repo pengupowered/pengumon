@@ -232,6 +232,10 @@ SETTINGS: Tuple[Setting, ...] = tuple(
            "How many probes in a row a latency or jitter spike alone must last to count as a problem; it opens an "
            "incident once it also lasts as long as \"Latency becomes an incident after\".",
            "When incidents start and end", **_SLOW_ROUNDS),
+        _s("classifier.loss_incident_after_seconds", "Loss becomes an incident after",
+           "Loss or an outage that ends sooner is counted as a brief loss (per day, never alerted), not an incident; one "
+           "that lasts longer becomes an incident from its start. An alert comes at most this much later. 0: an incident "
+           "at once.", "When incidents start and end", unit="s"),
         _s("classifier.latency_incident_after_seconds", "Latency becomes an incident after",
            "A latency or jitter problem with no loss that ends sooner is counted as a latency spike (per day, never "
            "alerted), not an incident; one that lasts longer becomes an incident from its start. 0: an incident at "

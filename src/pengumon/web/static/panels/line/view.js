@@ -82,12 +82,13 @@ function microBars(values, level) {
 function errors(box) {
   box.classList.add('gauge', 'fec');
   box.innerHTML = `<div class="g-name"></div><div class="g-val"><span data-f="val">0</span><wbr><small data-f="per">new</small></div>
-    <p class="fec-note" data-f="note"></p><p class="fec-detail" data-f="detail"></p><div class="g-bar-free" role="img" data-f="bars"></div>
+    <p class="fec-note" data-f="note"></p><p class="fec-detail" data-f="detail"></p><p class="fec-detail" data-f="burst" hidden></p><div class="g-bar-free" role="img" data-f="bars"></div>
     <div class="g-scale" data-f="scale"><span data-f="since"></span><span data-f="now"></span></div>`;
   const val = mark(box.querySelector('[data-f=val]'), 'count');
   const per = mark(box.querySelector('[data-f=per]'), 'per');
   const note = mark(box.querySelector('[data-f=note]'), 'note');
   const detail = mark(box.querySelector('[data-f=detail]'), 'detail');
+  const burst = mark(box.querySelector('[data-f=burst]'), 'burst');
   const bars = mark(box.querySelector('[data-f=bars]'), 'bars');
   const scale = mark(box.querySelector('[data-f=scale]'), 'barsScale');
   return {
@@ -100,6 +101,8 @@ function errors(box) {
       text(note, e.note);
       note.title = e.detail;
       text(detail, e.detail);
+      text(burst, e.burst || '');
+      burst.hidden = !e.burst;
       bars.hidden = !e.bars;
       scale.hidden = !e.bars;
       if (e.bars) {

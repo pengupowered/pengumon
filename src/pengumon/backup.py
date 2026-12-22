@@ -23,10 +23,13 @@ logger = logging.getLogger("pengumon.db")
 SKIP_ENV = "PENGUMON_SKIP_UPGRADE_BACKUP"
 KEEP_AUTOMATIC = 3  # the newest automatic backups kept; older ones are deleted after each new one
 EXTRA_FILES = ("secrets.json", "sessions.json")
+SIDE_SUFFIXES = ("-wal", "-shm", "-journal")  # what SQLite writes beside the database
 # Only a folder with exactly this name is ever pruned, so a backup made by `pengumon backup` (a bare stamp), a
 # before-restore folder, or anything the owner put there is never deleted by Pengumon.
 _AUTOMATIC = re.compile(r"^(\d{8}T\d{6}Z)(?:-(\d+))?-before-v(\d+)-to-v(\d+)$")
 _FREE_SPACE_MARGIN = 1024 * 1024
+_NEW_PRIVATE_FILE = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+                     | getattr(os, "O_BINARY", 0))
 
 
 class NotEnoughSpace(OSError):
@@ -44,7 +47,8 @@ def stamp() -> str:
 def copy_private_file(source: Path, target: Path, purpose: str = "back up") -> None:
     """Copies a regular file without following a symbolic link (a link in the data directory could point at any file
     this account can read). The source is opened with O_NOFOLLOW where the OS has it; a link is refused everywhere.
-    `target` must not exist yet."""
+    `target` must not exist yet: it is created with mode 0600, so no other account can open it at any moment, whatever
+    the umask is."""
     message = f"{source} is a symbolic link; refusing to {purpose} what it points to"
     if source.is_symlink():
         raise OSError(message)
@@ -55,9 +59,8 @@ def copy_private_file(source: Path, target: Path, purpose: str = "back up") -> N
         if getattr(exc, "errno", None) == getattr(errno, "ELOOP", None):
             raise OSError(message) from exc
         raise
-    with os.fdopen(fd, "rb") as src, open(target, "xb") as dst:
+    with os.fdopen(fd, "rb") as src, os.fdopen(os.open(target, _NEW_PRIVATE_FILE, 0o600), "wb") as dst:
         shutil.copyfileobj(src, dst)
-    os.chmod(target, 0o600)
 
 
 def make_backup(db: Path, parent: Path, label: str = "") -> Path:
@@ -210,7 +213,7 @@ def _check_sidecars(db: Path) -> None:
     -wal the database's owner, which for a hard link planted by the service's account (where the system does not
     protect hard links) would hand over the file it shares an inode with."""
     is_root = hasattr(os, "geteuid") and os.geteuid() == 0
-    for suffix in ("-wal", "-shm", "-journal"):
+    for suffix in SIDE_SUFFIXES:
         side = Path(f"{db}{suffix}")
         if side.is_symlink():
             raise RestoreError(f"{side} is a symbolic link; refusing to restore with it in place")
@@ -314,8 +317,10 @@ def _fsync(path: Path) -> None:
 
 
 def restore_temp_names(db_name: str = "pengumon.db") -> List[str]:
-    """The names restore gives its temporary copies (`.<name>.restoring` for each file it restores)."""
-    return [f".{name}.restoring" for name in dict.fromkeys([db_name, *EXTRA_FILES])]
+    """The names restore gives its temporary copies: `.<name>.restoring` for each file it restores, and for the database's
+    side files, which it puts back that way when it fails."""
+    sides = [f"{db_name}{suffix}" for suffix in SIDE_SUFFIXES]
+    return [f".{name}.restoring" for name in dict.fromkeys([db_name, *sides, *EXTRA_FILES])]
 
 
 def remove_stale_restore_temps(folder: Path, db_name: str = "pengumon.db") -> List[Path]:
@@ -345,7 +350,8 @@ def _keep_copy(current: Path, destination: Path) -> None:
         if current.is_symlink():
             os.symlink(os.readlink(current), destination)
         else:
-            shutil.copy2(current, destination)
+            copy_private_file(current, destination, "keep")  # (private from the start: it can be secrets.json) ...
+            shutil.copystat(current, destination)  # ... then the mode and times the original has
 
 
 def restore(folder: Path, db_target: Path, latest_version: int) -> Tuple[Path, int, List[str]]:
@@ -374,6 +380,7 @@ def restore(folder: Path, db_target: Path, latest_version: int) -> Tuple[Path, i
         aside = backups / f"{stamp()}-{n}-before-restore"
     owner = _owner_to_keep()
     created = [] if backups.exists() else [backups]
+    paths.ensure_data_dir()  # (0700: made as a parent of the backups folder it would get the umask's mode)
     backups.mkdir(mode=0o700, parents=True, exist_ok=True)
     aside.mkdir(mode=0o700)
     created.append(aside)
@@ -381,7 +388,7 @@ def restore(folder: Path, db_target: Path, latest_version: int) -> Tuple[Path, i
     for stale_folder in {t.parent for _, t in pairs}:
         remove_stale_restore_temps(stale_folder, db_target.name)
     temps = [(target.parent / f".{target.name}.restoring", target) for _, target in pairs]
-    sidecars = [Path(f"{db_target}{suffix}") for suffix in ("-wal", "-shm", "-journal")]
+    sidecars = [Path(f"{db_target}{suffix}") for suffix in SIDE_SUFFIXES]
     kept: List[Tuple[Path, Path]] = []  # (live name, its second name in `aside`)
     placed: List[Path] = []
     removed: List[Path] = []

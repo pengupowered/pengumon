@@ -744,3 +744,27 @@ CREATE TABLE IF NOT EXISTS {name} (
     PRIMARY KEY (ts, target)
 ) WITHOUT ROWID;
 """
+
+
+# --- schema v27: brief losses -----------------------------------------------------------------------------------------
+#
+# One row per loss episode that ended before it became an incident (incidents/brief_losses.py): when it started and ended
+# (its first and last faulty round), the incident kind it would have had, that kind's stage (cause category), the highest
+# WAN load around it (% of the line's capacity) and whether that was a burst of traffic (0 or 1); both NULL when the load is
+# not known. Kept like the incidents (database.incident_retention_days).
+CREATE_BRIEF_LOSSES_TABLE = """
+CREATE TABLE IF NOT EXISTS brief_losses (
+    id INTEGER PRIMARY KEY,
+    start_time REAL NOT NULL,
+    end_time REAL NOT NULL,
+    kind TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    load_pct REAL,
+    burst INTEGER
+);
+"""
+
+
+CREATE_BRIEF_LOSSES_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_brief_losses_start ON brief_losses(start_time);
+"""

@@ -170,7 +170,7 @@ export function chartOf(data, now, range) {
   if (bad.length) bits.push(word(bad.length, 'failed'));
   if (skipped.length) bits.push(word(skipped.length, 'skipped'));
   return {
-    xMin: from * 1000, xMax: edge * 1000, days: range,
+    xMin: from * 1000, xMax: edge * 1000, days: (edge - from) / 86400, // (what is drawn: All may hold less than its name says)
     down, up, failed: bad, skipped,
     planDown: has(data.plan.down_mbps) && data.plan.down_mbps > 0 ? data.plan.down_mbps : null,
     planUp: has(data.plan.up_mbps) && data.plan.up_mbps > 0 ? data.plan.up_mbps : null,

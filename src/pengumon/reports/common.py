@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import timedelta, timezone, tzinfo
 from typing import Any, Dict, Iterable, List, Optional
 
-from pengumon.incidents.taxonomy import incident_cause, is_service_kind
+from pengumon.incidents.taxonomy import incident_cause, is_minor_kind, is_service_kind
 from pengumon.reports.settings import ReportsConfig
 from pengumon.timeofday import viewer_zone
 
@@ -98,10 +98,16 @@ def hop_label(target_id: str, names: Dict[str, str], addresses: Dict[str, str]) 
 
 def split_incidents(rows: List[Dict[str, Any]]):
     """(real network incidents, count of expected ones). App health incidents (service_down) are not about the
-    line, so the network report leaves them out entirely."""
-    rows = [r for r in rows if not is_service_kind(r.get("kind"))]
+    line, so the network report leaves them out entirely; the minor ones (one internet server or IPv6 only, while the
+    rest answered) are no down time and are counted on their own (minor_count)."""
+    rows = [r for r in rows if not is_service_kind(r.get("kind")) and not is_minor_kind(r.get("kind"))]
     real = [r for r in rows if not r.get("expected")]
     return real, len(rows) - len(real)
+
+
+def minor_count(rows: List[Dict[str, Any]]) -> int:
+    """How many of the rows are minor incidents (taxonomy.MINOR_KINDS), which split_incidents leaves out."""
+    return sum(1 for r in rows if is_minor_kind(r.get("kind")))
 
 
 def lasted(r: Dict[str, Any], now: float) -> float:

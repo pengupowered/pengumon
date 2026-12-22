@@ -181,7 +181,7 @@ export const steps = [
       if (folded) {
         eq(`${what}: a row per weekday, Monday first`, rows.join(), "Mon,Tue,Wed,Thu,Fri,Sat,Sun");
         eq(`${what}: 7 x 24 cells`, cells.length, 168);
-        ok(`${what}: the sentence says by weekday and hour (${await text("#heatInsight")})`, /by weekday and hour, last \d+ days/.test(await text("#heatInsight")));
+        ok(`${what}: the sentence covers the range (all the seed's loss begins at the gateway) (${await text("#heatInsight")})`, /the last \d+ days began at your own router or gateway/.test(await text("#heatInsight")));
         ok(`${what}: the header says so (${await text("#heatMeta")})`, /^by weekday and hour, \d+ days$/.test(await text("#heatMeta")));
         eq(`${what}: no hour opens the incident list (nothing to open)`, await page.$$eval("#heatGrid > .cell", (e) => e.length), 0);
       } else {
@@ -201,4 +201,24 @@ export const steps = [
       await atEveryRange("#heatRanges", "#heatGrid", check("phone"));
     });
   }, { variants: ["longhistory"] }],
+
+  ["loss heatmap: a refresh that fails keeps what is loaded and says it is out of date; the next good one clears it", async ({ eq, ok, page, stubFetch, text, until }) => {
+    await stubFetch(null); // a fresh page, the server's answers
+    await until((s) => document.querySelectorAll(s).length > 0, "#heatGrid > .cell");
+    const drawn = await page.$$eval("#heatGrid > .cell", (e) => e.length);
+    const words = await text("#heatMeta");
+    // (the card refreshes on a timer and when the zone changes: the second is the way to ask now)
+    await page.evaluate(() => {
+      window.__real = window.fetch;
+      window.fetch = (u, ...a) => (String(u).includes("/api/report/loss-grid") ? Promise.resolve(new Response("{\"detail\":\"boom\"}", { status: 500 })) : window.__real(u, ...a));
+      document.dispatchEvent(new Event("zonechange"));
+    });
+    await until((s) => /out of date/.test(document.querySelector(s).textContent), "#heatMeta");
+    eq("the card keeps its cells", await page.$$eval("#heatGrid > .cell", (e) => e.length), drawn);
+    ok("and says why on hover", /Could not refresh .*HTTP 500/.test(await page.$eval("#heatMeta", (e) => e.title)));
+    eq("no error in the card", await page.$$eval("[data-panel=heat] .panel-b .empty", (e) => e.length), 0);
+    await page.evaluate(() => { window.fetch = window.__real; document.dispatchEvent(new Event("zonechange")); });
+    await until((s, w) => document.querySelector(s).textContent === w, "#heatMeta", words);
+    eq("the reason is gone", await page.$eval("#heatMeta", (e) => e.title), "");
+  }],
 ];

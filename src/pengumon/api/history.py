@@ -10,6 +10,7 @@ from fastapi.responses import Response
 
 from pengumon.api.common import StateDep, json_response, record_answer, record_capped
 from pengumon.db.probes import HISTORY_ROW_CAP, HISTORY_THREAD_ROWS
+from pengumon.large_answers import large_answer_turn
 from pengumon.security import rate_limit
 
 router = APIRouter(prefix="/api")
@@ -44,7 +45,7 @@ def _encode(answer: Any, compact: bool) -> Response:
     return Response(text.encode("utf-8"), media_type="application/json")
 
 
-@router.get("/history", dependencies=[Depends(rate_limit("history", 60, 60))])
+@router.get("/history", dependencies=[Depends(rate_limit("history", 60, 60)), Depends(large_answer_turn)])
 async def get_history(
     state: StateDep,
     start_time: Optional[float] = Query(None, allow_inf_nan=False),

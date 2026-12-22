@@ -112,8 +112,9 @@ async def test_a_run_shorter_than_the_start_rule_is_neither_spike_nor_incident()
 
 
 async def test_latency_then_loss_is_one_loss_incident_from_the_episode_start_and_no_spike():
+    """With loss an incident at once (loss_incident_after_seconds 0); with its wait: tests/test_brief_losses.py."""
     repo = Repo()
-    tracker = make(repo)
+    tracker = make(repo, loss_incident_after_seconds=0)
     out = await feed(tracker, [(SLOW, 30, False, 150.0), (LOSS, 3, True, None), (NOMINAL, 3, False, None)])
     assert started_at(out) == [30]  # at the first round with loss
     (incident,) = repo.incidents
@@ -122,9 +123,9 @@ async def test_latency_then_loss_is_one_loss_incident_from_the_episode_start_and
     assert repo.resolved == [(1, T0 + 33)] and repo.spikes == []
 
 
-async def test_loss_alone_still_opens_at_once():
+async def test_loss_alone_does_not_wait_for_the_latency_setting():
     repo = Repo()
-    out = await feed(make(repo), [(LOSS, 5, True, None)])
+    out = await feed(make(repo, loss_incident_after_seconds=0), [(LOSS, 5, True, None)])
     assert started_at(out) == [2] and repo.incidents[0].start_time == T0 + 1
 
 

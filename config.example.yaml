@@ -95,6 +95,9 @@ classifier:
   dns_timeout_threshold_ms: 300.0
   consecutive_failures_for_incident: 3
   consecutive_failures_for_latency_incident: 10
+  # Loss or an outage becomes an incident only once it has lasted this long (seconds; it then starts where it began); one
+  # that ends sooner is counted as a brief loss, never alerted. An alert comes at most this much later. 0: at once.
+  loss_incident_after_seconds: 15
   # A latency/jitter problem with no loss becomes an incident only once it has lasted this long (seconds; it then
   # starts where it began); one that ends sooner is counted as a latency spike, never alerted. 0: an incident at once.
   latency_incident_after_seconds: 120

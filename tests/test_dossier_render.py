@@ -1,13 +1,23 @@
 """reports.render_dossier_markdown and the pure decisions of the dossier, on hand-built DossierFacts."""
 
+import asyncio
+import csv
+import io
 import time
 from dataclasses import replace
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from pengumon.capabilities.docsis import DocsisChannel, DocsisSignalSnapshot
+from pengumon.incidents.outages import Drop, OutageBuilder, Rules
 from pengumon.lines.docsis import channel_finding
-from pengumon.reports.dossier import DossierFacts, hop_note, render_dossier_markdown
+from pengumon.reports.dossier import DossierFacts, _outage_loss, hop_note, render_dossier_markdown
+from pengumon.reports import outages as outages_module
+from pengumon.reports.outages import (_cell, home_repeat, outage_side, outages_csv, own_restarts, repeat_findings,
+                                      repeats_at, restart_note)
 from pengumon.reports.speed import summarize
 from platform_helpers import skip_without_tzset
 
@@ -74,7 +84,7 @@ def test_summary_lines_follow_the_counts():
     assert "- **By cause:** isp_loss: 2 (1 minute 30 seconds), dns_resolver_failure: 1 (1 minute 36 seconds)" in text
     assert "- 1 of these occurred while the line was at 70% load or more." in text
     assert "- 2 events during heavy line load were excluded (expected)." in text
-    assert "totaling 3 minutes 5 seconds (2 further events during heavy line load were excluded as expected)." in text
+    assert "totaling" not in ticket(text)                                 # incidents of any place are not put to the provider
 
 
 def test_the_primary_hop_is_named_with_its_label_and_later_loss_is_listed():
@@ -192,7 +202,7 @@ def test_the_dossier_reads_as_words_in_the_viewers_zone():
     assert "- **Cumulative duration:** none" in text
     assert "- 1 event during heavy line load was excluded (expected)." in text
     assert "| Hop 1 | Example ISP |" in text and "Hop 3" not in text
-    assert "recorded 1 incident totaling none" in text
+    assert "recorded no outage at the line or in the provider's network." in text
 
 
 def test_the_dossier_and_the_ai_pack_judge_a_channel_by_one_set_of_findings(monkeypatch):
@@ -260,33 +270,98 @@ def test_tests_that_measured_nothing_say_so():
     assert "Speed tests (" not in text.split("```text")[1]                      # nothing to put in the ticket
 
 
-def outage(start, end, drops, down, maintenance=False, ongoing=False):
+def outage(start, end, drops, down, maintenance=False, ongoing=False, side="provider", places=("line",)):
     return {"id": 1, "start_time": start, "end_time": None if ongoing else end, "ongoing": ongoing, "settling": False,
             "duration_seconds": (NOW if ongoing else end) - start, "down_seconds": down, "affected_seconds": down,
-            "drops": drops, "critical_drops": drops, "severity": "critical", "places": ["line"], "title": "t",
-            "cause_code": "access_line_drop", "likely_maintenance": maintenance, "incident_ids": [1]}
+            "drops": drops, "critical_drops": drops, "severity": "critical", "places": list(places), "title": "t",
+            "cause_code": "access_line_drop", "likely_maintenance": maintenance, "incident_ids": [1], "side": side}
 
 
-def test_the_dossier_lists_outages_that_joined_several_drops():
+def ticket(text):
+    return text.split("```text")[1]
+
+
+def test_the_dossier_leads_with_the_providers_outages_newest_first():
     start = NOW - 20 * 3600          # 2025-10-08 12:53:20 UTC
-    one = outage(start, start + 1500, 7, 840.0, maintenance=True)
-    lone = outage(NOW - 3600, NOW - 3500, 1, 100.0)
+    one = outage(start, start + 1500, 7, 840.0, maintenance=True, places=("line", "isp"))
+    lone = outage(NOW - 3600, NOW - 3590, 1, 10.0)
     text = render_dossier_markdown(facts(outages=[one, lone]))
-    assert "- **Outages:** 2 (" in text and "14 min down in total" not in text and "15.7 min down in total" in text
-    assert "  - Oct 8 12:53-13:18, 25 min, 7 drops, down 14 min, likely maintenance" in text
-    assert text.count("\n  - Oct") == 1                      # the single-drop outage has no line of its own
-    plain = render_dossier_markdown(facts(outages=[outage(start, start + 1500, 3, 60.0)]))
-    assert "  - Oct 8 12:53-13:18, 25 min, 3 drops, down 1 min\n" in plain + "\n"     # no label when it is not set
-    assert "likely maintenance" not in plain
+    summary = text.split("## 1. Summary\n")[1]
+    assert summary.startswith("- **Outages at the line or in the provider's network:** 2, fully down 14 minutes 10 "
+                              "seconds in total")
+    first = "  - Oct 9 07:53:20 to 07:53:30 (10 seconds): down 10 seconds, line"
+    second = ("  - Oct 8 12:53:20 to 13:18:20 (25 minutes): down 14 minutes, 7 drops, line and provider network, "
+              "likely maintenance")
+    assert summary.index(first) < summary.index(second) < summary.index("- **Recorded incidents:**")
+    assert "recorded 2 outages at the line or in the provider's network" in ticket(text) and first[4:] in ticket(text)
+    assert "Request: please check your side (line, local node, network) for these times." in ticket(text)
 
 
-def test_an_ongoing_or_overnight_outage_says_so_and_no_outages_adds_no_line():
+def test_outages_at_home_are_counted_but_never_put_to_the_provider():
+    home = outage(NOW - 3600, NOW - 3000, 2, 120.0, side="home", places=("router",))
+    other = outage(NOW - 7200, NOW - 7100, 1, 100.0, side="other", places=("dns",))
+    text = render_dossier_markdown(facts(outages=[other, home], total_incidents=3, total_dur_sec=700.0))
+    assert "- **Outages at the line or in the provider's network:** none in this window." in text
+    assert ("- **Outages that started at home (router or modem), not part of this request:** 1, fully down 2 minutes "
+            "in total.") in text
+    assert "DNS lookups or public servers only (no place shown):** 1, fully down 1 minute 40 seconds in total." in text
+    assert "recorded no outage at the line or in the provider's network." in ticket(text)
+    assert "incident" not in ticket(text) and "07:53" not in ticket(text) and "Request:" not in ticket(text)
+    assert "no hop's loss exceeds" not in ticket(text) and "No single failing hop" not in ticket(text)
+
+
+def test_an_outage_near_a_restart_has_its_own_line_and_is_not_put_to_the_provider():
+    near = outage(NOW - 3600, NOW - 3590, 1, 0.0, side="restart")
+    near["restart"] = "began 5 minutes after the router restarted"
+    text = render_dossier_markdown(facts(outages=[near]))
+    assert ("- **Short outages right after a restart of your own router or modem, not part of this request:** 1, never fully down.\n"
+            "  - Oct 9 07:53:20 to 07:53:30 (10 seconds): degraded, not fully down, line; began 5 minutes after the "
+            "router restarted") in text
+    assert "recorded no outage at the line or in the provider's network." in ticket(text)
+    assert "07:53" not in ticket(text) and "restart" not in ticket(text) and "Request:" not in ticket(text)
+
+
+def test_a_long_list_of_outages_is_cut_and_says_so():
+    many = [outage(NOW - 100_000 + i * 1000, NOW - 100_000 + i * 1000 + 30, 1, 30.0) for i in range(23)]
+    text = render_dossier_markdown(facts(outages=many))
+    assert text.split("```text")[0].count("\n  - Oct") == 20 and "3 older ones are not listed here" in text
+    assert ticket(text).count("\n  Oct") == 10 and "and 13 earlier ones." in ticket(text)
+
+
+def test_an_outage_degraded_ongoing_or_overnight_says_so_and_no_outages_adds_no_line():
     start = NOW - 3600
-    assert "Oct 9 07:53 (ongoing), 60 min, 2 drops" in render_dossier_markdown(
+    assert "Oct 9 07:53:20 and still going (1 hour): down 1 minute, 2 drops" in render_dossier_markdown(
         facts(outages=[outage(start, NOW, 2, 60.0, ongoing=True)]))
     night = NOW - 22 * 3600           # 10:53 the day before; ends the next day
-    assert "Oct 8 10:53-Oct 9 08:53, 1320 min, 2 drops" in render_dossier_markdown(facts(outages=[outage(night, NOW, 2, 0.0)]))
+    assert "Oct 8 10:53:20 to Oct 9 08:53:20 (22 hours): degraded, not fully down" in render_dossier_markdown(
+        facts(outages=[outage(night, NOW, 1, 0.0)]))
     assert "Outages" not in render_dossier_markdown(facts())
+
+
+def test_the_loss_during_the_outages_leads_the_table_the_findings_and_the_ticket():
+    """A week's average hides a short outage: the text goes by the outage minutes and does not argue against itself."""
+    week = [hop("router", sent=600_000), hop("isp", lost=60, sent=600_000), hop("cloud", lost=60, sent=600_000)]
+    during = [hop("router", sent=480), hop("isp", lost=240, sent=480), hop("cloud", lost=240, sent=480)]
+    f = facts(hours=168, hop_stats=week, outages=[outage(NOW - 3600, NOW - 3130, 1, 470.0)],
+              outage_hop_stats=during, outage_primary=during[1], outage_primary_place="first_isp",
+              outage_later_lossy=[during[2]], outage_max_router_loss=0.0,
+              outage_starts=[("first_isp", "isp", 1)], max_lan_loss=0.0,
+              names={"router": "Router", "isp": "Hub", "cloud": "cloud"},
+              labels={"router": "Router", "isp": "Hub", "cloud": "cloud"})
+    text = render_dossier_markdown(f)
+    assert ("- **Where loss starts, outage by outage:** at the provider's first router (Hub) in 1 of 1. Section 2 "
+            "lists") in text
+    assert "| Hop | Target | Sent | Lost | Loss % | During outages | Avg RTT | Max RTT | Note |" in text
+    assert "| Hop 2 | Hub | 600000 | 60 | 0.01% | 50.0% | 11.0 ms | 40.0 ms | Loss during outages starts here most often |" in text
+    assert "| Hop 1 | Router | 600000 | 0 | 0.0% | 0.0% | 11.0 ms | 40.0 ms | No material loss during outages |" in text
+    assert "No single failing hop" not in text and "did not isolate" not in text
+    assert "- During the outages loss most often starts at Hub, the provider's first router" in text
+    assert "Where loss starts, outage by outage: at the provider's first router (Hub) in 1 of 1." in ticket(text)
+    assert "Loss to the local router during them: 0.0%." in ticket(text)
+    mixed = render_dossier_markdown(replace(f, outages=f.outages * 4,
+                                            outage_starts=[("internet", "cloud", 2), ("gateway", "router", 1)]))
+    assert ("outage by outage: past the provider's routers (cloud) in 2 of 4, at the modem (Router) in 1; 1 shows no "
+            "packet loss to place.") in ticket(mixed)
 
 
 def test_a_hop_probed_by_a_socket_is_named_in_the_table_and_the_probes_sentence_changes_only_then():
@@ -301,3 +376,156 @@ def test_a_hop_probed_by_a_socket_is_named_in_the_table_and_the_probes_sentence_
     assert hop_note(stats[1], None, quiet.ignoring, probe="TCP port 443") == \
         "Ignores its probe (later hops answer, so traffic passes); not counted"
     assert hop_note(stats[1], None, quiet.ignoring) == "Ignores ping (later hops answer, so traffic passes); not counted"
+
+
+async def test_one_outage_that_took_the_modem_down_does_not_move_the_start_of_the_others():
+    """Judged outage by outage: pooled, the modem's loss in the one long outage would be the first to stand out."""
+    long, short = outage_of(1, 600, 900), [outage_of(i, i * 3600, i * 3600 + 30) for i in (2, 3)]
+
+    class Minutes:
+        async def get_hop_stats(self, start, end):
+            if start < 3600:
+                return [hop("router", sent=600), hop("gateway", lost=300, sent=600), hop("isp", lost=310, sent=600)]
+            return [hop("router", sent=60), hop("gateway", sent=60), hop("isp", lost=30, sent=60)]
+
+    cats = {"router": "local", "gateway": "gateway", "isp": "isp"}
+    found = await _outage_loss(Minutes(), list(cats), [long, *short], 20_000.0, cats, frozenset(), 0.5)
+    assert found["outage_primary"]["target_id"] == "isp"
+    assert found["outage_starts"] == [("first_isp", "isp", 2), ("gateway", "gateway", 1)]
+    assert found["outage_primary_place"] == "first_isp"
+
+
+def outage_of(i, start, end):
+    return OutageBuilder(Drop(i, float(start), float(end), "critical", "line", "t", "access_line_drop"))
+
+
+def test_what_failed_first_decides_whose_outage_it_is():
+    def built(*drops):
+        out = OutageBuilder(Drop(1, drops[0][1], drops[0][1] + 60, drops[0][2], drops[0][0], "t", "c"))
+        for place, start, severity in drops[1:]:
+            out.add(Drop(2, start, start + 60, severity, place, "t", "c"))
+        return outage_side(out)
+
+    assert built(("gateway", 0, "critical"), ("line", 30, "critical")) == "home"
+    assert built(("line", 0, "critical"), ("gateway", 30, "critical")) == "provider"
+    assert built(("dns", 0, "critical"), ("isp", 5, "critical")) == "provider"
+    assert built(("router", 0, "critical")) == "home"
+    assert built(("dns", 0, "critical")) == "other"
+    assert built(("gateway", 0, "warning"), ("line", 300, "critical")) == "provider"  # a slow modem is no outage's start
+
+
+def test_the_csv_has_one_row_per_outage_with_offsets_and_no_names_or_formulas():
+    zone = ZoneInfo("America/New_York")
+    first = OutageBuilder(Drop(1, NOW - 3600, NOW - 3500, "critical", "router", "Hop 1: Kitchen Mesh Disconnect", "=cmd|x"))
+    going = OutageBuilder(Drop(2, NOW - 60, None, "warning", "line", "Line or Acme Hub Packet Loss", "access_line_drop"))
+    text = outages_csv([first, going], Rules(), zone, NOW)
+    header, one, two = list(csv.reader(io.StringIO(text)))
+    assert header == ["start", "end", "duration_seconds", "down_seconds", "drops", "severity", "where", "cause",
+                      "title", "likely_maintenance", "own_restart",
+                      "repeats_at"]
+    assert one == ["2025-10-09T03:53:20-04:00", "2025-10-09T03:55:00-04:00", "100", "100", "1", "critical", "router",
+                   "'=cmd|x", "Router outage", "no", "", ""]
+    assert two[1] == "" and two[2] == "60" and two[8] == "Line packet loss"
+    assert "Kitchen" not in text and "Acme" not in text and "\r\n" in text
+    for start in "+-@\t":
+        assert _cell(start + "1") == "'" + start + "1"
+    assert _cell("line; isp") == "line; isp" and _cell(5) == 5
+
+
+@pytest.mark.parametrize("who", ["router", "modem"])
+def test_a_short_outage_right_after_a_restart_is_noted_by_when_the_device_was_up_again(who):
+    start, end = 10_000.0, 10_100.0
+    note = lambda boot, until=end: restart_note(start, until, [(boot, who)])
+    assert note(start - 300) == f"began 5 minutes after the {who} restarted"
+    assert note(start - 20) == f"began less than a minute after the {who} restarted"
+    assert note(end - 600) == f"began 8 minutes after the {who} restarted" and note(end - 601) is None
+    # restarted because the line was down, or an outage that went on: the provider's
+    assert note(start) is None and note(start + 30) is None and note(end) is None
+    assert note(start - 300, until=start + 7200) is None
+
+
+def test_the_nearest_restart_is_named():
+    assert restart_note(10_000.0, 10_100.0, []) is None
+    assert restart_note(10_000.0, 10_100.0, [(9_500.0, "router"), (9_940.0, "modem"), (10_050.0, "router")]) == \
+        "began 1 minute after the modem restarted"
+
+
+async def test_restarts_come_from_the_stored_events_of_the_devices_shown():
+    class Events:
+        async def get_device_events(self, device_id, start, end):
+            assert (start, end) == (400.0, 9000.0)
+            return [("gw", 700.0, "restarted", {"boot_at": 650}), ("ap", 900.0, "restarted", {"boot_at": 800}),
+                    ("ap", 950.0, "wan_link", {"old": 1000, "new": 0}), ("ap", 990.0, "restarted", {})]
+
+    assert await own_restarts(Events(), 1000.0, 9000.0, {"gw"}) == [(650.0, "modem"), (800.0, "router")]
+    assert await own_restarts(Events(), 1000.0, 9000.0, {"gw"}, event_devices={"gw"}) == [(650.0, "modem")]
+    assert await own_restarts(Events(), 1000.0, 9000.0, event_devices=set()) == []
+    assert await own_restarts(object(), 1000.0, 9000.0) == []
+
+
+def repeat_case(start=None, seconds=60.0, ids=(1, 2), **changes):
+    """An outage at 04:52 New York time and the finding that holds it."""
+    zone = ZoneInfo("America/New_York")
+    start = datetime(2025, 10, 7, 4, 52, 30, tzinfo=zone).timestamp() if start is None else start
+    o = {"start_time": start, "end_time": start + seconds, "duration_seconds": seconds, "incident_ids": list(ids)}
+    finding = {"time": "04:52", "rhythm": "every second day", "line_busy": True, "device": None, "incident_ids": [1, 2, 3],
+               "busy_days": [date(2025, 10, 5).toordinal(), date(2025, 10, 7).toordinal()], **changes}
+    return o, [finding], zone
+
+
+def test_a_short_outage_in_a_busy_repeating_time_on_a_burst_day_is_the_homes_own():
+    assert home_repeat(*repeat_case()) == "04:52, every second day"
+    assert home_repeat(*repeat_case(line_busy=None, device={"label": "TV"})) == "04:52, every second day"
+    assert home_repeat(*repeat_case(seconds=119.0)) == "04:52, every second day"
+
+
+@pytest.mark.parametrize("case", [
+    {"line_busy": None},                                      # no known cause
+    {"line_busy": False},
+    {"ids": (1, 4)},                                          # an incident the finding does not hold
+    {"busy_days": [date(2025, 10, 5).toordinal()]},           # no burst that day
+    {"seconds": 120.0},                                       # a real outage at 04:52
+])
+def test_each_condition_alone_keeps_the_outage_with_the_provider(case):
+    assert home_repeat(*repeat_case(**case)) is None
+
+
+def test_an_outage_still_going_on_stays_with_the_provider():
+    o, findings, zone = repeat_case()
+    assert home_repeat({**o, "end_time": None}, findings, zone) is None
+
+
+def test_a_time_beside_midnight_belongs_to_the_day_whose_time_it_is():
+    zone = ZoneInfo("America/New_York")
+    before = datetime(2025, 10, 6, 23, 59, 30, tzinfo=zone).timestamp()
+    o, findings, _ = repeat_case(before, time="00:00", busy_days=[date(2025, 10, 7).toordinal()])
+    assert home_repeat(o, findings, zone) == "00:00, every second day"
+
+
+def test_the_csv_column_names_the_time_for_any_outage_with_a_drop_in_a_finding():
+    _, findings, _ = repeat_case()
+    assert repeats_at([3, 9], findings) == "04:52, every second day"
+    assert repeats_at([9], findings) == "" and repeats_at([1], []) == ""
+
+
+def test_the_dossier_lists_the_repeating_ones_apart_as_a_likelihood():
+    at = outage(NOW - 3600, NOW - 3590, 1, 10.0, side="repeat")
+    at["repeat"] = "04:52, every second day"
+    text = render_dossier_markdown(facts(outages=[at]))
+    assert ("- **Part of a time that repeats while your home uses the line heavily, not part of this request:** 1, fully "
+            "down 10 seconds in total. Probably a device or job at home; the timing fits, which is no proof.") in text
+    assert "; repeats at 04:52, every second day" in text
+    assert "recorded no outage" in ticket(text) and "04:52" not in ticket(text)
+
+
+@pytest.mark.parametrize("finder", ["fails", "hangs"])
+async def test_a_finder_that_fails_or_hangs_leaves_every_outage_where_it_was(monkeypatch, finder):
+    async def broken(*args, **kwargs):
+        if finder == "hangs":
+            await asyncio.sleep(3)
+            return [{"time": "04:52"}]
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(outages_module, "repeating_times", broken)
+    monkeypatch.setattr(outages_module, "REPEATS_TIMEOUT", 0.05)
+    assert await repeat_findings(SimpleNamespace(brief_losses_between=None), timezone.utc, NOW) == []

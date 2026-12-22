@@ -8,14 +8,14 @@ import { kit } from '../../js/cards.js';
 const { el, icon, mark } = kit;
 const ICON_ONLY = { className: 'btn icon sm', text: false }; // an icon button: its label is its tooltip and name
 
-// The facts line, "checked 12s ago · up since 2.0h ago": each fact its own mark.
+// The facts line, "checked 12s ago · up since 2.0h ago": each fact its own mark, in color when it has a level.
 function facts(box, list) {
   const now = list.map((f) => f.text).join(' · ');
   if (box.textContent === now) return;
   box.replaceChildren();
   list.forEach((f, i) => {
     if (i) box.append(' · ');
-    box.append(mark(el('span', null, f.text), f.key));
+    box.append(mark(el('span', f.level ? `svc-fact-${f.level}` : null, f.text), f.key));
   });
 }
 

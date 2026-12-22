@@ -12,13 +12,16 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Optional, Sequence
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 
 from pengumon.drivers.http import CappedBody, total_deadline
 from pengumon.notify.settings import WebhookConfig
+
+if TYPE_CHECKING:
+    from pengumon.clients.seen import Sighting
 
 logger = logging.getLogger("pengumon.notify")
 
@@ -29,23 +32,40 @@ RETRY_DELAY_SECONDS = 2.0
 ANSWER_MAX_BYTES = 16 * 1024  # a webhook's answer is not used; read this far, decoded, and no further
 
 
+class Unsure(str):
+    """The reason of a failure that leaves open whether the alert was taken: the whole request went out and no answer came,
+    or a gateway in front of the server gave up waiting for it. Sending it again may deliver it twice."""
+
+
+_GATEWAY_GAVE_UP = (504, 524)
+
+
 def failure_words(error: Exception) -> str:
     """Why a delivery failed, in plain words (the Alerts dialog shows it): no class names, and never the URL, which
     httpx puts into its messages."""
     status = getattr(getattr(error, "response", None), "status_code", None)
     if status:
-        return f"the server answered {status}"
-    if isinstance(error, (httpx.TimeoutException, TimeoutError)):
+        return status_words(status)
+    if isinstance(error, (httpx.ReadTimeout, TimeoutError)):  # (TimeoutError: the deadline of the whole exchange)
+        return Unsure("timed out")
+    if isinstance(error, httpx.TimeoutException):
         return "timed out"
+    if isinstance(error, (httpx.ReadError, httpx.RemoteProtocolError)):  # the server closed it without an answer
+        return Unsure("the connection failed")
     if isinstance(error, httpx.ConnectError):
         return "could not connect"
     return "the connection failed"
 
 
+def status_words(status: int) -> str:
+    words = f"the server answered {status}"
+    return Unsure(words) if status in _GATEWAY_GAVE_UP else words
+
+
 @dataclass
 class Alert:
     """One announcement, with everything any channel shows. `event`: incident_started, incident_resolved,
-    service_down, service_up, path_changed, speed_slow, device_new or test. `priority` and `tags` are ntfy's. `page` is the part of the
+    service_down, service_up, certificate_expiring, certificate_expired, path_changed, speed_slow, device_new or test. `priority` and `tags` are ntfy's. `page` is the part of the
     dashboard the link should open ("#live": Path health), added to the configured public URL."""
     event: str
     severity: str  # info, warning or critical
@@ -60,10 +80,24 @@ class Alert:
     duration_seconds: Optional[float] = None
     load_pct: Optional[float] = None
     service_id: Optional[str] = None
+    service_ids: Optional[List[str]] = None  # certificate_expiring, certificate_expired: every app that shows it
     page: Optional[str] = None
     outage_id: Optional[int] = None  # the outage a network incident alert is about (incidents.outages), with `drops`
     drops: Optional[int] = None      # how many incidents the outage joined so far
     devices: Optional[List[Dict[str, Any]]] = None  # device_new: the devices, as docs/webhooks.md lists them
+    expires_at: Optional[float] = None  # certificate_expiring, certificate_expired: when it runs out, epoch seconds
+    # For the outbox (outbox.py), in no message:
+    subject: Optional[str] = None  # what it is about ("incident:7"): a newer alert replaces a waiting one on the subject
+    rank: Optional[str] = None     # the severity quiet hours judge it by; None: they never hold it
+    missed: Optional["Alert"] = None  # incident_resolved: what a channel that never took the start is sent instead
+    sightings: Sequence["Sighting"] = ()  # device_new: the devices themselves, to write the text again
+    on_taken: Optional[Callable[[], None]] = None  # called when a channel took it
+    on_lost: Optional[Callable[[], None]] = None   # called when a channel will not get it
+    on_unanswered: Optional[Callable[[str], None]] = None  # called with the channel that never answered: it may have it
+    muted: FrozenSet[str] = frozenset()  # incident_started: the channels the repeat window keeps it (and its end) from
+    only: Optional[FrozenSet[str]] = None  # the channels it is for; None: all
+    window_at: Optional[float] = None    # incident_started: when the repeat window of the others begins, if they take it
+    end_unknown: bool = False            # incident_started: nobody will say when it ended
 
 
 def alert_link(alert: Alert, public_url: Optional[str]) -> Optional[str]:
@@ -98,6 +132,8 @@ def json_payload(alert: Alert, link: Optional[str]) -> dict:
         "duration_seconds": alert.duration_seconds,
         "load_pct": alert.load_pct,
         "devices": alert.devices,
+        "expires_at": iso(alert.expires_at),
+        "service_ids": alert.service_ids,
         "link": link,
     }
 
@@ -154,7 +190,8 @@ class WebhookSender:
         return _BUILDERS[self.format](alert, alert_link(alert, self._public_url))
 
     async def send(self, client: httpx.AsyncClient, alert: Alert) -> Optional[str]:
-        """Posts the alert; one retry after a transport error, a timeout, a 429 or a 5xx. Returns None when it was
+        """Posts the alert; one retry when it could not connect, or after a 429 or a 5xx
+        (an alert that may have arrived is the outbox's to send again, later and not often). Returns None when it was
         delivered, else a short reason (also logged). Never raises."""
         body = self.payload(alert)
         reason = "not sent"
@@ -171,6 +208,8 @@ class WebhookSender:
 
     @staticmethod
     def _transient(reason: str) -> bool:
+        if isinstance(reason, Unsure):
+            return False
         if reason.startswith("the server answered "):
             code = int(reason[20:23])
             return code == 429 or code >= 500
@@ -198,7 +237,7 @@ class WebhookSender:
             else:
                 return "refused: too many redirects"
             if status >= 400:
-                return f"the server answered {status}"
+                return status_words(status)
             return None
         except Exception as e:  # httpx messages can hold the URL, so only these words are kept
             return failure_words(e)

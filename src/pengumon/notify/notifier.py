@@ -5,30 +5,32 @@ PENGUMON_NOTIFY_TOKEN, when set, is sent as a Bearer token. Webhooks are set on 
 `notifications.webhooks` list; notify/webhook.py, docs/webhooks.md). Every channel hears the same alerts, after the same
 rules: expected conditions and app outages inside their grace period are quiet, and the `alerts:` settings
 (notify/policy.py) say when the rest goes out: a severity filter, a delay, quiet hours that hold an alert until they end, and how often one cause repeats.
-Delivery runs in background tasks with a short timeout, so the classifier never waits for the network.
+Delivery runs in background tasks with a short timeout, so the classifier never waits for the network. An alert a channel
+could not take waits for it (notify/outbox.py), so one about the internet being down arrives when the line is back.
 
-This module decides whether and when an alert is announced. The timers are scheduler.py, the texts messages.py, the
-request to ntfy and the delivery count delivery.py, the channels the settings describe channels.py.
+This module decides whether and when an alert is announced. The timers are scheduler.py, what a channel has not taken yet
+outbox.py, the texts messages.py, the request to ntfy and the delivery count delivery.py, the channels the settings describe channels.py.
 
 A saved change to the channels or the rules reaches the notifier through `reconfigure`, with no restart; what it
 already announced, what it sent lately and what is waiting for its time all carry over (notify/component.py).
 """
 
 import asyncio
+import dataclasses
 import logging
 import time
 from urllib.parse import urlsplit
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Set
+from typing import TYPE_CHECKING, Any, Callable, Coroutine, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 import httpx
 
-from pengumon.incidents.taxonomy import is_service_kind
 from pengumon.incidents.model import Incident
 from pengumon.incidents.outages import Drop, OutageBuilder, drop_of
 from pengumon.notify import messages
 from pengumon.notify.channels import build_channels
 from pengumon.notify.delivery import count_alert as _count, deliver, make_test_alert, send_ntfy
+from pengumon.notify.outbox import Channel, Outbox
 from pengumon.notify.policy import SEVERITY_RANK, AlertPolicy, Timing
 from pengumon.notify.scheduler import AlertScheduler
 from pengumon.notify.settings import NotificationsConfig
@@ -39,6 +41,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pengumon.clients.alert_queue import DeviceAlertQueue
+    from pengumon.clients.seen import Sighting
 
 logger = logging.getLogger("pengumon.notify")
 
@@ -55,7 +58,7 @@ class _Live:
     severity: str
     load_pct: Optional[float] = None
     dropped: bool = False            # the start alert was refused (severity filter, or the outage ended inside the delay)
-    suppressed: bool = False         # the repeat window held it back: not asked again
+    suppressed: bool = False         # the repeat window held it back everywhere: asked again when it turns critical
 
     @property
     def id(self) -> int:
@@ -85,10 +88,14 @@ class Notifier:
         self.clock = clock
         self._wall = wall
         self._timers = AlertScheduler(wall, schedule or self._call_later)
+        self._outbox = Outbox(self, wall, clock, schedule or self._call_later)
         self._token = token
         self._client = client or httpx.AsyncClient(timeout=SEND_TIMEOUT_SECONDS)
-        self._last_sent: Dict[str, float] = {}
-        self._announced: Set[int] = set()  # incident ids (the first one's, for an outage) whose start message went out
+        self._started: Dict[Tuple[str, str], float] = {}  # (channel, cause) -> when the start it last took was handed over
+        # incident ids (the first one's, for an outage) whose start was handed to the channels, with its severity. Which of them took it, and so
+        # was told, is the outbox's to know: the others hear of the whole outage when it is over
+        self._handed: Dict[int, str] = {}
+        self._device_queue: "Optional[DeviceAlertQueue]" = None
         self._current: Optional[_Live] = None  # the outage a new drop may still join (only with grouping on)
         self._member: Dict[int, _Live] = {}  # incident id -> the outage it belongs to
         self._tasks: Set[asyncio.Task] = set()
@@ -129,6 +136,12 @@ class Notifier:
         self.webhooks = list(senders)
         self.policy = rules
         self._timers.reschedule_all()
+        self._outbox.reconfigured()
+
+    def watch_line(self, answers: Callable[[], Optional[bool]], settle: Callable[[], float]) -> None:
+        """Whether the public servers answer now, and how long they must have before an open outage is taken to go on
+        (notify/component.py): the outbox tries again when they do."""
+        self._outbox.watch(answers, settle)
 
     def channels(self) -> List[dict]:
         """What is configured, for the alerts dialog: names, formats and hosts, no secrets and no paths."""
@@ -140,7 +153,7 @@ class Notifier:
         """Sends a test message to every channel now (no quiet rules) and says how each went."""
         alert = make_test_alert(self._wall())
         names = [c["name"] for c in self.channels()]  # (before the sends: a Save meanwhile may change the channels)
-        results = await asyncio.gather(*self._deliveries(alert))
+        results = await asyncio.gather(*(deliver(c.label, alert, c.send(alert)) for c in self.senders().values()))
         return [{"name": name, "ok": reason is None, "detail": reason} for name, reason in zip(names, results)]
 
     # --- the rules: when an alert goes out ---------------------------------------------------------------------
@@ -150,7 +163,7 @@ class Notifier:
         return f"incident:{incident.id}" if incident.id is not None else f"incident:cause:{incident.cause_code}"
 
     def on_incident_started(self, incident: Incident) -> None:
-        if incident.expected or is_service_kind(incident.kind):  # app outages: notify_service_down, after a grace period
+        if not self.policy.announces(incident):
             return
         rules = self.policy.outage_rules
         drop = drop_of(incident)
@@ -174,19 +187,25 @@ class Notifier:
         self._member[drop.id] = live
         self._timers.drop(f"resolved:{live.id}")
         self._rank_up(live, incident)
-        self._reconsider(live)
+        self._reconsider(live, critical=incident.severity == "critical")
 
-    @staticmethod
-    def _rank_up(live: _Live, incident: Incident) -> None:
+    def _rank_up(self, live: _Live, incident: Incident) -> None:
         if SEVERITY_RANK.get(incident.severity, 0) > SEVERITY_RANK.get(live.severity, 0):
             live.severity = incident.severity
+            self._outbox.louder(f"incident:{live.id}", live.severity)
 
-    def _reconsider(self, live: _Live) -> None:
+    def _reconsider(self, live: _Live, critical: bool = False) -> None:
+        """Asks again for an outage whose start was not announced. `critical`: one of its drops just turned (or began)
+        critical, so the repeat window is judged again too, for the channels it had kept the start from."""
         key = f"incident:{live.id}"
         if key in self._timers:
             self._timers.reschedule(key)  # timed again: the outage may now be exempt from quiet hours
-        elif live.id not in self._announced and live.dropped and not live.suppressed \
-                and self.policy.passes_severity(live.severity):
+            return
+        if live.id in self._handed:
+            ask = critical and bool(self._outbox.muted_in(key))
+        else:
+            ask = critical if live.suppressed else live.dropped
+        if ask and self.policy.passes_severity(live.severity):
             self._consider_outage(live, self._wall())
 
     def _consider_outage(self, live: _Live, start_time: float) -> None:
@@ -197,7 +216,7 @@ class Notifier:
         live.dropped = False
 
         def due() -> Optional[Timing]:
-            if not self.policy.passes_severity(live.severity) or not live.outage.ongoing and live.id not in self._announced:
+            if not self.policy.passes_severity(live.severity) or not live.outage.ongoing:
                 live.dropped = True  # (over before the delay was up: a drop that joins later asks again)
                 return None
             return self.policy.incident_time(start_time, live.severity)
@@ -208,7 +227,7 @@ class Notifier:
         """A warning incident became critical. With `min_severity: critical` it was not announced; it is considered
         now, as if it had started now. One that is announced or waiting keeps its place (a waiting one is timed
         again, since it may now be exempt from quiet hours)."""
-        if incident.expected or is_service_kind(incident.kind):
+        if not self.policy.announces(incident):
             return
         live = self._member.get(incident.id)
         if live is not None:
@@ -216,13 +235,18 @@ class Notifier:
             if drop is not None:
                 live.outage.replace(drop)
             self._rank_up(live, incident)
-            self._reconsider(live)
+            self._reconsider(live, critical=incident.severity == "critical")
             return
         key = self._incident_key(incident)
         if key in self._timers:
             self._timers.reschedule(key)
-        elif incident.id is None or incident.id not in self._announced:
+        elif incident.id is None or incident.id not in self._handed:
             self._consider(incident, self._wall())
+        else:
+            self._handed[incident.id] = incident.severity
+            self._outbox.louder(key, incident.severity)
+            if self._outbox.muted_in(key):  # the repeat window kept it from a channel: considered again for that one
+                self._consider(incident, self._wall())
 
     def _consider(self, incident: Incident, start_time: float) -> None:
         if not self.policy.passes_severity(incident.severity):
@@ -237,42 +261,70 @@ class Notifier:
         self._timers.schedule(self._incident_key(incident), due, lambda timing: self._announce_incident(incident, timing))
 
     def _announce_incident(self, incident: Incident, timing: Timing) -> None:
-        now = self.clock()
-        key = incident.cause_code
-        if not self.policy.repeat_allowed(self._last_sent.get(key), now):
+        again = incident.id is not None and incident.id in self._handed  # only where the repeat window had kept it from
+        window = self._repeat_window(incident.cause_code,
+                                     self._outbox.muted_in(self._incident_key(incident)) if again else None)
+        if window is None:
             _count("incident_started", "suppressed")
             return
-        self._last_sent[key] = now
         if incident.id is not None:
-            self._announced.add(incident.id)
-        self._dispatch(messages.incident_started(self.policy, incident, timing))
+            self._handed[incident.id] = incident.severity
+        self._dispatch(dataclasses.replace(messages.incident_started(self.policy, incident, timing), **window))
 
     def _announce_outage(self, live: _Live, timing: Timing) -> None:
         first = live.first
-        now = self.clock()
-        if not self.policy.repeat_allowed(self._last_sent.get(first.cause_code), now):
-            live.suppressed = True
+        again = live.id in self._handed  # only where the repeat window had kept it from
+        window = self._repeat_window(first.cause_code, self._outbox.muted_in(f"incident:{live.id}") if again else None)
+        live.suppressed = window is None and not again
+        if window is None:
             _count("incident_started", "suppressed")
             return
-        self._last_sent[first.cause_code] = now
-        self._announced.add(live.id)
-        self._dispatch(messages.outage_started(self.policy, first, live.severity, len(live.outage.members), timing,
-                                               live.id))
+        self._handed[live.id] = live.severity
+        self._dispatch(dataclasses.replace(messages.outage_started(
+            self.policy, first, live.severity, len(live.outage.members), timing, live.id), **window))
+
+    def _repeat_window(self, cause: str, among: Optional[Set[str]] = None) -> Optional[Dict[str, Any]]:
+        """The repeat window, for each channel on its own: only a start the channel took begins it. The fields of a start
+        alert that say which channels it keeps the alert from, or None when that is all of them. For the others the window
+        begins now, provisionally: a failed attempt takes that back (`untaken`). `among`: the alert is for these only."""
+        now = self.clock()
+        channels = [c for c in self.senders() if among is None or c in among] or [""]
+        muted = frozenset(c for c in channels if not self.policy.repeat_allowed(self._started.get((c, cause)), now))
+        if len(muted) == len(channels):
+            return None
+        for channel in channels:
+            if channel not in muted:
+                self._started[(channel, cause)] = now
+        return {"muted": muted, "window_at": now, "only": None if among is None else frozenset(among)}
+
+    def on_measuring_stopped(self, incident: Incident) -> None:
+        """This computer cannot probe anymore, so the open incident was closed without a recovery: no "resolved" goes out.
+        It is no longer followed (else every later drop would join it and be silent), and a start that still waits for its
+        channel does not claim that it goes on."""
+        live = self._member.get(incident.id)
+        if live is not None:
+            self._forget(live)
+        key = live.id if live is not None else incident.id
+        self._timers.drop(f"incident:{key}")
+        self._timers.drop(f"resolved:{key}")
+        self._handed.pop(key, None)
+        when = self.policy.day_clock_text(incident.end_time or self._wall(), self._wall())
+        self._outbox.end_unknown(f"incident:{key}", f"Pengumon could not measure after {when}, so when it ended is not known.")
 
     def on_incident_resolved(self, incident: Incident) -> None:
-        if incident.expected or is_service_kind(incident.kind):
+        if not self.policy.announces(incident):
             return
         live = self._member.get(incident.id)
         if live is not None:
             self._member_resolved(live, incident)
             return
-        if self._timers.drop(self._incident_key(incident)):
+        if self._timers.drop(self._incident_key(incident)) and incident.id not in self._handed:
             return  # still waiting for its time: it was never announced, so there is nothing to resolve
-        if incident.id not in self._announced:
+        if incident.id not in self._handed:
             return
-        self._announced.discard(incident.id)
+        worst = max(self._handed.pop(incident.id), incident.severity, key=lambda s: SEVERITY_RANK.get(s, 0))
         at = self._wall()
-        alert = messages.incident_resolved(incident)
+        alert = messages.incident_resolved(self.policy, incident, worst)
         # quiet hours hold a "resolved" too, unless the incident was exempt (critical, critical_still): the person
         # who heard about it at night hears that it is over
         self._timers.schedule(f"resolved:{incident.id}", lambda: self.policy.quiet_time(at, incident.severity),
@@ -281,11 +333,9 @@ class Notifier:
     def _member_resolved(self, live: _Live, incident: Incident) -> None:
         """A drop of a live outage ended. When none is open, the outage's resolved alert goes out once the gap has
         passed with no new drop (a drop that joins cancels it): quiet hours hold it as they hold any resolved alert."""
-        end = incident.end_time if incident.end_time is not None else self._wall()
-        member = next((m for m in live.outage.members if m.id == incident.id), None)
-        if member is not None:
-            live.outage.replace(Drop(member.id, member.start, end, incident.severity, member.place, member.title,
-                                     member.cause_code))
+        drop = drop_of(incident)  # with the final cause and place: the cause is judged again when an incident ends
+        if drop is not None:
+            live.outage.replace(drop if drop.end is not None else dataclasses.replace(drop, end=self._wall()))
         self._rank_up(live, incident)
         if incident.load_pct is not None:
             live.load_pct = max(live.load_pct or 0.0, incident.load_pct)
@@ -302,11 +352,12 @@ class Notifier:
         """The gap passed after the outage's last drop: it is over. Sends its one resolved alert if it was announced."""
         self._forget(live)
         self._timers.drop(f"incident:{live.id}")  # never announced (still waiting): there is nothing to resolve
-        if live.id not in self._announced:
+        if live.id not in self._handed:
             return
-        self._announced.discard(live.id)
-        summary = live.outage.summary(self._wall(), self.policy.outage_rules)
-        self._dispatch(messages.outage_resolved(self.policy, summary, live.id, live.load_pct))
+        del self._handed[live.id]
+        now = self._wall()
+        self._dispatch(messages.outage_resolved(self.policy, live.outage.summary(now, self.policy.outage_rules), live.id,
+                                                live.load_pct, live.severity, live.outage.main(now).place))
 
     def _forget(self, live: _Live) -> None:
         for m in live.outage.members:
@@ -341,6 +392,40 @@ class Notifier:
         """A service was removed or changed: its waiting messages are stale."""
         self._timers.drop(f"service_down:{service_id}")
         self._timers.drop(f"service_up:{service_id}")
+        self._outbox.forget(f"service:{service_id}")
+
+    def notify_certificate(self, services: Sequence[Any], key: str, expires_at: Optional[float], expired: bool,
+                           authority: Optional[bool], taken: Callable[[], None], lost: Callable[[], None],
+                           unanswered: Callable[[str], None], without: FrozenSet[str] = frozenset()) -> bool:
+        """The certificate `key` that `services` show is near its end, or has `expired` (services/certificates.py decides,
+        once each). Only quiet hours apply. `taken` and `lost`: a channel took the alert, or will not get it; `unanswered`:
+        it was sent to this channel as often as may be and never answered. `without`: the channels that is known of. False:
+        there is no channel, so nothing was said and it is to be asked again."""
+        if not self.channels():
+            return False
+        if not set(self.senders()) - without:
+            return True
+        self._timers.drop(f"certificate_expiring:{key}")  # older news about the same certificate
+        created = self._wall()
+
+        def emit(timing: Timing) -> None:
+            if not self.channels():  # removed while quiet hours held it
+                lost()
+                return
+            alert = messages.certificate(self.policy, services, key, expires_at, expired, authority, self._wall())
+            self._dispatch(dataclasses.replace(
+                alert, on_taken=taken, on_lost=lost, on_unanswered=unanswered,
+                only=frozenset(self.senders()) - without if without else None))
+
+        self._timers.schedule(f"certificate_{'expired' if expired else 'expiring'}:{key}",
+                              lambda: self.policy.quiet_time(created, "warning"), emit)
+        return True
+
+    def forget_certificate(self, key: str) -> None:
+        """No app shows the certificate anymore: its waiting warnings are stale."""
+        self._timers.drop(f"certificate_expiring:{key}")
+        self._timers.drop(f"certificate_expired:{key}")
+        self._outbox.forget(f"certificate:{key}")
 
     def notify_path_changed(self, changes: Sequence[str]) -> None:
         """The background route-change check (engine/discovery/drift.py) found that the route differs from the applied
@@ -367,8 +452,9 @@ class Notifier:
     def schedule_devices_new(self, queue: "DeviceAlertQueue") -> None:
         """Arms the timer for the new devices waiting in `queue` (clients/alert_queue.py, which the tracker owns and
         fills): they are sent at once, or with the other waiting ones in one message at the end of quiet hours
-        (`alerts.new_devices.follow_quiet_hours`). The queue is told when they were sent or dropped, and says whether the
-        text carries the details. Called again for each device added: the one timer takes whatever waits."""
+        (`alerts.new_devices.follow_quiet_hours`). The queue is told when a channel took them or they were dropped, and says
+        whether the text carries the details. Called again for each device added: the one timer takes whatever waits."""
+        self._device_queue = queue
 
         def due() -> Optional[Timing]:
             oldest = queue.oldest_seen_at()
@@ -391,10 +477,8 @@ class Notifier:
             if not self.channels():  # every channel was removed while they waited: nothing is sent, so nothing is stamped
                 queue.report_dropped([s.key for s in batch])
                 return
-            alert = messages.devices_new(self.policy, batch, queue.details_full(), queue.given_names(), timing,
-                                         self._wall())
-            self._dispatch(alert)
-            queue.report_sent([s.key for s in batch], self._wall())
+            self._dispatch(messages.devices_new(self.policy, batch, queue.details_full(), queue.given_names(), timing,
+                                                self._wall()))
 
         self._timers.schedule("device_new", due, emit)
 
@@ -405,28 +489,77 @@ class Notifier:
     def pending_count(self) -> int:
         return self._timers.count()
 
+    # --- the outbox's desk (outbox.py, Desk) -------------------------------------------------------------------
+
     def _dispatch(self, alert: Alert) -> None:
-        """Hands the alert to every channel, each in its own background task, so one slow channel delays no other."""
+        """Hands the alert to every channel; one that cannot take it now gets it later."""
         try:
-            loop = asyncio.get_running_loop()
+            asyncio.get_running_loop()
         except RuntimeError:
             return
-        for coroutine in self._deliveries(alert):
-            task = loop.create_task(coroutine)
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
+        self._outbox.add(alert)
 
-    def _deliveries(self, alert: Alert) -> list:
-        """One coroutine per channel that sends `alert`, each counted and timed (and a span of its own) under the
-        channel's name: "ntfy", or the webhook's id. Never the address, the topic or the text."""
-        found = [deliver("ntfy", alert, self._send_ntfy(alert))] if self.url else []
-        return found + [deliver(w.config.id or w.name, alert, w.send(self._client, alert)) for w in self.webhooks]
+    def spawn(self, work: Coroutine) -> None:
+        task = asyncio.get_running_loop().create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def senders(self) -> Dict[str, Channel]:
+        """The channels as they are configured now, in the order of `channels()`. The label is the channel's name in the
+        telemetry: "ntfy", or the webhook's id. Never the address, the topic or the text."""
+        found = {"ntfy": Channel("ntfy", self._send_ntfy)} if self.url else {}
+        for hook in self.webhooks:
+            label = hook.config.id or hook.name
+            key = f"webhook:{label}"
+            while key in found:  # (the settings keep ids apart; senders built without them may share a name)
+                key += "+"
+            found[key] = Channel(label, lambda alert, hook=hook: hook.send(self._client, alert))
+        return found
+
+    def over(self, alert: Alert) -> bool:
+        """Whether the end of what this start is about is on its way: the outage's gap or quiet hours hold it."""
+        kind, _, name = (alert.subject or "").partition(":")
+        return f"{'service_up' if kind == 'service' else 'resolved'}:{name}" in self._timers
+
+    def devices(self, alerts: Sequence[Alert]) -> Alert:
+        """The new devices of `alerts` in one message, written now: how much it may say of them follows the privacy
+        setting at the time of the attempt."""
+        queue, now = self._device_queue, self._wall()
+        if queue is None:
+            return alerts[0]
+        sightings = [s for a in alerts for s in a.sightings]
+        written = messages.devices_new(self.policy, sightings, queue.details_full(), queue.given_names(), Timing(now), now)
+        # (one that quiet hours held keeps its title, which says so)
+        return dataclasses.replace(written, title=alerts[0].title) if len(alerts) == 1 else written
+
+    def taken(self, channel: str, alert: Alert) -> None:
+        """The channel took the alert: only now was it told."""
+        if alert.event == "incident_started" and alert.window_at is not None:
+            key = (channel, alert.cause)
+            self._started[key] = max(alert.window_at, self._started.get(key, alert.window_at))
+        if alert.on_taken is not None:
+            alert.on_taken()
+        if alert.sightings and self._device_queue is not None:
+            self._device_queue.report_sent([s.key for s in alert.sightings], self._wall())
+
+    def untaken(self, channel: str, alert: Alert) -> None:
+        if alert.window_at is not None and self._started.get((channel, alert.cause)) == alert.window_at:
+            del self._started[(channel, alert.cause)]
+
+    def given_up(self, channel: str, alert: Alert, unanswered: bool = False) -> None:
+        if unanswered and alert.on_unanswered is not None:
+            alert.on_unanswered(channel)
+        elif alert.on_lost is not None:
+            alert.on_lost()
+        if alert.sightings and self._device_queue is not None:
+            self._device_queue.report_dropped([s.key for s in alert.sightings])
 
     async def _send_ntfy(self, alert: Alert) -> Optional[str]:
         return await send_ntfy(self._client, self.url, self._token, self.public_url, alert)
 
     async def aclose(self) -> None:
         self._timers.cancel_all()
+        self._outbox.close()
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)

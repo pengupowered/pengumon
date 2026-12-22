@@ -40,7 +40,7 @@ function pathPlugin(vm) {
         if (inc.end < t0 || inc.start > t1) return;
         const x0 = x.getPixelForValue(nearest(times, Math.max(inc.start, t0)));
         const x1 = x.getPixelForValue(nearest(times, Math.min(inc.end, t1)));
-        const color = token(inc.level === 'crit' ? '--crit' : inc.level === 'busy' ? '--busy' : '--warn');
+        const color = token(inc.level === 'crit' ? '--crit' : inc.level === 'busy' ? '--busy' : inc.level === 'minor' ? '--unknown' : '--warn');
         ctx.save();
         ctx.globalAlpha = 0.12;
         ctx.fillStyle = color;
@@ -172,8 +172,13 @@ function charts(latencyCanvas, lossCanvas) {
       },
       scales: {
         x: { grid: { display: false }, ticks: { maxTicksLimit: timeTicks(window.innerWidth), maxRotation: 0, autoSkipPadding: 16, sampleSize: TICK_SAMPLE },
-          // no label twice in a row (many points share a date or a month)
-          afterBuildTicks: (scale) => { const t = distinctTickIndexes(scale.chart.data.labels, scale.options.ticks.maxTicksLimit); if (t) scale.ticks = t; } },
+          // no label twice in a row (many points share a date or a month); with room for two only, they stand at the ends
+          afterBuildTicks: (scale) => {
+            const { labels } = scale.chart.data;
+            const most = scale.options.ticks.maxTicksLimit;
+            const t = distinctTickIndexes(labels, most) || (most === 2 && labels.length > 2 ? [{ value: 0 }, { value: labels.length - 1 }] : null);
+            if (t) scale.ticks = t;
+          } },
         // a hard floor: one bad reading must not move 0 ms to mid-chart
         y: { min: 0, suggestedMax: 30, ticks: { callback: (v) => `${v} ms`, maxTicksLimit: 5, sampleSize: TICK_SAMPLE }, border: { display: false } },
         yLoad: { position: 'right', min: 0, suggestedMax: 100, grid: { drawOnChartArea: false }, display: false,
@@ -201,7 +206,7 @@ function charts(latencyCanvas, lossCanvas) {
       layout: { padding: { right: 8 } },
       scales: {
         x: { display: false },
-        y: { min: 0, max: 100, afterFit: (axis) => { axis.width = Math.max(axis.width, lat?.scales.y?.width ?? 0); },
+        y: { min: 0, max: 100, afterFit: (axis) => { axis.width = Math.max(axis.width, lat?.chartArea?.left ?? 0); },
           ticks: { stepSize: 100, callback: (v) => (v === 100 ? 'lost' : '') }, grid: { drawOnChartArea: true }, border: { display: false } }
       },
       plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => (m ? m.lossLabel(c.dataIndex, c.parsed.y) : '') } } }

@@ -202,7 +202,7 @@ function drawDetail() {
         x: {
           type: 'linear', min: data.start * 1000, max: data.end * 1000, grid: {},
           afterBuildTicks(scale) { if (monthsPast(drawn())) scale.ticks = monthTicksOn(scale); },
-          ticks: { maxTicksLimit: 8, font: { size: 10 }, callback: distinctTicks(axisTime) }
+          ticks: { maxTicksLimit: 8, font: { size: 10 }, maxRotation: 0, callback: distinctTicks(axisTime) }
         },
         y: { grid: {}, ticks: { font: { size: 10 } }, title: { display: true, text: 'dB / dBmV', font: { size: 10 } } },
         y1: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { font: { size: 10 } }, title: { display: true, text: 'new errors', font: { size: 10 } } }

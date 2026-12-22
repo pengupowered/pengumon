@@ -3,7 +3,7 @@ import { dashboard } from "./page-stub.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { default: docsis, errorsText } = await dashboard("panels/line/docsis.js");
+const { default: docsis, burstText, errorsText, offText } = await dashboard("panels/line/docsis.js");
 const { device, snap } = docsis.sample;
 
 test("a short burst: where, over what time, and that nothing was lost", () => {
@@ -30,4 +30,22 @@ test("a reading without errors draws no error bars; the next one with errors doe
   const read = docsis.reader(device);
   assert.equal(read({ ...snap, timestamp: 1, uncorrectables_recent: 0 }).errors.bars, null);
   assert.deepEqual(read({ ...snap, timestamp: 2 }).errors.bars.values, [0, 12]);
+});
+
+test("a burst that is over is named with its day, time and channels; the burst now shown is not named twice", () => {
+  const now = Date.UTC(2026, 0, 15, 18, 0);
+  const at = (hoursAgo, channels) => ({ ...snap, timestamp: now / 1000, last_error_burst: { at: now / 1000 - hoursAgo * 3600, errors: 900, channels } });
+  assert.match(burstText(at(2, 1), now), /^Last burst: today .+, one channel\.$/);
+  assert.match(burstText(at(23, 3), now), /^Last burst: yesterday .+, 3 channels\.$/);
+  assert.match(burstText(at(2, null), now), /^Last burst: today [^,]+\.$/);
+  assert.equal(burstText(at(0, 1), now), "");
+  assert.equal(burstText(snap, now), "");
+});
+
+test("a channel outside the good range is named; more than two are counted", () => {
+  const off = (n) => Array.from({ length: n }, (_, i) => ({ channel_id: 30 + i, frequency_mhz: 573, grades: { power: "good", snr: "warn" } }));
+  assert.equal(offText(off(1), { good_low: 33 }).words, "channel 30 (573 MHz) SNR below the 33 dB warning line");
+  assert.equal(offText(off(2), null).words, "channel 30 (573 MHz) SNR below its good range · channel 31 (573 MHz) SNR below its good range");
+  assert.deepEqual(offText(off(3), null), { count: "3", words: " outside the good range" });
+  assert.equal(offText(off(0), null), null);
 });

@@ -12,6 +12,8 @@ from pengumon.reports.ai_pack import (
     SpeedFact, SpeedTestFact, fmt_count, fmt_dur, fmt_num, span_words, gap_words,
 )
 from pengumon.reports.speed import summarize
+from pengumon.reports.brief_losses import brief_loss_words
+from pengumon.reports.repeats import repeat_line
 from pengumon.reports.spikes import after_words, stage_words
 from pengumon.speedtest.quality import headline
 
@@ -23,7 +25,7 @@ _SHAPE_WORDS = (("carried", "loss starts at one hop and carries on to the later 
 def _overall(f) -> str:
     """The scale of the window before any verdict: the seconds of lost probes and their share of the window, the
     incidents that were about latency only, and how the Router and Gateway hops fared."""
-    real = [i for i in f.incidents if not i.expected]
+    real = [i for i in f.incidents if not i.expected and not i.minor]
     lost = sum(i.lost_for for i in real if i.lost_for > 0)
     lossy = [i for i in real if i.lost_for > 0]
     latency = [i for i in real if not i.lost_for > 0]
@@ -84,16 +86,29 @@ def _findings(f) -> List[str]:
     apps = f"; {fmt_count(f.service_count, 'host-app outage', 'host-app outages')} (not the network)" if f.service_count else ""
     expected = (f", and {f.expected_count} marked expected (a busy line, or loss only at the provider's routers)"
                 if f.expected_count else "")
+    minor = sum(1 for i in f.incidents if i.minor)
+    if minor:
+        expected += f", and {minor} not the line (one internet server or IPv6 only, while the rest of the internet answered)"
     if p.count:
         out.append(f"**Incidents.** {fmt_count(p.count, 'network incident', 'network incidents')} ({p.per_day_avg:.1f} a day)"
                    f"{expected}{apps}.")
         out += _pattern_bullets(f, p)
     else:
-        out.append("**Incidents.** No network incident" + (" that is not expected" if f.expected_count else "")
+        out.append("**Incidents.** No network incident" + (" of the line that is not expected" if f.expected_count or minor else "")
                    + f" in this window{expected}{apps}.")
+    out += _brief_loss_bullets(f)
     out += _spike_bullets(f)
+    out += [f"**A time that repeats** (judged over up to 90 days). {repeat_line(r)}" for r in getattr(f, "repeats", None) or ()]
     out += _outcome_bullets(f, p)
     return out
+
+
+def _brief_loss_bullets(f) -> List[str]:
+    """The bullet about the window's brief losses (none without any)."""
+    losses = getattr(f, "brief_losses", None)
+    if not losses or not losses["count"]:
+        return []
+    return [f"**Brief losses.** {fmt_count(losses['count'], 'brief loss', 'brief losses')} ({brief_loss_words(losses)}"]
 
 
 def _spike_bullets(f) -> List[str]:
@@ -171,7 +186,7 @@ def _latency_starts(f) -> str:
     with no hop isolated by loss."""
     counts: Dict[Optional[str], int] = {}
     for i in f.incidents:
-        if not i.expected and i.shape.kind == "none" and i.latency is not None:
+        if not i.expected and not i.minor and i.shape.kind == "none" and i.latency is not None:
             key = i.latency.first_hop if i.latency.kind == "carried" else (
                 f"one:{i.latency.first_hop}" if i.latency.kind == "one_hop" else None)
             counts[key] = counts.get(key, 0) + 1
@@ -263,7 +278,7 @@ def _incident_facts_of(f) -> tuple:
                               _phrases(i.events), i.title, confidence_reason=i.confidence_reason,
                               latency_start=i.latency.first_hop if getattr(i, "latency", None) else None,
                               latency_shape=i.latency.kind if getattr(i, "latency", None) else "",
-                              latency_normal=tuple(getattr(i, "latency_normal", ()) or ()))
+                              latency_normal=tuple(getattr(i, "latency_normal", ()) or ()), minor=i.minor)
                  for i in f.incidents if i.id in listed)
 
 
@@ -314,7 +329,7 @@ def view_of(f, hops_identity: Mapping[str, Any], modules: Sequence[ModuleInput],
         hops=_hop_facts_of(f, hops_identity),
         incidents=_incident_facts_of(f), closeups=_closeup_facts_of(f), findings=tuple(_findings(f)),
         time_table=_time_table_of(f),
-        days=tuple(DayFact(d["day"], d["incidents"], d["lost_minutes"], d.get("spikes", 0)) for d in f.per_day),
+        days=tuple(DayFact(d["day"], d["incidents"], d["lost_minutes"], d.get("spikes", 0), d.get("brief_losses", 0)) for d in f.per_day),
         apps=tuple(apps),
         changes=tuple(ChangeFact(c["at"], kinds.get(c["kind"], c["kind"]), c["kind"]) for c in f.changes),
         environment=tuple(environment), modules=tuple(modules), incident_total=len(f.incidents),

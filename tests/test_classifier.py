@@ -17,7 +17,7 @@ def classifier():
         public_latency_spike_threshold_ms=120.0,
         dns_timeout_threshold_ms=400.0,
         consecutive_failures_for_incident=2,
-        latency_incident_after_seconds=0,  # a latency incident opens at once, as these tests expect (before 0.29)
+        latency_incident_after_seconds=0, loss_incident_after_seconds=0,  # a latency incident opens at once, as these tests expect (before 0.29)
     )
     return OutageClassifier(config=config, repository=None)
 
@@ -230,7 +230,7 @@ async def test_path_trace_task_is_referenced_until_it_finishes(monkeypatch):
         public_latency_spike_threshold_ms=120.0,
         dns_timeout_threshold_ms=400.0,
         consecutive_failures_for_incident=2,
-        latency_incident_after_seconds=0,  # the latency spell opens an incident at once
+        latency_incident_after_seconds=0, loss_incident_after_seconds=0,  # the latency spell opens an incident at once
     )
     classifier = OutageClassifier(config=config, repository=_IncidentRepository())
     stats = {
@@ -271,8 +271,9 @@ async def test_no_pings_is_an_unknown_state_that_says_why_and_opens_no_incident(
 
 @pytest.mark.asyncio
 async def test_pings_becoming_blocked_ends_an_open_incident_as_measuring_stopped_not_recovered(classifier):
-    resolved = []
+    resolved, stopped = [], []
     classifier.on_incident_resolved = resolved.append
+    classifier.on_measuring_stopped = stopped.append
     stats = {c: TargetStats(target_id=c, name=c, category=c, address="192.0.2.1", enabled=True)
              for c in ("local", "gateway", "public")}
     samples = [ProbeSample(target_id=c, success=False, latency_ms=None, packet_loss_pct=100.0) for c in stats]
@@ -287,6 +288,7 @@ async def test_pings_becoming_blocked_ends_an_open_incident_as_measuring_stopped
     assert incident.resolved and incident.end_time == measured  # ended when probing stopped
     assert "Measuring stopped" in incident.description and "recovered" in incident.description
     assert resolved == []  # not announced as a recovery
+    assert stopped == [incident]  # the notifier hears that nobody follows it anymore
 
 
 # --- one stalled probe is no spike: latency and jitter by the middle of the window (classifier.window_probes) ---------
@@ -307,7 +309,7 @@ async def _run(window, stalled, rounds=60):
         prober.register_target(TargetConfig(id=tid, name=tid, category=category, address="192.0.2.1"))
     started = []
     # (latency_incident_after_seconds 0: the incident opens on the start rule's round, which these tests time)
-    classifier = OutageClassifier(config=ClassifierConfig(window_probes=window, latency_incident_after_seconds=0),
+    classifier = OutageClassifier(config=ClassifierConfig(window_probes=window, latency_incident_after_seconds=0, loss_incident_after_seconds=0),
                                   on_incident_started=started.append)
     statuses, opened = [], []
     for k in range(rounds):

@@ -66,7 +66,7 @@ def _stats(*specs):
 
 
 async def test_core_step_judges_metrics_at_the_time_it_is_given():
-    core = ClassifierCore(ClassifierConfig(consecutive_failures_for_incident=2))
+    core = ClassifierCore(ClassifierConfig(consecutive_failures_for_incident=2, loss_incident_after_seconds=0))
     lost = [None] * 10
     stats = _stats(("lan", "local", [1.0] * 10), ("gw", "gateway", [2.0] * 10), ("pub", "public", lost))
     m = round_metrics(stats, [])
@@ -111,7 +111,7 @@ def _round(local_ok: bool):
 async def test_the_classifier_calls_on_incident_escalated_when_severity_rises(monkeypatch):
     started, escalated, resolved = [], [], []
     classifier = OutageClassifier(
-        config=ClassifierConfig(consecutive_failures_for_incident=2), repository=None,
+        config=ClassifierConfig(consecutive_failures_for_incident=2, loss_incident_after_seconds=0), repository=None,
         on_incident_started=started.append, on_incident_escalated=escalated.append,
         on_incident_resolved=resolved.append,
     )
@@ -133,7 +133,7 @@ async def test_an_escalation_callback_that_raises_is_contained():
     def boom(incident):
         raise RuntimeError("notifier down")
 
-    classifier = OutageClassifier(config=ClassifierConfig(consecutive_failures_for_incident=1),
+    classifier = OutageClassifier(config=ClassifierConfig(consecutive_failures_for_incident=1, loss_incident_after_seconds=0),
                                   on_incident_escalated=boom)
     stats = {"lan": TargetStats(target_id="lan", name="LAN", category="local", address="192.0.2.1", enabled=True)}
     stats["lan"].recent_latencies = [1.0] * 8 + [None] * 2

@@ -27,6 +27,7 @@ from pengumon.devices.preview import BASIC_BUCKET_FIELDS, basic_snapshot, is_bas
 from pengumon.api.common import (StateDep, device_or_404, record_answer, record_capped, require_devices,
                                  require_repository)
 from pengumon.api.settings import url_origin
+from pengumon.large_answers import large_answer_turn
 from pengumon.state import AppState
 from pengumon.capabilities import Capability
 from pengumon.capabilities.features import feature_status, host_services_status
@@ -38,7 +39,7 @@ from pengumon.api.payloads import CredentialsRequest
 from pengumon.devices.snapshots import RouterMetricsSnapshot
 from pengumon.devices.summary import device_label, viewer_error
 from pengumon.observability import get_logger
-from pengumon.secret_binding import CONFIRM_GUARD, device_place, source_key, too_many_wrong
+from pengumon.secret_binding import CONFIRM_GUARD, LOCKED, SAME, device_place, source_key, too_many_wrong
 from pengumon.secrets import RECORD_KIND, SECRETS_FILE_DAMAGED, SecretsFileUnusable, SecretStore, credential_updates
 from pengumon.security import can_edit, rate_limit
 from pengumon.timeofday import viewer_zone
@@ -51,6 +52,8 @@ _HISTORY_CAPABILITIES = frozenset({Capability.WAN_COUNTERS, Capability.ROUTER_SY
 # The longest range the unbucketed history answers: the dashboard asks for at most 24 h (the chart's overlay) and an
 # incident's window; 48 h leaves room for a long incident. A week is 55 000 snapshots, half a second in the repository.
 UNBUCKETED_HISTORY_MAX_SECONDS = 48 * 3600
+# Far above what the dashboard asks (about 2 a minute an open dashboard, and one or two per range or incident picked)
+_HISTORY_RATE = rate_limit("device_history", 120, 60)
 DEFAULT_EVENT_SECONDS = 7 * 86400
 # The channel history: every reading is one row per channel (a 37 channel modem polled every 15 minutes gave 640,000
 # rows, a 20 MB answer and about 220 MB of memory for 180 days), so an answer holds at most a week of raw readings
@@ -115,13 +118,14 @@ async def _set_credentials(state: AppState, device: Device, payload: Credentials
         if typed[kind] is None:
             continue
         key = source_key(source, RECORD_KIND[kind]) or source
-        if CONFIRM_GUARD.locked(key):
+        verdict = CONFIRM_GUARD.check(key, typed[kind], value, log=_log)
+        if verdict == LOCKED:
             # the owner's current password, checked (and counted) only now that it is needed (review 6, N3, N4)
             why = await owner() if owner is not None and password_set and payload.current_password else None
             if not (password_set and payload.current_password and why is None):
                 raise ConfirmLocked(why or too_many_wrong(password_set), password_set)
-        if not hmac.compare_digest(value.encode("utf-8"), typed[kind].encode("utf-8")):
-            CONFIRM_GUARD.wrong(key, _log)
+            verdict = CONFIRM_GUARD.check(key, typed[kind], value, owner=True, log=_log)
+        if verdict != SAME:
             raise HTTPException(status_code=400, detail=(
                 f"Not saved: this device's {kind.replace('_', ' ')} comes from {source}, and this is not it. Enter "
                 "that one to use it at this address, or change it there."))
@@ -237,6 +241,12 @@ async def get_device(device_id: str, request: Request, state: StateDep):
     # live only, so not in the model's own serialization (devices/snapshots.py)
     live = {k: v for k, v in (("gaps", getattr(shown, "gaps", None)),
                               ("wan_link_read_at", getattr(shown, "wan_link_read_at", None))) if v}
+    if Capability.ACCESS_LINE in device.driver.offers and getattr(device.driver, "line_technology", None) == docsis.TECHNOLOGY \
+            and state.repository is not None:
+        burst = await docsis.last_error_burst(state.repository, device.id, time.time(),
+                                              getattr(device.monitor, "levels", None))
+        if burst:
+            live["last_error_burst"] = burst
     return {**shown.model_dump(mode="json"), **live} if live else shown
 
 
@@ -268,7 +278,7 @@ async def get_features(request: Request, state: StateDep):
     return [asdict(s) for s in (*feature_status(viewer_registry(state, request)), host_services_status(state.config))]
 
 
-@router.get("/devices/{device_id}/history")
+@router.get("/devices/{device_id}/history", dependencies=[Depends(_HISTORY_RATE), Depends(large_answer_turn)])
 async def get_device_history(
     device_id: str,
     request: Request,
@@ -281,7 +291,7 @@ async def get_device_history(
     """The device's stored polls for incident zoom inspection (RouterMetricsSnapshot rows, oldest first, padded by
     two minutes each side). 404 for an unknown id, 400 for a device that reports neither WAN counters nor router
     system figures. Without bucket_seconds and max_points a range longer than UNBUCKETED_HISTORY_MAX_SECONDS (48 h)
-    is cut to its newest 48 h: every poll is one row (a week is 55 000 of them).
+    is cut to its newest 48 h: every poll is one row (a week is 55 000 of them). 120 requests a minute.
 
     With bucket_seconds and/or max_points the answer is instead bucketed: {"bucket_seconds", "start_time",
     "end_time", "fields", "rows", "capacity"}, rows in field order (avg and max of WAN rx/tx Mbps, CPU %, memory %,
@@ -320,7 +330,7 @@ async def get_device_history(
             "capacity": {"down_mbps": getattr(load, "down_mbps", None), "up_mbps": getattr(load, "up_mbps", None)}}
 
 
-@router.get("/devices/{device_id}/channels/history", dependencies=[Depends(rate_limit("channel_history", 60, 60))])
+@router.get("/devices/{device_id}/channels/history", dependencies=[Depends(rate_limit("channel_history", 60, 60)), Depends(large_answer_turn)])
 async def get_device_channels_history(
     device_id: str,
     request: Request,

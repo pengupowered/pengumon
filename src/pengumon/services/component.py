@@ -53,6 +53,8 @@ async def register(ctx: Context) -> Optional[Component]:
         settings, ctx.state.repository,
         on_service_down=notifier.notify_service_down if notifier else None,
         on_service_up=notifier.notify_service_up if notifier else None,
+        on_certificate=notifier.notify_certificate if notifier else None,
+        on_certificate_pointless=notifier.forget_certificate if notifier else None,
     )
     ctx.state.service_checker = checker
 

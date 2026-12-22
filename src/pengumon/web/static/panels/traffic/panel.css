@@ -73,3 +73,11 @@ button.trf-row:hover { background: var(--surface-2); }
 .trf-big small { font-size: var(--fs-sm); color: var(--ink-3); font-weight: var(--fw-medium); }
 .trf-avg { font-size: var(--fs-xs); color: var(--ink-2); }
 .trf-single { margin: 0; padding: var(--sp-3); border: 1px dashed var(--line-strong); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--ink-2); }
+/* "Other / encrypted": its row opens to the router's names inside it */
+.trf-other > summary { cursor: pointer; list-style: none; border-radius: var(--r-md); }
+.trf-other > summary::-webkit-details-marker { display: none; }
+.trf-other > summary:hover { background: var(--surface-2); }
+.trf-other .trf-row.app .trf-name::after { content: ""; display: inline-block; margin-left: 8px; width: 6px; height: 6px; border: solid var(--ink-3); border-width: 0 2px 2px 0; transform: translateY(-3px) rotate(45deg); }
+.trf-other[open] .trf-row.app .trf-name::after { transform: rotate(225deg); }
+.trf-parts { list-style: none; padding: 0 var(--sp-2) 0 var(--sp-5); margin: 0; font-size: var(--fs-xs); color: var(--ink-3); }
+.trf-parts li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 var(--sp-3); padding: 2px 0; }
